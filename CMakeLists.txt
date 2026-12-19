@@ -20,6 +20,7 @@ endif()
 # engine_core: Modular core static library (C++20, no exceptions, no RTTI)
 # ------------------------------------------------------------------------------
 add_library(engine_core STATIC
+  src/core/containers/Containers.cpp
   src/core/math/AABB.cpp
   src/core/math/Frustum.cpp
   src/core/math/Mat4.cpp
@@ -116,4 +117,38 @@ if(ENGINE_BUILD_TESTS)
   endif()
 
   add_test(NAME core_math_tests COMMAND test_math)
+
+  add_executable(test_containers
+    tests/core/containers/test_containers.cpp
+  )
+
+  target_link_libraries(test_containers PRIVATE
+    engine_core
+    Catch2::Catch2WithMain
+  )
+
+  target_compile_features(test_containers PRIVATE cxx_std_20)
+  set_target_properties(test_containers PROPERTIES CXX_EXTENSIONS OFF)
+
+  if(MSVC)
+    target_compile_options(test_containers PRIVATE
+      /W4
+      /permissive-
+      /EHs-c-
+      /GR-
+    )
+    target_compile_definitions(test_containers PRIVATE
+      _HAS_EXCEPTIONS=0
+    )
+  else()
+    target_compile_options(test_containers PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+      -fno-exceptions
+      -fno-rtti
+    )
+  endif()
+
+  add_test(NAME core_containers_tests COMMAND test_containers)
 endif()

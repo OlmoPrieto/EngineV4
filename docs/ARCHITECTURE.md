@@ -20,6 +20,22 @@
   - `Vec2` (`8 bytes`), `Vec3` (`12 bytes`) y `AABB` (`24 bytes`) se mantienen empaquetados sin *padding* implícito para maximizar densidad de caché en Vertex Buffers y pools de BVH.
 - **Extracción de Frustum (Gribb/Hartmann Reverse-Z):** Los 6 planos apuntan hacia el interior del volumen (`SignedDistance(P) >= 0` dentro). Dado `M = Proj * View` con filas `R0..R3`: `Left = R3 + R0`, `Right = R3 - R0`, `Bottom = R3 + R1`, `Top = R3 - R1`, `Near = R3 - R2` (`z_clip <= w_clip`), `Far = R2` (`z_clip >= 0`).
 
+## Contenedores Core y Gestión de Recursos (`core::containers`)
+- **`Handle<TTag>` y `RawHandle` (`4 bytes`, `alignof == 4`, trivialmente copiables):**
+  - Empaquetados en un único `uint32_t m_uPacked`:
+    - **Bits `[0..19]` (`20 bits`, máscara `0x000FFFFF`):** índice de slot sparse (`0 .. 1,048,575`, hasta `1,048,576` slots por pool).
+    - **Bits `[20..31]` (`12 bits`, máscara `0x00000FFF`):** generación del slot (`1 .. 4095` válidas). La generación `0` (`kInvalidHandleGeneration`) se reserva exclusivamente para handles nulos/inválidos, garantizando que `Handle<TTag>{}` (`m_uPacked == 0`) sea siempre inválido sin desperdiciar ninguno de los `2^20` índices de slot.
+    - `NextGeneration(uint16_t)` incrementa la generación haciendo *wrap-around* `4095 -> 1` (saltando `0`).
+- **`CResourcePool<TValue, TTag>` (`ResourcePool<TValue, TTag>`):**
+  - **Layout Sparse + Dense Contiguo + Generaciones:**
+    - *Dense arrays* (`m_vctDenseValues` y `m_vctDenseHandles`): almacenamiento contiguo `[0 .. Size() - 1]` para recorrido lineal $O(N)$ cache-friendly en sistemas DOD y borrado *swap-and-pop* en $O(1)$.
+    - *Sparse table* (`m_vctSparseToDense`, `m_vctGenerations` y *free-list* `m_vctFreeSlots`): resolución `Handle -> DenseIndex` en $O(1)$ (`kInvalidSparseIndex = 0xFFFFFFFFu` marca slots libres) y reciclaje de slots en $O(1)$.
+  - **Detección determinista de *use-after-free*:** `Destroy(handle)` y `Clear()` incrementan inmediatamente la generación del slot liberado mediante `NextGeneration` y marcan `m_vctSparseToDense[slot] = kInvalidSparseIndex`, invalidando al instante cualquier copia previa del handle.
+  - **Ownership y memoria:** Copia prohibida (`= delete`), movimiento `noexcept` habilitado. `Reserve(capacity)` preasigna almacenamiento denso, sparse y free-list para evitar asignaciones dinámicas en bucle; `Clear()` conserva toda la capacidad reservada.
+- **`CEventQueue<TEvent>` (`EventQueue<TEvent>`):**
+  - Cola plana contigua por frame (`m_vctEvents`) restringida en tiempo de compilación a tipos planos no polimórficos (`!std::is_polymorphic_v<TEvent>`) y destructores `noexcept`, sin callbacks virtuales ni punteros inteligentes.
+  - `Clear() noexcept` vacía los eventos del frame conservando `capacity()`, logrando cero asignaciones dinámicas en frames estables.
+
 ## Pipeline de Assets
 - **AssetManager extensible:** Registro por extensión y `AssetID` (hash 64-bit de ruta virtual).
 - **Geometría:** Importadores modulares (`fastgltf`, `ufbx`, `tinyobjloader`) que normalizan todo a `MeshAsset` y `SkeletonAsset` internos.
