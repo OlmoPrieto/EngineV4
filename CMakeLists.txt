@@ -30,6 +30,10 @@ add_library(engine_core STATIC
   src/core/math/Vec2.cpp
   src/core/math/Vec3.cpp
   src/core/math/Vec4.cpp
+  src/ecs/CommandBuffer.cpp
+  src/ecs/ComponentReflection.cpp
+  src/ecs/Entity.cpp
+  src/ecs/Registry.cpp
 )
 
 target_include_directories(engine_core
@@ -151,4 +155,38 @@ if(ENGINE_BUILD_TESTS)
   endif()
 
   add_test(NAME core_containers_tests COMMAND test_containers)
+
+  add_executable(test_ecs
+    tests/ecs/test_ecs.cpp
+  )
+
+  target_link_libraries(test_ecs PRIVATE
+    engine_core
+    Catch2::Catch2WithMain
+  )
+
+  target_compile_features(test_ecs PRIVATE cxx_std_20)
+  set_target_properties(test_ecs PROPERTIES CXX_EXTENSIONS OFF)
+
+  if(MSVC)
+    target_compile_options(test_ecs PRIVATE
+      /W4
+      /permissive-
+      /EHs-c-
+      /GR-
+    )
+    target_compile_definitions(test_ecs PRIVATE
+      _HAS_EXCEPTIONS=0
+    )
+  else()
+    target_compile_options(test_ecs PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+      -fno-exceptions
+      -fno-rtti
+    )
+  endif()
+
+  add_test(NAME ecs_tests COMMAND test_ecs)
 endif()

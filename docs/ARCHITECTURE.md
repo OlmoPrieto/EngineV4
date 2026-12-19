@@ -36,6 +36,24 @@
   - Cola plana contigua por frame (`m_vctEvents`) restringida en tiempo de compilación a tipos planos no polimórficos (`!std::is_polymorphic_v<TEvent>`) y destructores `noexcept`, sin callbacks virtuales ni punteros inteligentes.
   - `Clear() noexcept` vacía los eventos del frame conservando `capacity()`, logrando cero asignaciones dinámicas en frames estables.
 
+## Sparse Set ECS y Command Buffer (`ecs`)
+- **`Entity` y `DeferredEntity` (`4 bytes`, `alignof == 4`, trivialmente copiables):**
+  - `Entity = core::containers::Handle<EntityTag>`: reutiliza el layout generacional de 32 bits (`20 bits` índice de slot hasta `1,048,576` entidades + `12 bits` generación con `0` reservado para `Entity::Invalid()`).
+  - `DeferredEntity`: handle temporal ligero (`m_uTempIndex`) devuelto por `CCommandBuffer::CreateEntity()` para adjuntar componentes o encolar operaciones sobre una entidad aún no materializada antes de `Flush()`.
+- **Reflexión mínima sin RTTI (`ComponentReflection.h`):**
+  - `ComponentType<TComponent>::Id()` asigna `ComponentTypeId` (`uint32_t`) deterministas mediante un contador monótono estático sin `typeid` ni `dynamic_cast` (`-fno-rtti` / `/GR-`).
+  - `ComponentDescriptor` y `FieldDescriptor` (`ECS_FIELD` con `offsetof` y `EFieldType`) exponen nombre, tamaño, alineación, trivialidad y layout de campos por bytes para alimentar el futuro Inspector de ImGui (F3-03) y el Serializador JSON de escenas (F3-04), además de consultas type-erased por ID (`HasById`, `TryGetRawById`, `RemoveById`).
+- **`CSparseSet<TComponent>` (`SparseSet<TComponent>`) y `SparseSetOps`:**
+  - Almacenamiento denso empaquetado (`m_vctDenseEntities` + `m_vctDenseComponents`) sincronizado con tabla sparse (`m_vctSparse` indexada por `Entity::Index()`), garantizando `Emplace`, `Remove` (*swap-and-pop*), `Contains` (validando igualdad completa índice + generación) y `TryGet` en $O(1)$, y recorrido lineal contiguo en caché.
+  - `SparseSetOps` encapsula punteros a función planos (`m_pfncDestroyPool`, `m_pfncRemoveEntity`, `m_pfncContainsEntity`, `m_pfncGetRaw`, `m_pfncGetConstRaw`, `m_pfncClear`, `m_pfncSize`, `m_pfncDenseEntities`) permitiendo a `CRegistry` gestionar pools heterogéneos con cero herencia, cero `virtual` y cero vtables.
+- **Vistas Multi-Componente (`CView<TComponents...>` / `View<TComponents...>`):**
+  - Selecciona automáticamente en construcción el *lead sparse set* de menor cardinalidad (`Size()`) para minimizar comprobaciones en intersecciones multi-componente; seguro frente a pools no registrados (`nullptr` -> vista vacía).
+  - Soporta acceso `T` y `const T`, structured bindings C++20 (`for (auto [hEntity, rA, rB] : registry.View<A, B>())`) mediante `CIterator`, wrapper de compatibilidad `registry.view<A, B>()`, e iteración directa de alto rendimiento `Each([](Entity, A&, B&) { ... })`.
+- **`CCommandBuffer` (`CommandBuffer`):**
+  - Cola FIFO determinista de cambios estructurales diferidos al final de cada fase (`CreateEntity`, `DestroyEntity`, `Emplace<T>`, `Remove<T>` tanto sobre `Entity` vivas como sobre `DeferredEntity`).
+  - Los payloads de componentes se construyen *in-place* sobre bloques lineales alineados a 64 bytes (`kArenaBlockAlignment = 64`, soportando tipos SIMD/GPU `alignas(16)` como `Mat4`, `Quat`, `Vec4` y `Frustum`) que nunca relocalizan objetos vivos si crecen, evitando *Undefined Behavior* en tipos no triviales y logrando **cero asignaciones dinámicas por frame** tras `Reserve()` (reutilizando y coalesciendo la capacidad en `Flush()` y `Clear()`).
+  - Despacho 100% libre de virtuales mediante registros planos `CommandRecord` (`m_pfncApply` + `m_pfncDiscard`), garantizando destrucción determinista de payloads tanto al aplicar (`Flush`) como al descartar (`Clear` / destructor) y consulta post-flush vía `GetResolvedEntity(DeferredEntity)`.
+
 ## Pipeline de Assets
 - **AssetManager extensible:** Registro por extensión y `AssetID` (hash 64-bit de ruta virtual).
 - **Geometría:** Importadores modulares (`fastgltf`, `ufbx`, `tinyobjloader`) que normalizan todo a `MeshAsset` y `SkeletonAsset` internos.
