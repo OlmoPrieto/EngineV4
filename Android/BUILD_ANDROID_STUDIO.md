@@ -1,6 +1,6 @@
-# Building Alchemistra for Android in Android Studio
+# Building EngineV4 for Android in Android Studio
 
-Step-by-step guide to set up Android Studio, open the `Android/` project, and build and run Alchemistra on an Android Emulator or physical Android device using the native **Vulkan** backend (no raylib).
+Step-by-step guide to set up Android Studio, open the `Android/` project, and build and run EngineV4 on an Android Emulator or physical Android device using the native **Vulkan** backend (no raylib).
 
 ## 1. Prerequisites
 
@@ -20,8 +20,8 @@ Install **Android Studio** (Windows, macOS, or Linux), then open **Settings → 
 Clone the repository (or pull the latest changes):
 
 ```bash
-git clone <your-repo-url> alchemistra
-cd alchemistra
+git clone <your-repo-url> EngineV4
+cd EngineV4
 git checkout render-backend
 git pull
 ```
@@ -56,7 +56,7 @@ No third-party raylib Android checkout is required — Android builds exclusivel
 What Gradle does automatically during the build:
 - Runs `compileVulkanShaders` before `merge*Assets`, compiling `assets/shaders/{sprite,triangle}.{vert,frag}` into SPIR-V (`shaders/*.spv`) using the NDK's `glslc`.
 - Packages both `assets/` and the generated `shaders/*.spv` inside the APK.
-- Runs CMake (`Android/app/src/main/cpp/CMakeLists.txt`) to build `libalchemistra.so` with `android_native_app_glue`, `vulkan`, `android`, and `log`.
+- Runs CMake (`Android/app/src/main/cpp/CMakeLists.txt`) to build `libEngineV4.so` with `android_native_app_glue`, `vulkan`, `android`, and `log`.
 
 ## 5. Build and run on a physical Android device
 
@@ -96,7 +96,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 7. Runtime checks & Logcat
 
-Open **Logcat** in Android Studio and filter by tags **`AlchemistraVulkan`** and **`AlchemistraAssets`** (or package `com.alchemistra.game`):
+Open **Logcat** in Android Studio and filter by tags **`EngineV4Vulkan`** and **`EngineV4Assets`** (or package `com.enginev4.game`):
 
 - Confirm Vulkan instance, `VK_KHR_android_surface`, physical/logical device, and swapchain initialize without errors.
 - Confirm `shaders/*.spv` and `assets/*.png` load cleanly from the APK via `AAssetManager` and the `PLAY` button renders centered inside the letterboxed viewport.

@@ -75,7 +75,7 @@ namespace render
       ::android_app *pApp = GetAndroidApp();
       if (!pApp || !pApp->activity || !pApp->activity->assetManager)
       {
-        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets",
+        __android_log_print(ANDROID_LOG_ERROR, "EngineV4Assets",
                             "AAssetManager is unavailable while loading asset: %s", sPath.c_str());
         return false;
       }
@@ -87,7 +87,7 @@ namespace render
       AAsset *pAsset = AAssetManager_open(pApp->activity->assetManager, sAssetPath.c_str(), AASSET_MODE_BUFFER);
       if (!pAsset)
       {
-        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "AAssetManager_open failed for: %s",
+        __android_log_print(ANDROID_LOG_ERROR, "EngineV4Assets", "AAssetManager_open failed for: %s",
                             sAssetPath.c_str());
         return false;
       }
@@ -96,7 +96,7 @@ namespace render
       if (iLength <= 0 || (std::uint64_t)iLength > (std::uint64_t)std::numeric_limits<std::size_t>::max())
       {
         AAsset_close(pAsset);
-        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "Invalid APK asset length for: %s",
+        __android_log_print(ANDROID_LOG_ERROR, "EngineV4Assets", "Invalid APK asset length for: %s",
                             sAssetPath.c_str());
         return false;
       }
@@ -116,7 +116,7 @@ namespace render
       if (uTotalRead != uExpectedBytes)
       {
         vctOutBytes.clear();
-        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "Short read on APK asset %s (%zu/%zu bytes)",
+        __android_log_print(ANDROID_LOG_ERROR, "EngineV4Assets", "Short read on APK asset %s (%zu/%zu bytes)",
                             sAssetPath.c_str(), uTotalRead, uExpectedBytes);
         return false;
       }

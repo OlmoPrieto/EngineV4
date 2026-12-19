@@ -49,20 +49,19 @@
     <OutDir>$(SolutionDir)..\build\win\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)..\build\win\obj\$(Configuration)\</IntDir>
     <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
-    <TargetName>alchemistra</TargetName>
+    <TargetName>EngineV4</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <OutDir>$(SolutionDir)..\build\win\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)..\build\win\obj\$(Configuration)\</IntDir>
     <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
-    <TargetName>alchemistra</TargetName>
+    <TargetName>EngineV4</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_WINSOCK_DEPRECATED_NO_WARNINGS;WIN32_LEAN_AND_MEAN;_GLFW_USE_CONFIG_H
- ;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_WINSOCK_DEPRECATED_NO_WARNINGS;WIN32_LEAN_AND_MEAN;_GLFW_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
@@ -94,7 +93,7 @@ if errorlevel 1 exit /b 1</Command>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_USE_CONFIG_H;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
@@ -151,13 +150,22 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\dependencies\glfw\src\init.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\input.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\monitor.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\platform.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\vulkan.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\window.c"><ForcedIncludeFiles /></ClCompile>
-    <ClCompile Include="..\dependencies\glfw\src\win32_init.c"><ForcedIncludeFiles /></ClCompile>
-    <ClCompile Include="..\dependencies\glfw\src\win32_monitor.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\egl_context.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\osmesa_context.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\null_init.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\null_monitor.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\null_window.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\null_joystick.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_module.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\win32_time.c"><ForcedIncludeFiles /></ClCompile>
-    <ClCompile Include="..\dependencies\glfw\src\win32_tls.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_thread.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_init.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_joystick.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_monitor.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\win32_window.c"><ForcedIncludeFiles /></ClCompile>
-    <ClCompile Include="..\dependencies\glfw\src\winmm_joystick.c"><ForcedIncludeFiles /></ClCompile>
     <ClCompile Include="..\dependencies\glfw\src\wgl_context.c"><ForcedIncludeFiles /></ClCompile>
   </ItemGroup>
   <ItemGroup>

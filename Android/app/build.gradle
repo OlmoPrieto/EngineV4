@@ -12,11 +12,11 @@ def vulkanShaderFiles = [
 ]
 
 android {
-  namespace "com.alchemistra.game"
+  namespace "com.enginev4.game"
   compileSdk 36
 
   defaultConfig {
-    applicationId "com.alchemistra.game"
+    applicationId "com.enginev4.game"
     minSdk 24
     targetSdk 36
     versionCode 1

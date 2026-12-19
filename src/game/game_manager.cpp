@@ -39,7 +39,7 @@ CGameManager::~CGameManager()
 
 void CGameManager::Init()
 {
-  InitWindow((int)sm_uVirtualWindowWidth, (int)sm_uVirtualWindowHeight, "alchemistra");
+  InitWindow((int)sm_uVirtualWindowWidth, (int)sm_uVirtualWindowHeight, "EngineV4");
   if (!IsWindowReady())
     return;
   SetTargetFPS(60);

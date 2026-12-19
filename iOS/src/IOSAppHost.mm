@@ -12,9 +12,9 @@
 
 namespace
 {
-  alchemistra::ios::InitCallback s_pfncInit = nullptr;
-  alchemistra::ios::StepCallback s_pfncStep = nullptr;
-  alchemistra::ios::ShutdownCallback s_pfncShutdown = nullptr;
+  enginev4::ios::InitCallback s_pfncInit = nullptr;
+  enginev4::ios::StepCallback s_pfncStep = nullptr;
+  enginev4::ios::ShutdownCallback s_pfncShutdown = nullptr;
   bool s_bInitialized = false;
   bool s_bShutdownDone = false;
 
@@ -31,11 +31,11 @@ namespace
 } // namespace
 
 // Minimal UIView host backed by CAMetalLayer so MetalDevice.mm can render directly on iOS.
-@interface AlchemistraIOSMetalView : UIView
+@interface EngineV4IOSMetalView : UIView
 - (void)updateDrawableSize;
 @end
 
-@implementation AlchemistraIOSMetalView
+@implementation EngineV4IOSMetalView
 
 + (Class)layerClass
 {
@@ -125,14 +125,14 @@ namespace
 
 @end
 
-@interface AlchemistraIOSViewController : UIViewController
+@interface EngineV4IOSViewController : UIViewController
 @end
 
-@implementation AlchemistraIOSViewController
+@implementation EngineV4IOSViewController
 
 - (void)loadView
 {
-  self.view = [[AlchemistraIOSMetalView alloc] initWithFrame:CGRectZero];
+  self.view = [[EngineV4IOSMetalView alloc] initWithFrame:CGRectZero];
 }
 
 - (BOOL)prefersStatusBarHidden
@@ -152,12 +152,12 @@ namespace
 
 @end
 
-@interface AlchemistraIOSSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@interface EngineV4IOSSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) CADisplayLink *displayLink;
 @end
 
-@implementation AlchemistraIOSSceneDelegate
+@implementation EngineV4IOSSceneDelegate
 
 - (void)stopDisplayLink
 {
@@ -177,14 +177,14 @@ namespace
 
   UIWindowScene *pWindowScene = (UIWindowScene *)pScene;
   self.window = [[UIWindow alloc] initWithWindowScene:pWindowScene];
-  AlchemistraIOSViewController *pController = [[AlchemistraIOSViewController alloc] init];
+  EngineV4IOSViewController *pController = [[EngineV4IOSViewController alloc] init];
   self.window.rootViewController = pController;
   [self.window makeKeyAndVisible];
   [self.window layoutIfNeeded];
 
   UIView *pMetalView = pController.view;
-  if ([pMetalView isKindOfClass:[AlchemistraIOSMetalView class]])
-    [(AlchemistraIOSMetalView *)pMetalView updateDrawableSize];
+  if ([pMetalView isKindOfClass:[EngineV4IOSMetalView class]])
+    [(EngineV4IOSMetalView *)pMetalView updateDrawableSize];
 
   render::SetIOSMetalView((__bridge void *)pMetalView);
 
@@ -244,10 +244,10 @@ namespace
 
 @end
 
-@interface AlchemistraIOSAppDelegate : UIResponder <UIApplicationDelegate>
+@interface EngineV4IOSAppDelegate : UIResponder <UIApplicationDelegate>
 @end
 
-@implementation AlchemistraIOSAppDelegate
+@implementation EngineV4IOSAppDelegate
 
 - (UISceneConfiguration *)application:(UIApplication *)pApplication
     configurationForConnectingSceneSession:(UISceneSession *)pConnectingSceneSession
@@ -257,7 +257,7 @@ namespace
   (void)pOptions;
   UISceneConfiguration *pConfig = [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
                                                                 sessionRole:pConnectingSceneSession.role];
-  pConfig.delegateClass = [AlchemistraIOSSceneDelegate class];
+  pConfig.delegateClass = [EngineV4IOSSceneDelegate class];
   return pConfig;
 }
 
@@ -269,7 +269,7 @@ namespace
 
 @end
 
-namespace alchemistra
+namespace enginev4
 {
   namespace ios
   {
@@ -281,10 +281,10 @@ namespace alchemistra
       s_pfncShutdown = pfncShutdown;
       @autoreleasepool
       {
-        return UIApplicationMain(iArgc, ppArgv, nil, NSStringFromClass([AlchemistraIOSAppDelegate class]));
+        return UIApplicationMain(iArgc, ppArgv, nil, NSStringFromClass([EngineV4IOSAppDelegate class]));
       }
     }
   } // namespace ios
-} // namespace alchemistra
+} // namespace enginev4
 
 #endif // __APPLE__ && TARGET_OS_IPHONE

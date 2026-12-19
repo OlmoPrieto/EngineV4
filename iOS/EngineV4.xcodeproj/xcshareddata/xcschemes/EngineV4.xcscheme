@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A40000000000000000000001"
-               BuildableName = "alchemistra.app"
-               BlueprintName = "alchemistra"
-               ReferencedContainer = "container:alchemistra.xcodeproj">
+               BuildableName = "EngineV4.app"
+               BlueprintName = "EngineV4"
+               ReferencedContainer = "container:EngineV4.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,9 +45,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A40000000000000000000001"
-            BuildableName = "alchemistra.app"
-            BlueprintName = "alchemistra"
-            ReferencedContainer = "container:alchemistra.xcodeproj">
+            BuildableName = "EngineV4.app"
+            BlueprintName = "EngineV4"
+            ReferencedContainer = "container:EngineV4.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,9 +62,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A40000000000000000000001"
-            BuildableName = "alchemistra.app"
-            BlueprintName = "alchemistra"
-            ReferencedContainer = "container:alchemistra.xcodeproj">
+            BuildableName = "EngineV4.app"
+            BlueprintName = "EngineV4"
+            ReferencedContainer = "container:EngineV4.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

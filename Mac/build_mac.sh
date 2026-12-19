@@ -5,7 +5,7 @@ set -e
 MAC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$MAC_DIR/.." && pwd)"
 BUILD_DIR="$PROJECT_DIR/build/mac"
-OUTPUT="$BUILD_DIR/alchemistra"
+OUTPUT="$BUILD_DIR/EngineV4"
 
 mkdir -p "$BUILD_DIR"
 
@@ -28,5 +28,5 @@ rm -rf "$BUILD_DIR/assets"
 cp -R "$PROJECT_DIR/assets" "$BUILD_DIR/assets"
 
 echo "Mac build completed: $OUTPUT"
-echo "Run with Metal:  cd '$BUILD_DIR' && ./alchemistra --play-metal"
-echo "Run with Raylib: cd '$BUILD_DIR' && ./alchemistra --play-raylib"
+echo "Run with Metal:  cd '$BUILD_DIR' && ./EngineV4 --play-metal"
+echo "Run with Raylib: cd '$BUILD_DIR' && ./EngineV4 --play-raylib"

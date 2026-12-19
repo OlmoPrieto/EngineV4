@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(alchemistra_android LANGUAGES C CXX)
+project(EngineV4_android LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 17)
@@ -51,14 +51,14 @@ set(GAME_SOURCES
   "${PROJECT_ROOT}/src/ui/UI.cpp"
 )
 
-add_library(alchemistra SHARED
+add_library(EngineV4 SHARED
   ${GAME_SOURCES}
   ${RENDER_SOURCES}
   ${ENET_SOURCES}
 )
 
-target_include_directories(alchemistra PRIVATE "${PROJECT_ROOT}/include")
-target_compile_definitions(alchemistra PRIVATE
+target_include_directories(EngineV4 PRIVATE "${PROJECT_ROOT}/include")
+target_compile_definitions(EngineV4 PRIVATE
   PLATFORM_ANDROID
   HAS_FCNTL=1
   HAS_POLL=1
@@ -69,8 +69,8 @@ target_compile_definitions(alchemistra PRIVATE
   HAS_GETADDRINFO=1
   HAS_GETNAMEINFO=1
 )
-target_link_options(alchemistra PRIVATE "-u" "ANativeActivity_onCreate")
+target_link_options(EngineV4 PRIVATE "-u" "ANativeActivity_onCreate")
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
-  target_link_options(alchemistra PRIVATE "-Wl,-z,max-page-size=16384")
+  target_link_options(EngineV4 PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
-target_link_libraries(alchemistra PRIVATE native_app_glue vulkan android log)
+target_link_libraries(EngineV4 PRIVATE native_app_glue vulkan android log)

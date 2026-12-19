@@ -16,7 +16,7 @@ Run the macOS build script from the repository root:
 ./Mac/build_mac.sh
 ```
 
-The script compiles all C++ sources (`.cpp`) together with Objective-C++ (`src/render/backends/metal/MetalDevice.mm`), links Apple's `Metal`, `QuartzCore`, `Cocoa`, `CoreVideo`, `IOKit`, and `OpenGL` frameworks alongside `libraylib`, and copies `assets/` (including `assets/shaders/sprite.metal` and `assets/shaders/triangle.metal`) next to the output binary in `build/mac/alchemistra`.
+The script compiles all C++ sources (`.cpp`) together with Objective-C++ (`src/render/backends/metal/MetalDevice.mm`), links Apple's `Metal`, `QuartzCore`, `Cocoa`, `CoreVideo`, `IOKit`, and `OpenGL` frameworks alongside `libraylib`, and copies `assets/` (including `assets/shaders/sprite.metal` and `assets/shaders/triangle.metal`) next to the output binary in `build/mac/EngineV4`.
 
 ### Selecting the backend at runtime
 
@@ -24,15 +24,15 @@ From the command line:
 
 ```bash
 cd build/mac
-./alchemistra --play-metal   # Native Metal + Cocoa backend
-./alchemistra --play-raylib  # Raylib reference backend
+./EngineV4 --play-metal   # Native Metal + Cocoa backend
+./EngineV4 --play-raylib  # Raylib reference backend
 ```
 
 Programmatically through the shared `render` facade (`include/render/RenderAPI.h`):
 
 ```cpp
 render::SelectBackend(render::Backend::Metal);
-render::InitWindow(768, 1364, "alchemistra");
+render::InitWindow(768, 1364, "EngineV4");
 ```
 
 The game loop (`src/main.cpp` and `src/game/game_manager.cpp`) uses the exact same `render::` calls (`PollEvents`, `BeginTextureMode`, `EndTextureMode`, `BeginDrawing`, `EndDrawing`, `DrawTexturePro`, `DrawText`, etc.) regardless of whether Vulkan, Metal, or Raylib is selected.
@@ -73,11 +73,11 @@ If `vertexPath == fragmentPath`, both entry points are resolved from the same li
 
 ### Native Cocoa windowing without GLFW collisions
 
-On macOS, `libraylib.a` already embeds its own copy of GLFW. Linking a second GLFW build for Metal would produce duplicate linker symbols. Instead, `CMetalDevice` creates a native Cocoa `NSWindow` hosting a custom `AlchemistraMetalView` (`NSView` subclass backed by `CAMetalLayer`) and an `AlchemistraWindowDelegate` (`NSWindowDelegate`):
+On macOS, `libraylib.a` already embeds its own copy of GLFW. Linking a second GLFW build for Metal would produce duplicate linker symbols. Instead, `CMetalDevice` creates a native Cocoa `NSWindow` hosting a custom `EngineV4MetalView` (`NSView` subclass backed by `CAMetalLayer`) and an `EngineV4WindowDelegate` (`NSWindowDelegate`):
 - `CAMetalLayer` is configured with `MTLPixelFormatBGRA8Unorm`, `framebufferOnly = YES`, and `displaySyncEnabled = desc.vsync`.
 - Resize and backing-scale changes (`windowDidResize:`, `windowDidChangeBackingProperties:`, `setFrameSize:`) update `contentsScale` and `drawableSize` automatically.
-- `AlchemistraWindowDelegate::windowShouldClose:` sets `m_bShouldClose = true` and returns `NO` so the main loop shuts down cleanly rather than terminating out from under the renderer.
-- Memory management uses explicit `ALCHEMISTRA_RETAIN` / `ALCHEMISTRA_RELEASE` macros guarded by `__has_feature(objc_arc)`, plus `@autoreleasepool` scopes on lifecycle and frame boundaries, so `MetalDevice.mm` compiles cleanly both with and without `-fobjc-arc`.
+- `EngineV4WindowDelegate::windowShouldClose:` sets `m_bShouldClose = true` and returns `NO` so the main loop shuts down cleanly rather than terminating out from under the renderer.
+- Memory management uses explicit `ENGINEV4_RETAIN` / `ENGINEV4_RELEASE` macros guarded by `__has_feature(objc_arc)`, plus `@autoreleasepool` scopes on lifecycle and frame boundaries, so `MetalDevice.mm` compiles cleanly both with and without `-fobjc-arc`.
 
 ### Coordinate systems, HiDPI scaling, and render targets
 
@@ -113,7 +113,7 @@ On macOS, `libraylib.a` already embeds its own copy of GLFW. Linking a second GL
 
 | Concept | Vulkan (`VulkanDevice.cpp`) | Metal (`MetalDevice.mm`) |
 | --- | --- | --- |
-| **Window & surface** | GLFW (`GLFW_NO_API`) + `VkSurfaceKHR` | Native Cocoa `NSWindow` + `AlchemistraMetalView` (`CAMetalLayer`) |
+| **Window & surface** | GLFW (`GLFW_NO_API`) + `VkSurfaceKHR` | Native Cocoa `NSWindow` + `EngineV4MetalView` (`CAMetalLayer`) |
 | **GPU device & queue** | `VkInstance` + `VkPhysicalDevice` + `VkDevice` + `VkQueue` | `MTLCreateSystemDefaultDevice()` + `id<MTLCommandQueue>` |
 | **Presentation target** | `VkSwapchainKHR` + `m_imageViews` + `m_framebuffers` + `RecreateSwapchain()` | `CAMetalLayer` + `[layer nextDrawable]` (resize handled automatically via `drawableSize`) |
 | **Command recording** | `VkCommandBuffer` (`m_commands[kFrames]` + `m_renderTargetCommand`) | `id<MTLCommandBuffer>` + `id<MTLRenderCommandEncoder>` per pass |
@@ -137,5 +137,5 @@ On macOS, `libraylib.a` already embeds its own copy of GLFW. Linking a second GL
 4. **Mid-pass clear:** Vulkan uses `vkCmdClearAttachments`; Metal draws an opaque full-target quad inside the active encoder.
 5. **Validation:** In Vulkan, Debug builds enable `VK_LAYER_KHRONOS_validation` in code. In Metal, GPU API validation is enabled externally via Xcode's Metal Validation scheme option or by running with `MTL_DEBUG_LAYER=1` (`MTL_SHADER_VALIDATION=1` for shader checks) in the environment:
    ```bash
-   MTL_DEBUG_LAYER=1 ./alchemistra --play-metal
+   MTL_DEBUG_LAYER=1 ./EngineV4 --play-metal
    ```

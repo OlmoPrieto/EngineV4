@@ -1,4 +1,4 @@
-# alchemistra
+# EngineV4
 
 A simple C++ project using GCC and VS Code.
 
@@ -10,11 +10,11 @@ A simple C++ project using GCC and VS Code.
 ## Building
 
 Using VS Code task (Ctrl+Shift+B):
-- Compiles with g++ to generate alchemistra.exe
+- Compiles with g++ to generate EngineV4.exe
 
 Or from command line:
 ```bash
-g++ src/main.cpp -o alchemistra.exe -std=c++17 -I include
+g++ src/main.cpp -o EngineV4.exe -std=c++17 -I include
 ```
 
 ## Running
@@ -24,7 +24,7 @@ From VS Code:
 
 Or from command line:
 ```bash
-.\alchemistra.exe
+.\EngineV4.exe
 ```
 
 ## Project Structure

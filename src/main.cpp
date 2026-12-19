@@ -6,22 +6,22 @@
 #endif
 
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
-#define ALCHEMISTRA_IOS 1
+#define ENGINEV4_IOS 1
 #include "IOSPlatform.h"
 #else
-#define ALCHEMISTRA_IOS 0
+#define ENGINEV4_IOS 0
 #endif
 
 #ifdef __ANDROID__
 #include <android_native_app_glue.h>
-#elif !ALCHEMISTRA_IOS
+#elif !ENGINEV4_IOS
 #include <cstring>
 #include <filesystem>
 #endif
 
 namespace
 {
-#if !defined(__ANDROID__) && !ALCHEMISTRA_IOS
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
   void SetProjectWorkingDirectory()
   {
     std::filesystem::path oProjectRoot = std::filesystem::current_path();
@@ -33,7 +33,7 @@ namespace
   }
 #endif
 
-#if ALCHEMISTRA_IOS
+#if ENGINEV4_IOS
   bool InitIOSGame()
   {
     render::SelectBackend(render::Backend::Metal);
@@ -88,10 +88,10 @@ extern "C" void android_main(struct android_app *pApp)
   RunGame();
   render::SetAndroidApp(nullptr);
 }
-#elif ALCHEMISTRA_IOS
+#elif ENGINEV4_IOS
 int main(int argc, char **argv)
 {
-  return alchemistra::ios::RunIOSApplication(argc, argv, &InitIOSGame, &StepIOSGame, &ShutdownIOSGame);
+  return enginev4::ios::RunIOSApplication(argc, argv, &InitIOSGame, &StepIOSGame, &ShutdownIOSGame);
 }
 #else
 int main(int argc, char **argv)

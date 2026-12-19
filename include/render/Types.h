@@ -87,7 +87,7 @@ namespace render
   {
     int width = 800;
     int height = 600;
-    const char *title = "alchemistra";
+    const char *title = "EngineV4";
     bool resizable = true;
     bool validation = false;
     bool vsync = true;

@@ -1,6 +1,6 @@
 #pragma once
 
-namespace alchemistra
+namespace enginev4
 {
   namespace ios
   {
@@ -11,4 +11,4 @@ namespace alchemistra
     int RunIOSApplication(int iArgc, char **ppArgv, InitCallback pfncInit, StepCallback pfncStep,
                           ShutdownCallback pfncShutdown);
   } // namespace ios
-} // namespace alchemistra
+} // namespace enginev4

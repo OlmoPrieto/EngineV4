@@ -6,7 +6,7 @@
 
   <application
     android:allowBackup="true"
-    android:label="Alchemistra"
+    android:label="EngineV4"
     android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
     android:hasCode="false">
     <activity
@@ -16,7 +16,7 @@
       android:exported="true">
       <meta-data
         android:name="android.app.lib_name"
-        android:value="alchemistra" />
+        android:value="EngineV4" />
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

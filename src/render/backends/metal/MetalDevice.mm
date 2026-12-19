@@ -34,26 +34,26 @@
 #include <vector>
 
 #if __has_feature(objc_arc)
-#define ALCHEMISTRA_RETAIN(obj) (obj)
-#define ALCHEMISTRA_RELEASE(obj) ((void)(obj))
-#define ALCHEMISTRA_DISPATCH_RELEASE(obj) ((void)(obj))
-#define ALCHEMISTRA_BRIDGE_VOID(obj) ((__bridge void *)(obj))
-#define ALCHEMISTRA_BRIDGE_OBJ(type, ptr) ((__bridge type)(ptr))
+#define ENGINEV4_RETAIN(obj) (obj)
+#define ENGINEV4_RELEASE(obj) ((void)(obj))
+#define ENGINEV4_DISPATCH_RELEASE(obj) ((void)(obj))
+#define ENGINEV4_BRIDGE_VOID(obj) ((__bridge void *)(obj))
+#define ENGINEV4_BRIDGE_OBJ(type, ptr) ((__bridge type)(ptr))
 #else
-#define ALCHEMISTRA_RETAIN(obj) [(obj) retain]
-#define ALCHEMISTRA_RELEASE(obj) [(obj) release]
-#define ALCHEMISTRA_DISPATCH_RELEASE(obj) dispatch_release(obj)
-#define ALCHEMISTRA_BRIDGE_VOID(obj) ((void *)(obj))
-#define ALCHEMISTRA_BRIDGE_OBJ(type, ptr) ((type)(ptr))
+#define ENGINEV4_RETAIN(obj) [(obj) retain]
+#define ENGINEV4_RELEASE(obj) [(obj) release]
+#define ENGINEV4_DISPATCH_RELEASE(obj) dispatch_release(obj)
+#define ENGINEV4_BRIDGE_VOID(obj) ((void *)(obj))
+#define ENGINEV4_BRIDGE_OBJ(type, ptr) ((type)(ptr))
 #endif
 
 #if !TARGET_OS_IPHONE
-@interface AlchemistraMetalView : NSView
+@interface EngineV4MetalView : NSView
 @property(nonatomic, readonly) CAMetalLayer *metalLayer;
 - (void)updateDrawableSize;
 @end
 
-@implementation AlchemistraMetalView
+@implementation EngineV4MetalView
 
 + (Class)layerClass
 {
@@ -112,17 +112,17 @@
 
 @end
 
-@interface AlchemistraWindowDelegate : NSObject <NSWindowDelegate>
+@interface EngineV4WindowDelegate : NSObject <NSWindowDelegate>
 {
   bool *m_pbShouldClose;
-  AlchemistraMetalView *m_pMetalView;
+  EngineV4MetalView *m_pMetalView;
 }
-- (instancetype)initWithCloseFlag:(bool *)pbShouldClose view:(AlchemistraMetalView *)pMetalView;
+- (instancetype)initWithCloseFlag:(bool *)pbShouldClose view:(EngineV4MetalView *)pMetalView;
 @end
 
-@implementation AlchemistraWindowDelegate
+@implementation EngineV4WindowDelegate
 
-- (instancetype)initWithCloseFlag:(bool *)pbShouldClose view:(AlchemistraMetalView *)pMetalView
+- (instancetype)initWithCloseFlag:(bool *)pbShouldClose view:(EngineV4MetalView *)pMetalView
 {
   self = [super init];
   if (self)
@@ -316,7 +316,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             void *pHostView = GetIOSMetalView();
             if (!pHostView)
               throw std::runtime_error("iOS Metal host UIView was not registered before Metal initialization");
-            m_pMetalView = ALCHEMISTRA_RETAIN(ALCHEMISTRA_BRIDGE_OBJ(UIView *, pHostView));
+            m_pMetalView = ENGINEV4_RETAIN(ENGINEV4_BRIDGE_OBJ(UIView *, pHostView));
             if (![m_pMetalView.layer isKindOfClass:[CAMetalLayer class]])
               throw std::runtime_error("iOS Metal host UIView is not backed by CAMetalLayer");
             m_pMetalLayer = (CAMetalLayer *)m_pMetalView.layer;
@@ -338,17 +338,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
               throw std::runtime_error("Failed to create NSWindow");
 
             [m_pWindow setReleasedWhenClosed:NO];
-            NSString *pTitle = [NSString stringWithUTF8String:(oDesc.title ? oDesc.title : "alchemistra")];
+            NSString *pTitle = [NSString stringWithUTF8String:(oDesc.title ? oDesc.title : "EngineV4")];
             [m_pWindow setTitle:pTitle];
             [m_pWindow center];
 
-            m_pMetalView = [[AlchemistraMetalView alloc] initWithFrame:oFrame];
+            m_pMetalView = [[EngineV4MetalView alloc] initWithFrame:oFrame];
             if (!m_pMetalView)
-              throw std::runtime_error("Failed to create AlchemistraMetalView");
+              throw std::runtime_error("Failed to create EngineV4MetalView");
             [m_pMetalView setWantsLayer:YES];
             [m_pWindow setContentView:m_pMetalView];
 
-            m_pWindowDelegate = [[AlchemistraWindowDelegate alloc] initWithCloseFlag:&m_bShouldClose view:m_pMetalView];
+            m_pWindowDelegate = [[EngineV4WindowDelegate alloc] initWithCloseFlag:&m_bShouldClose view:m_pMetalView];
             [m_pWindow setDelegate:m_pWindowDelegate];
             m_pMetalLayer = m_pMetalView.metalLayer;
 #endif
@@ -420,17 +420,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           if (m_pActiveEncoder)
           {
             [m_pActiveEncoder endEncoding];
-            ALCHEMISTRA_RELEASE(m_pActiveEncoder);
+            ENGINEV4_RELEASE(m_pActiveEncoder);
             m_pActiveEncoder = nil;
           }
           if (m_pActiveCommandBuffer)
           {
-            ALCHEMISTRA_RELEASE(m_pActiveCommandBuffer);
+            ENGINEV4_RELEASE(m_pActiveCommandBuffer);
             m_pActiveCommandBuffer = nil;
           }
           if (m_pCurrentDrawable)
           {
-            ALCHEMISTRA_RELEASE(m_pCurrentDrawable);
+            ENGINEV4_RELEASE(m_pCurrentDrawable);
             m_pCurrentDrawable = nil;
           }
 
@@ -484,14 +484,14 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             if (m_apVertexBuffers[uIndex])
             {
-              ALCHEMISTRA_RELEASE(m_apVertexBuffers[uIndex]);
+              ENGINEV4_RELEASE(m_apVertexBuffers[uIndex]);
               m_apVertexBuffers[uIndex] = nil;
             }
             m_apVertexMapped[uIndex] = nullptr;
           }
           if (m_pRenderTargetVertexBuffer)
           {
-            ALCHEMISTRA_RELEASE(m_pRenderTargetVertexBuffer);
+            ENGINEV4_RELEASE(m_pRenderTargetVertexBuffer);
             m_pRenderTargetVertexBuffer = nil;
           }
           m_pRenderTargetVertexMapped = nullptr;
@@ -500,7 +500,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             if (pPipeline)
             {
-              ALCHEMISTRA_RELEASE(pPipeline);
+              ENGINEV4_RELEASE(pPipeline);
               pPipeline = nil;
             }
           }
@@ -508,35 +508,35 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             if (pPipeline)
             {
-              ALCHEMISTRA_RELEASE(pPipeline);
+              ENGINEV4_RELEASE(pPipeline);
               pPipeline = nil;
             }
           }
           if (m_pTrianglePipeline)
           {
-            ALCHEMISTRA_RELEASE(m_pTrianglePipeline);
+            ENGINEV4_RELEASE(m_pTrianglePipeline);
             m_pTrianglePipeline = nil;
           }
 
           if (m_pCommandQueue)
           {
-            ALCHEMISTRA_RELEASE(m_pCommandQueue);
+            ENGINEV4_RELEASE(m_pCommandQueue);
             m_pCommandQueue = nil;
           }
           if (m_pDevice)
           {
-            ALCHEMISTRA_RELEASE(m_pDevice);
+            ENGINEV4_RELEASE(m_pDevice);
             m_pDevice = nil;
           }
 
           if (m_pFrameSemaphore)
           {
-            ALCHEMISTRA_DISPATCH_RELEASE(m_pFrameSemaphore);
+            ENGINEV4_DISPATCH_RELEASE(m_pFrameSemaphore);
             m_pFrameSemaphore = nil;
           }
           if (m_pRenderTargetSemaphore)
           {
-            ALCHEMISTRA_DISPATCH_RELEASE(m_pRenderTargetSemaphore);
+            ENGINEV4_DISPATCH_RELEASE(m_pRenderTargetSemaphore);
             m_pRenderTargetSemaphore = nil;
           }
 
@@ -544,7 +544,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 #if TARGET_OS_IPHONE
           if (m_pMetalView)
           {
-            ALCHEMISTRA_RELEASE(m_pMetalView);
+            ENGINEV4_RELEASE(m_pMetalView);
             m_pMetalView = nil;
           }
 #else
@@ -553,17 +553,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             [m_pWindow setDelegate:nil];
             [m_pWindow setContentView:nil];
             [m_pWindow close];
-            ALCHEMISTRA_RELEASE(m_pWindow);
+            ENGINEV4_RELEASE(m_pWindow);
             m_pWindow = nil;
           }
           if (m_pWindowDelegate)
           {
-            ALCHEMISTRA_RELEASE(m_pWindowDelegate);
+            ENGINEV4_RELEASE(m_pWindowDelegate);
             m_pWindowDelegate = nil;
           }
           if (m_pMetalView)
           {
-            ALCHEMISTRA_RELEASE(m_pMetalView);
+            ENGINEV4_RELEASE(m_pMetalView);
             m_pMetalView = nil;
           }
 #endif
@@ -641,9 +641,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             if (!pEncoder)
               throw std::runtime_error("Failed to create screen MTLRenderCommandEncoder");
 
-            m_pCurrentDrawable = ALCHEMISTRA_RETAIN(pDrawable);
-            m_pActiveCommandBuffer = ALCHEMISTRA_RETAIN(pCommandBuffer);
-            m_pActiveEncoder = ALCHEMISTRA_RETAIN(pEncoder);
+            m_pCurrentDrawable = ENGINEV4_RETAIN(pDrawable);
+            m_pActiveCommandBuffer = ENGINEV4_RETAIN(pCommandBuffer);
+            m_pActiveEncoder = ENGINEV4_RETAIN(pEncoder);
             m_uTargetWidth = (uint32_t)pDrawable.texture.width;
             m_uTargetHeight = (uint32_t)pDrawable.texture.height;
             m_bTargetFlip = false;
@@ -713,17 +713,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
           if (m_pActiveEncoder)
           {
-            ALCHEMISTRA_RELEASE(m_pActiveEncoder);
+            ENGINEV4_RELEASE(m_pActiveEncoder);
             m_pActiveEncoder = nil;
           }
           if (m_pActiveCommandBuffer)
           {
-            ALCHEMISTRA_RELEASE(m_pActiveCommandBuffer);
+            ENGINEV4_RELEASE(m_pActiveCommandBuffer);
             m_pActiveCommandBuffer = nil;
           }
           if (m_pCurrentDrawable)
           {
-            ALCHEMISTRA_RELEASE(m_pCurrentDrawable);
+            ENGINEV4_RELEASE(m_pCurrentDrawable);
             m_pCurrentDrawable = nil;
           }
           m_bRecording = false;
@@ -944,9 +944,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       void *NativeWindow() const override
       {
 #if TARGET_OS_IPHONE
-        return ALCHEMISTRA_BRIDGE_VOID(m_pMetalView.window ? (id)m_pMetalView.window : (id)m_pMetalView);
+        return ENGINEV4_BRIDGE_VOID(m_pMetalView.window ? (id)m_pMetalView.window : (id)m_pMetalView);
 #else
-        return ALCHEMISTRA_BRIDGE_VOID(m_pWindow);
+        return ENGINEV4_BRIDGE_VOID(m_pWindow);
 #endif
       }
 
@@ -1268,8 +1268,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             if (!pEncoder)
               throw std::runtime_error("Failed to create offscreen MTLRenderCommandEncoder");
 
-            m_pActiveCommandBuffer = ALCHEMISTRA_RETAIN(pCommandBuffer);
-            m_pActiveEncoder = ALCHEMISTRA_RETAIN(pEncoder);
+            m_pActiveCommandBuffer = ENGINEV4_RETAIN(pCommandBuffer);
+            m_pActiveEncoder = ENGINEV4_RETAIN(pEncoder);
             m_uTargetWidth = (uint32_t)it->second.iWidth;
             m_uTargetHeight = (uint32_t)it->second.iHeight;
             m_bTargetFlip = false;
@@ -1338,12 +1338,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
           if (m_pActiveEncoder)
           {
-            ALCHEMISTRA_RELEASE(m_pActiveEncoder);
+            ENGINEV4_RELEASE(m_pActiveEncoder);
             m_pActiveEncoder = nil;
           }
           if (m_pActiveCommandBuffer)
           {
-            ALCHEMISTRA_RELEASE(m_pActiveCommandBuffer);
+            ENGINEV4_RELEASE(m_pActiveCommandBuffer);
             m_pActiveCommandBuffer = nil;
           }
           m_bRecording = false;
@@ -1446,7 +1446,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             pVertexLib = LoadMetalLibrary(sVertexPath);
             if (sFragmentPath == sVertexPath)
-              pFragmentLib = ALCHEMISTRA_RETAIN(pVertexLib);
+              pFragmentLib = ENGINEV4_RETAIN(pVertexLib);
             else
               pFragmentLib = LoadMetalLibrary(sFragmentPath);
 
@@ -1463,10 +1463,10 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                                                                          true, (BlendMode)iBlend);
             }
 
-            ALCHEMISTRA_RELEASE(pVertexFn);
-            ALCHEMISTRA_RELEASE(pFragmentFn);
-            ALCHEMISTRA_RELEASE(pVertexLib);
-            ALCHEMISTRA_RELEASE(pFragmentLib);
+            ENGINEV4_RELEASE(pVertexFn);
+            ENGINEV4_RELEASE(pFragmentFn);
+            ENGINEV4_RELEASE(pVertexLib);
+            ENGINEV4_RELEASE(pFragmentLib);
 
             const uint64_t uId = ++m_uNextShader;
             m_dctShaders.emplace(uId, std::move(oShader));
@@ -1475,13 +1475,13 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           catch (const std::exception &oError)
           {
             if (pVertexFn)
-              ALCHEMISTRA_RELEASE(pVertexFn);
+              ENGINEV4_RELEASE(pVertexFn);
             if (pFragmentFn)
-              ALCHEMISTRA_RELEASE(pFragmentFn);
+              ENGINEV4_RELEASE(pFragmentFn);
             if (pVertexLib)
-              ALCHEMISTRA_RELEASE(pVertexLib);
+              ENGINEV4_RELEASE(pVertexLib);
             if (pFragmentLib)
-              ALCHEMISTRA_RELEASE(pFragmentLib);
+              ENGINEV4_RELEASE(pFragmentLib);
             DestroyShaderResource(oShader);
             std::cerr << "[Metal] Shader load error: " << oError.what() << '\n';
             return {};
@@ -1547,8 +1547,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       std::array<TouchPoint, kMaxTouches> m_aoIOSTouches{};
 #else
       NSWindow *m_pWindow = nil;
-      AlchemistraMetalView *m_pMetalView = nil;
-      AlchemistraWindowDelegate *m_pWindowDelegate = nil;
+      EngineV4MetalView *m_pMetalView = nil;
+      EngineV4WindowDelegate *m_pWindowDelegate = nil;
 #endif
       CAMetalLayer *m_pMetalLayer = nil;
       id<MTLDevice> m_pDevice = nil;
@@ -1672,7 +1672,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           dispatch_data_t pData =
               dispatch_data_create(vctBytes.data(), vctBytes.size(), nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
           id<MTLLibrary> pLibrary = [m_pDevice newLibraryWithData:pData error:&pError];
-          ALCHEMISTRA_DISPATCH_RELEASE(pData);
+          ENGINEV4_DISPATCH_RELEASE(pData);
           if (!pLibrary)
           {
             const char *pReason = pError ? [[pError localizedDescription] UTF8String] : "invalid metallib";
@@ -1695,7 +1695,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             if (pFunction.functionType == eType)
               return pFunction;
-            ALCHEMISTRA_RELEASE(pFunction);
+            ENGINEV4_RELEASE(pFunction);
           }
         }
         for (NSString *pName in [pLibrary functionNames])
@@ -1705,7 +1705,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             if (pFunction.functionType == eType)
               return pFunction;
-            ALCHEMISTRA_RELEASE(pFunction);
+            ENGINEV4_RELEASE(pFunction);
           }
         }
         throw std::runtime_error("Metal library does not contain a matching entry point");
@@ -1757,7 +1757,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
         NSError *pError = nil;
         id<MTLRenderPipelineState> pPipeline = [m_pDevice newRenderPipelineStateWithDescriptor:pDesc error:&pError];
-        ALCHEMISTRA_RELEASE(pDesc);
+        ENGINEV4_RELEASE(pDesc);
         if (!pPipeline)
         {
           const char *pReason = pError ? [[pError localizedDescription] UTF8String] : "pipeline creation failed";
@@ -1786,17 +1786,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_apTargetPipelines[iBlend] =
                 CreateGraphicsPipeline(pSpriteVert, pSpriteFrag, kTargetPixelFormat, true, (BlendMode)iBlend);
           }
-          ALCHEMISTRA_RELEASE(pSpriteVert);
-          ALCHEMISTRA_RELEASE(pSpriteFrag);
-          ALCHEMISTRA_RELEASE(pSpriteLib);
+          ENGINEV4_RELEASE(pSpriteVert);
+          ENGINEV4_RELEASE(pSpriteFrag);
+          ENGINEV4_RELEASE(pSpriteLib);
         }
         catch (...)
         {
           if (pSpriteVert)
-            ALCHEMISTRA_RELEASE(pSpriteVert);
+            ENGINEV4_RELEASE(pSpriteVert);
           if (pSpriteFrag)
-            ALCHEMISTRA_RELEASE(pSpriteFrag);
-          ALCHEMISTRA_RELEASE(pSpriteLib);
+            ENGINEV4_RELEASE(pSpriteFrag);
+          ENGINEV4_RELEASE(pSpriteLib);
           throw;
         }
 
@@ -1814,17 +1814,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           pTriangleFrag = FindShaderFunction(pTriangleLib, MTLFunctionTypeFragment, {"TriangleFragmentMain"});
           m_pTrianglePipeline =
               CreateGraphicsPipeline(pTriangleVert, pTriangleFrag, kScreenPixelFormat, false, BlendMode::Opaque);
-          ALCHEMISTRA_RELEASE(pTriangleVert);
-          ALCHEMISTRA_RELEASE(pTriangleFrag);
-          ALCHEMISTRA_RELEASE(pTriangleLib);
+          ENGINEV4_RELEASE(pTriangleVert);
+          ENGINEV4_RELEASE(pTriangleFrag);
+          ENGINEV4_RELEASE(pTriangleLib);
         }
         catch (...)
         {
           if (pTriangleVert)
-            ALCHEMISTRA_RELEASE(pTriangleVert);
+            ENGINEV4_RELEASE(pTriangleVert);
           if (pTriangleFrag)
-            ALCHEMISTRA_RELEASE(pTriangleFrag);
-          ALCHEMISTRA_RELEASE(pTriangleLib);
+            ENGINEV4_RELEASE(pTriangleFrag);
+          ENGINEV4_RELEASE(pTriangleLib);
           throw;
         }
       }
@@ -1839,7 +1839,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         pDesc.tAddressMode = MTLSamplerAddressModeClampToEdge;
         pDesc.rAddressMode = MTLSamplerAddressModeClampToEdge;
         id<MTLSamplerState> pSampler = [m_pDevice newSamplerStateWithDescriptor:pDesc];
-        ALCHEMISTRA_RELEASE(pDesc);
+        ENGINEV4_RELEASE(pDesc);
         if (!pSampler)
           throw std::runtime_error("Failed to create MTLSamplerState");
         return pSampler;
@@ -1860,9 +1860,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       void DestroyTextureResource(TextureResource &oResource)
       {
         if (oResource.pSampler)
-          ALCHEMISTRA_RELEASE(oResource.pSampler);
+          ENGINEV4_RELEASE(oResource.pSampler);
         if (oResource.pTexture)
-          ALCHEMISTRA_RELEASE(oResource.pTexture);
+          ENGINEV4_RELEASE(oResource.pTexture);
         oResource = {};
       }
 
@@ -1870,10 +1870,10 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         for (auto &pPipeline : oResource.apPipelines)
           if (pPipeline)
-            ALCHEMISTRA_RELEASE(pPipeline);
+            ENGINEV4_RELEASE(pPipeline);
         for (auto &pPipeline : oResource.apTargetPipelines)
           if (pPipeline)
-            ALCHEMISTRA_RELEASE(pPipeline);
+            ENGINEV4_RELEASE(pPipeline);
         oResource = {};
       }
 

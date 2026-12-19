@@ -84,7 +84,7 @@ namespace render
       {
         const char *pMessage = (data && data->pMessage) ? data->pMessage : "(no message)";
 #ifdef __ANDROID__
-        __android_log_print(ANDROID_LOG_WARN, "AlchemistraVulkan", "[Vulkan validation] %s", pMessage);
+        __android_log_print(ANDROID_LOG_WARN, "EngineV4Vulkan", "[Vulkan validation] %s", pMessage);
 #else
         std::cerr << "[Vulkan validation] " << pMessage << '\n';
 #endif
@@ -224,7 +224,7 @@ namespace render
         catch (const std::exception &e)
         {
 #ifdef __ANDROID__
-          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "Vulkan initialization: %s", e.what());
+          __android_log_print(ANDROID_LOG_ERROR, "EngineV4Vulkan", "Vulkan initialization: %s", e.what());
 #else
           std::cerr << "Vulkan initialization: " << e.what() << '\n';
 #endif
@@ -501,7 +501,7 @@ namespace render
         catch (const std::exception &e)
         {
 #ifdef __ANDROID__
-          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "[Vulkan] BeginFrame error: %s", e.what());
+          __android_log_print(ANDROID_LOG_ERROR, "EngineV4Vulkan", "[Vulkan] BeginFrame error: %s", e.what());
 #else
           std::cerr << "[Vulkan] BeginFrame error: " << e.what() << '\n';
 #endif
@@ -552,7 +552,7 @@ namespace render
         catch (const std::exception &e)
         {
 #ifdef __ANDROID__
-          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "[Vulkan] EndFrame error: %s", e.what());
+          __android_log_print(ANDROID_LOG_ERROR, "EngineV4Vulkan", "[Vulkan] EndFrame error: %s", e.what());
 #else
           std::cerr << "[Vulkan] EndFrame error: " << e.what() << '\n';
 #endif
@@ -1636,7 +1636,7 @@ namespace render
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = m_windowDesc.title;
         app.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-        app.pEngineName = "Alchemistra Render";
+        app.pEngineName = "EngineV4 Render";
         app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
         app.apiVersion = VK_API_VERSION_1_0;
         std::vector<const char *> extensions = GetRequiredInstanceExtensions();
@@ -1655,7 +1655,7 @@ namespace render
                                   VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
           debugInfo.pfnUserCallback = ReportValidationMessage;
 #ifdef __ANDROID__
-          __android_log_print(ANDROID_LOG_INFO, "AlchemistraVulkan",
+          __android_log_print(ANDROID_LOG_INFO, "EngineV4Vulkan",
                               "[Vulkan] Validation layer enabled for this Debug build.");
 #else
           std::cerr << "[Vulkan] Validation layer enabled for this Debug build.\n";

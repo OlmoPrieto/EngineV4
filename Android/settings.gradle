@@ -14,5 +14,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "alchemistra"
+rootProject.name = "EngineV4"
 include(":app")

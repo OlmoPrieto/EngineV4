@@ -2,9 +2,9 @@
 """Verify that source files under src/ are registered across all platform builds.
 
 Checks:
-  - Windows: Win/alchemistra.vcxproj
+  - Windows: Win/EngineV4.vcxproj
   - Android: Android/app/src/main/cpp/CMakeLists.txt
-  - iOS:     iOS/alchemistra.xcodeproj/project.pbxproj (PBXSourcesBuildPhase)
+  - iOS:     iOS/EngineV4.xcodeproj/project.pbxproj (PBXSourcesBuildPhase)
   - macOS:   Mac/build_mac.sh
 
 Usage:
@@ -63,7 +63,7 @@ def expected_for_platform(all_sources: set[str], platform: str) -> set[str]:
 
 
 def parse_windows_vcxproj(repo_root: Path) -> tuple[set[str], list[str]]:
-    vcxproj = repo_root / "Win" / "alchemistra.vcxproj"
+    vcxproj = repo_root / "Win" / "EngineV4.vcxproj"
     tree = ET.parse(vcxproj)
     root = tree.getroot()
     ns = {"msb": "http://schemas.microsoft.com/developer/msbuild/2003"}
@@ -102,7 +102,7 @@ def parse_android_cmake(repo_root: Path) -> tuple[set[str], list[str]]:
 
 
 def parse_ios_pbxproj(repo_root: Path) -> tuple[set[str], list[str]]:
-    pbxproj = repo_root / "iOS" / "alchemistra.xcodeproj" / "project.pbxproj"
+    pbxproj = repo_root / "iOS" / "EngineV4.xcodeproj" / "project.pbxproj"
     ios_root = repo_root / "iOS"
     text = pbxproj.read_text(encoding="utf-8")
 

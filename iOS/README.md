@@ -1,6 +1,6 @@
 # iOS build
 
-This directory contains the Xcode project for running Alchemistra on iOS (iPhone
+This directory contains the Xcode project for running EngineV4 on iOS (iPhone
 and iPad, both physical devices and iOS Simulator). The shared game code remains
 in `../src`, headers in `../include`, and assets in `../assets`.
 
@@ -25,13 +25,13 @@ directly talk to Apple's Objective-C frameworks use Objective-C++ (`.mm`):
 
 ## Build and run in Xcode
 
-1. Open `iOS/alchemistra.xcodeproj` in Xcode on your Mac.
-2. Select the `alchemistra` scheme.
+1. Open `iOS/EngineV4.xcodeproj` in Xcode on your Mac.
+2. Select the `EngineV4` scheme.
 3. For an **iOS Simulator**, pick any iPhone simulator and click **Run** (no
    signing team needed).
-4. For a **physical iPhone/iPad**, open target `alchemistra` -> **Signing &
+4. For a **physical iPhone/iPad**, open target `EngineV4` -> **Signing &
    Capabilities**, choose your Apple Developer **Team**, and adjust the Bundle
-   Identifier (`com.alchemistra.game`) if needed.
+   Identifier (`com.enginev4.game`) if needed.
 
 ## Assets and shaders
 

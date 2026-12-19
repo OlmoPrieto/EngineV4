@@ -1,6 +1,6 @@
 # Platform-Agnostic Input Architecture Proposal (PC + Mobile)
 
-Reference design for Alchemistra's cross-platform input layer (`C++17`, aligned with `GEMINI.md`).
+Reference design for EngineV4's cross-platform input layer (`C++17`, aligned with `GEMINI.md`).
 
 ## Layer 1 — Raw Touch Support in `render::`
 
@@ -24,7 +24,7 @@ struct TouchPoint
 - Platform hooks:
   - **Windows / macOS:** `GetTouchCount()` returns `0`; mouse + keyboard continue unchanged.
   - **Android (`VulkanDevice.cpp::OnAndroidInputEvent`):** decode `AMotionEvent` (`DOWN`, `POINTER_DOWN`, `MOVE`, `UP`, `POINTER_UP`, `CANCEL`), pointer IDs, and `(x, y)`.
-  - **iOS (`IOSAppHost.mm` + `MetalDevice.mm`):** handle `touchesBegan` / `touchesMoved` / `touchesEnded` / `touchesCancelled` in `AlchemistraIOSMetalView` and forward `(id, x, y)` through a C++ bridge (`render::PushIOSTouchEvent(...)`).
+  - **iOS (`IOSAppHost.mm` + `MetalDevice.mm`):** handle `touchesBegan` / `touchesMoved` / `touchesEnded` / `touchesCancelled` in `EngineV4IOSMetalView` and forward `(id, x, y)` through a C++ bridge (`render::PushIOSTouchEvent(...)`).
 
 ## Layer 2 — Pure C++ `CInputManager` (`include/input/input_manager.h`, `src/input/input_manager.cpp`)
 
@@ -83,4 +83,4 @@ enum class EInputAction : uint8
 - `src/game/game.cpp`: use `GetPointer()` + `CONFIRM_DROP` / `ROTATE_PIECE` / `RESET_BOARD`.
 - `src/game/potions_scene.cpp`: use `GetPointer()` (`m_v2Pos`, `m_bDown`).
 - `src/ui/UI.cpp`: use `GetPointer()` (`m_v2Pos`, `m_bActive`, `m_bDown`, `m_bPressed`, `m_bReleased`) so mobile buttons do not stick in hover state.
-- Register new `src/input/input_manager.cpp` in Windows (`Win/alchemistra.vcxproj`), Android (`CMakeLists.txt`), and iOS (`project.pbxproj`), then verify with `python scripts/check_platform_sources.py`.
+- Register new `src/input/input_manager.cpp` in Windows (`Win/EngineV4.vcxproj`), Android (`CMakeLists.txt`), and iOS (`project.pbxproj`), then verify with `python scripts/check_platform_sources.py`.
