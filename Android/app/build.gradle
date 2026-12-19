@@ -1,0 +1,117 @@
+plugins {
+  id "com.android.application"
+}
+
+def shaderSourceDir = file("../../assets/shaders")
+def generatedVulkanAssetsDir = layout.buildDirectory.dir("generated/vulkan_assets")
+def vulkanShaderFiles = [
+  "sprite.vert",
+  "sprite.frag",
+  "triangle.vert",
+  "triangle.frag"
+]
+
+android {
+  namespace "com.alchemistra.game"
+  compileSdk 36
+
+  defaultConfig {
+    applicationId "com.alchemistra.game"
+    minSdk 24
+    targetSdk 36
+    versionCode 1
+    versionName "1.0"
+
+    ndk {
+      abiFilters "arm64-v8a", "armeabi-v7a", "x86_64"
+    }
+
+    externalNativeBuild {
+      cmake {
+        cppFlags "-std=c++17"
+        arguments "-DANDROID_STL=c++_shared"
+      }
+    }
+  }
+
+  sourceSets {
+    main {
+      assets.srcDirs = [
+        file("../../assets"),
+        generatedVulkanAssetsDir.get().asFile
+      ]
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path file("src/main/cpp/CMakeLists.txt")
+      version "3.22.1"
+    }
+  }
+}
+
+def ndkPathProvider = providers.provider { android.ndkDirectory?.absolutePath ?: "" }
+def vulkanSdkPathProvider = providers.environmentVariable("VULKAN_SDK").orElse("")
+
+def compileVulkanShaders = tasks.register("compileVulkanShaders") {
+  description = "Compiles GLSL shaders into SPIR-V assets for the Android Vulkan backend."
+  inputs.files(vulkanShaderFiles.collect { new File(shaderSourceDir, it) })
+  inputs.property("ndkDir", ndkPathProvider)
+  inputs.property("vulkanSdk", vulkanSdkPathProvider)
+  outputs.dir(generatedVulkanAssetsDir)
+
+  def srcDir = shaderSourceDir
+  def outRootDir = generatedVulkanAssetsDir
+  def shaderNames = vulkanShaderFiles
+
+  doLast {
+    def osName = System.getProperty("os.name").toLowerCase(Locale.ROOT)
+    def isWindows = osName.contains("win")
+    def glslcName = isWindows ? "glslc.exe" : "glslc"
+    def candidates = []
+
+    def ndkPath = ndkPathProvider.get()
+    if (ndkPath) {
+      def ndkDir = new File(ndkPath)
+      def hostTags = isWindows
+        ? ["windows-x86_64"]
+        : (osName.contains("mac") ? ["darwin-arm64", "darwin-x86_64"] : ["linux-x86_64"])
+      hostTags.each { tag ->
+        candidates << new File(ndkDir, "shader-tools/${tag}/${glslcName}")
+      }
+    }
+
+    def vulkanSdk = vulkanSdkPathProvider.get()
+    if (vulkanSdk) {
+      candidates << new File(vulkanSdk, "Bin/${glslcName}")
+      candidates << new File(vulkanSdk, "bin/${glslcName}")
+    }
+
+    def glslcFile = candidates.find { it.exists() && it.isFile() }
+    def glslcCommand = glslcFile != null ? glslcFile.absolutePath : glslcName
+
+    def outShadersDir = new File(outRootDir.get().asFile, "shaders")
+    outShadersDir.mkdirs()
+
+    shaderNames.each { shaderName ->
+      def srcFile = new File(srcDir, shaderName)
+      if (!srcFile.exists()) {
+        throw new GradleException("Missing shader source file: ${srcFile.absolutePath}")
+      }
+      def outFile = new File(outShadersDir, "${shaderName}.spv")
+      def process = new ProcessBuilder(glslcCommand, srcFile.absolutePath, "-o", outFile.absolutePath)
+        .redirectErrorStream(true)
+        .start()
+      def output = process.inputStream.getText("UTF-8")
+      def exitCode = process.waitFor()
+      if (exitCode != 0) {
+        throw new GradleException("glslc failed for ${shaderName} using '${glslcCommand}':\n${output}")
+      }
+    }
+  }
+}
+
+tasks.matching { it.name ==~ /merge.*Assets/ }.configureEach {
+  dependsOn(compileVulkanShaders)
+}

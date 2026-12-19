@@ -1,0 +1,229 @@
+# GEMINI.md
+
+## 1. Project profile
+
+Replace the tokens in this section for each project. Keep the remaining instructions unchanged unless you explicitly want to revise the rules.
+
+- **Language(s):** `[PROJECT_LANGUAGES]`
+- **Project type:** `[PROJECT_TYPE]`
+- **Project purpose:** `[PROJECT_PURPOSE]`
+- **Target platforms:** `[TARGET_PLATFORMS]`
+- **Technology stack / main dependencies:** `[TECH_STACK_AND_DEPENDENCIES]`
+- **Architecture / relevant technical context:** `[ARCHITECTURE_AND_TECHNICAL_CONTEXT]`
+
+Preserve the existing architecture and coding style unless there is a specific reason to change them.
+
+---
+
+## 2. General rules
+
+- Inspect the existing code before making changes.
+- Reuse existing functionality when appropriate.
+- Do not introduce unnecessary abstractions.
+- Do not perform unrelated refactors.
+- Keep changes focused on the requested task.
+- Preserve existing behaviour unless the task explicitly requires changing it.
+- Do not delete or rewrite existing systems without a clear reason.
+- Prefer simple, explicit solutions over unnecessarily complex designs.
+- Use C++17.
+- Prefer writing code comments in English.
+
+If a task is ambiguous and the ambiguity could significantly affect the architecture or public API, ask before making a major decision.
+
+---
+
+## 3. C++ coding style
+
+Follow the conventions below. If an established convention in the existing code differs, follow the existing project convention. Do not force Hungarian-style prefixes where they reduce readability or conflict with an established convention.
+
+### 3.1. Naming
+
+**Member variables**
+- Prefix member variables with `m_`, even in structs.
+
+```cpp
+class CExample
+{
+public:
+  void Update();
+
+private:
+  int m_iValue;
+};
+```
+
+**Functions**
+- Use UpperCamelCase.
+
+```cpp
+void Function();
+```
+
+**Classes**
+- Prefix class names with `C`, followed by UpperCamelCase.
+
+```cpp
+class CExample
+{
+};
+```
+
+**Variables**
+- Where practical, prefix variable names with a single lowercase letter representing their type.
+
+```cpp
+int iCount;
+float fAlpha;
+bool bEnabled;
+char cCharacter;
+double dValue;
+std::vector<int> vctVector;
+std::unordered_map<char, int> dctHash;
+```
+
+**Pointers**
+- Use the `p` prefix where practical.
+
+```cpp
+CWidget* pWidget = nullptr;
+```
+
+**Function pointers**
+- Use the `m_pfnc` prefix for function-pointer member variables, following this pattern.
+
+```cpp
+void (CClass::*m_pfncFunction)(void);
+```
+
+**Arrays**
+- Where practical, prefix array names with `a` followed by the element type prefix.
+
+```cpp
+CVector2D av2Points[10];
+int aiValues[10];
+float afWeights[10];
+```
+
+### 3.2. Types
+
+- Prefer fixed-width integer types when the integer size matters.
+
+```cpp
+uint32_t
+int32_t
+uint16_t
+uint8_t
+```
+
+### 3.3. Formatting
+
+- Use 2 spaces for indentation.
+- Put opening braces on the following line.
+- Keep formatting consistent with the surrounding code.
+
+### 3.4. C++ design preferences
+
+Prefer:
+- Explicit ownership.
+- Predictable lifetimes.
+- Simple data structures.
+- Minimal dynamic allocation.
+- Cache-friendly layouts where relevant.
+- Composition over unnecessary inheritance.
+- Explicit dependencies.
+- Deterministic behaviour.
+
+Also:
+- Avoid introducing virtual functions unless they provide a clear benefit.
+- Avoid exceptions unless the existing project already relies on them.
+- Do not introduce third-party libraries unless explicitly requested.
+- raylib is already an accepted dependency/API for rendering.
+
+---
+
+## 4. Build
+
+The project is built using Visual Studio / MSBuild, not CMake.
+
+When a build is required for verification:
+
+- Do not use CMake.
+- Use the Visual Studio developer command-line environment and MSBuild.
+- Build the existing Visual Studio solution/project configuration.
+- Prefer building only the affected project/configuration rather than the entire solution, when practical.
+- If MSBuild is unavailable in the current shell, do not spend time trying CMake as a fallback. Report that the build could not be run.
+
+---
+
+## 5. Implementation workflow and scope control
+
+When asked to implement a feature or make a code change, follow this workflow:
+
+1. Inspect the relevant existing code.
+2. Check `git status` and inspect the relevant diff before modifying files.
+3. Identify the smallest reasonable set of files that need to be changed.
+4. Implement the requested change, reusing existing functionality where appropriate.
+5. Build the project.
+6. Run relevant tests, if available.
+7. Inspect compiler warnings and errors.
+8. Fix errors caused by the changes.
+9. Review the resulting Git diff.
+10. Report what changed and any remaining concerns.
+
+Do not modify unrelated files simply because improvements are possible.
+
+Do not explore the entire repository unnecessarily. Start with the files and systems relevant to the task. If broader investigation is required, expand the scope progressively.
+
+---
+
+## 6. Verification
+
+Verify changes whenever practical.
+
+At minimum, when applicable:
+
+- Compile the affected code using MSBuild, not CMake.
+- Run relevant tests.
+- Inspect compiler warnings and errors.
+- Fix errors caused by the changes.
+- Inspect the Git diff.
+
+If verification cannot be performed, explicitly state why.
+
+Do not claim that something works if it has not been verified.
+
+---
+
+## 7. Communication and decision-making
+
+- Before making substantial architectural changes, briefly explain the proposed approach.
+- For small, straightforward changes, proceed directly.
+- When encountering an unexpected problem:
+  1. Investigate it.
+  2. Determine whether it is directly related to the task.
+  3. Fix it if the fix is small and clearly correct.
+  4. Otherwise, stop and explain the issue.
+- Do not silently expand the scope of the task.
+- If a task is ambiguous and the ambiguity could significantly affect the architecture or public API, ask before making a major decision.
+
+When a task is complete, provide a concise summary containing:
+- Files changed.
+- Functionality implemented.
+- Tests/build performed.
+- Known limitations or concerns.
+
+---
+
+## 8. Context management
+
+- Keep tasks focused.
+- When the current conversation becomes large or the context window is significantly consumed, prefer starting a new session rather than continuing indefinitely.
+- Treat the repository and its documentation as the source of truth, not the conversation history.
+
+---
+
+## 9. Existing user changes
+
+- User changes may already exist in the working tree.
+- Always inspect `git status` and the relevant diff before modifying files.
+- Never revert or overwrite changes simply because they were not created by the current Gemini CLI session.
