@@ -34,6 +34,9 @@ add_library(engine_core STATIC
   src/ecs/ComponentReflection.cpp
   src/ecs/Entity.cpp
   src/ecs/Registry.cpp
+  src/audio/NullAudioBackend.cpp
+  src/scene/SceneComponents.cpp
+  src/scene/Transform.cpp
 )
 
 target_include_directories(engine_core
@@ -189,4 +192,38 @@ if(ENGINE_BUILD_TESTS)
   endif()
 
   add_test(NAME ecs_tests COMMAND test_ecs)
+
+  add_executable(test_scene
+    tests/scene/test_scene.cpp
+  )
+
+  target_link_libraries(test_scene PRIVATE
+    engine_core
+    Catch2::Catch2WithMain
+  )
+
+  target_compile_features(test_scene PRIVATE cxx_std_20)
+  set_target_properties(test_scene PROPERTIES CXX_EXTENSIONS OFF)
+
+  if(MSVC)
+    target_compile_options(test_scene PRIVATE
+      /W4
+      /permissive-
+      /EHs-c-
+      /GR-
+    )
+    target_compile_definitions(test_scene PRIVATE
+      _HAS_EXCEPTIONS=0
+    )
+  else()
+    target_compile_options(test_scene PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+      -fno-exceptions
+      -fno-rtti
+    )
+  endif()
+
+  add_test(NAME scene_tests COMMAND test_scene)
 endif()

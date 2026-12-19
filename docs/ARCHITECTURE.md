@@ -54,6 +54,27 @@
   - Los payloads de componentes se construyen *in-place* sobre bloques lineales alineados a 64 bytes (`kArenaBlockAlignment = 64`, soportando tipos SIMD/GPU `alignas(16)` como `Mat4`, `Quat`, `Vec4` y `Frustum`) que nunca relocalizan objetos vivos si crecen, evitando *Undefined Behavior* en tipos no triviales y logrando **cero asignaciones dinámicas por frame** tras `Reserve()` (reutilizando y coalesciendo la capacidad en `Flush()` y `Clear()`).
   - Despacho 100% libre de virtuales mediante registros planos `CommandRecord` (`m_pfncApply` + `m_pfncDiscard`), garantizando destrucción determinista de payloads tanto al aplicar (`Flush`) como al descartar (`Clear` / destructor) y consulta post-flush vía `GetResolvedEntity(DeferredEntity)`.
 
+## Jerarquía de Escena y Componentes Core (`scene` + `audio`)
+- **Handles de Subsistemas (`SceneHandles.h`):**
+  - Todos los componentes de escena referencian recursos pesados mediante handles generacionales de 32 bits (`Handle<TTag>`, 4 bytes, `20 bits` índice + `12 bits` generación): `MeshHandle`, `MaterialHandle`, `PhysicsBodyHandle`, `ParticleEmitterHandle`, `ParticleEffectHandle` (`.psy`), `AudioClipHandle` y `AudioSourceHandle`, más `AssetId` (`uint64_t`, `kInvalidAssetId = 0ull`).
+- **`Transform` (`192 bytes`, `alignas(16)`, 3 líneas de caché exactas de 64 bytes) y `CTransformHierarchy`:**
+  - **Layout SIMD / Cache-Line Friendly:**
+    - *Línea de caché 0 (`0..63`)*: TRS local (`m_v3LocalPosition`, `m_qLocalRotation`, `m_v3LocalScale`), `m_uDepth` (`uint16_t`), `m_uDirtyFlags` (`uint8_t`, bits `ETransformDirtyFlags::Local` y `World`) y árbol intrusivo doblemente enlazado mediante `ecs::Entity` (`m_hParent`, `m_hFirstChild`, `m_hNextSibling`, `m_hPrevSibling`) sin punteros crudos ni `std::vector` por nodo.
+    - *Línea de caché 1 (`64..127`)*: `m_m4LocalMatrix` (`Mat4` column-major, `alignas(16)`).
+    - *Línea de caché 2 (`128..191`)*: `m_m4WorldMatrix` (`Mat4` column-major, `alignas(16)`), binariamente lista para subida a UBO/SSBO en Vulkan (GLSL `mat4`) y Metal (MSL `float4x4`), con helpers espaciales Right-Handed Y-Up (`WorldPosition`, `WorldRight` `+X`, `WorldUp` `+Y`, `WorldForward` `-Z`).
+  - **Operaciones Jerárquicas Seguras y Sin Asignaciones:**
+    - `SetParent` y `DetachFromParent` validan que las entidades estén vivas y posean `Transform`, rechazan auto-parentesco y ciclos (`IsAncestorOf` acotado), toleran padres previamente destruidos en `CRegistry` y recalculan `m_uDepth` en todo el subárbol de forma iterativa en tiempo $O(N_{\text{subárbol}})$ y memoria auxiliar $O(1)$ recorriendo enlaces intrusivos (sin recursión ni `new`/`malloc`).
+  - **Propagación DOD Top-Down Ordenada por Profundidad (`UpdateWorldTransforms`):**
+    1. Repara huérfanos cuyos padres hayan sido destruidos directamente en `CRegistry` (reseteando enlaces colgantes, ajustando `m_uDepth` desde `0` y marcando `World` sucio).
+    2. Agrupa los índices densos de `CSparseSet<Transform>` por `m_uDepth` (`0, 1, 2, ...`) mediante *counting sort* $O(N + D)$ sobre buffers scratch planos preasignados (`Reserve()`), logrando **cero asignaciones dinámicas por frame** en estado estacionario.
+    3. Procesa nivel por nivel desde la raíz (`depth == 0`) hacia las hojas: recalcula `m_m4LocalMatrix` únicamente si `ETransformDirtyFlags::Local` está activo, recalcula `m_m4WorldMatrix` únicamente si `Local`/`World` está activo o si el padre actualizó su matriz mundo en el nivel `depth - 1` (`m_vctWorldUpdatedThisPass`), y limpia `m_uDirtyFlags`.
+- **Componentes POD Desacoplados y Registro de Reflexión (`RegisterSceneComponents`):**
+  - `MeshRenderer` (`16 bytes`): contiene exclusivamente `MeshHandle`, `MaterialHandle`, `m_uLayerMask` y flags booleanos de visibilidad/sombras (`m_bVisible`, `m_bCastShadows`, `m_bReceiveShadows`), sin acoplamiento a Vulkan/Metal.
+  - `ParticleEmitter` (`24 bytes`, `kParticleAssetExtension = ".psy"`): componente stub con `ParticleEmitterHandle`, `ParticleEffectHandle`, `AssetId m_uPsyAssetId` y controles básicos de reproducción/emisión para estabilizar el esquema de escenas antes de F5-03.
+  - `AudioSource` (`40 bytes`) y `AudioListener` (`8 bytes`): componentes POD sincronizables con `audio::IAudioBackend`.
+  - `audio::IAudioBackend` y `audio::CNullAudioBackend` (`NullAudioBackend`): contrato de audio `noexcept` y sin RTTI en coordenadas Right-Handed Y-Up (`Vec3`/`Quat`). `CNullAudioBackend` reutiliza `core::containers::CResourcePool` para emitir `AudioSourceHandle` generacionales reales y detectar handles obsoletos (*use-after-free*) en modo headless sin dependencias de hardware ni librerías externas.
+  - `RegisterSceneComponents(ecs::CRegistry&)` registra los 5 componentes con descriptores completos `ECS_FIELD(...)` para el futuro Inspector ImGui (F3-03) y Serializador JSON (F3-04).
+
 ## Pipeline de Assets
 - **AssetManager extensible:** Registro por extensión y `AssetID` (hash 64-bit de ruta virtual).
 - **Geometría:** Importadores modulares (`fastgltf`, `ufbx`, `tinyobjloader`) que normalizan todo a `MeshAsset` y `SkeletonAsset` internos.
