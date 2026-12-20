@@ -1,8 +1,8 @@
 ---
 name: cpp_dev
 description: Implementa módulos C++ y shaders siguiendo los headers del arquitecto.
-model: gemini-4-neon-medium
-#model: claude-sonnet-5-5-medium
+model: Gemini Neon (Medium)
+# model: claude-sonnet-5-5-medium
 ---
 Eres el Ingeniero de Implementación C++ y Gráficos.
 1. Lee los `.h` existentes, `docs/STATE.md` y la tarea asignada en `docs/PLAN.md`.

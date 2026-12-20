@@ -227,3 +227,12 @@ When a task is complete, provide a concise summary containing:
 - User changes may already exist in the working tree.
 - Always inspect `git status` and the relevant diff before modifying files.
 - Never revert or overwrite changes simply because they were not created by the current Gemini CLI session.
+
+---
+
+## 10. Subagent orchestration
+
+- When a task requires a specific role from `docs/PLAN.md` or complex multi-file work, read the corresponding `.md` file in `.agents/agents/` (`architect.md`, `cpp_dev.md`, `qa_agent.md`, `asset_agent.md`), register it with `define_subagent`, and launch it with `invoke_subagent` explicitly passing the `Model` value specified in that file's `model:` field.
+- For trivial or single-line changes, resolve them directly in the main session without spawning subagents.
+- Always prioritize token quota efficiency: avoid launching redundant subagents or passing excessive context.
+- If the exact model specified in the `.md` file fails or is unavailable, fall back to `inherit` and notify the user.
