@@ -35,6 +35,7 @@ out/
 *.tmp
 *.bak
 saves/
+imgui.ini
 
 # 
 AGENTS.md
