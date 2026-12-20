@@ -250,6 +250,24 @@ namespace render
     virtual void EndRenderGraphPass()
     {
     }
+    // ---- Offscreen render targets (F2-02). Defaulted: invalid / no-op / kInvalidUiTextureId. ----
+    // Creates Color+Depth textures of the requested size (>= 1x1). Returns an invalid target on failure.
+    virtual SRenderTarget CreateRenderTarget(const SRenderTargetDesc & /*oDesc*/)
+    {
+      return {};
+    }
+    // Deferred destruction: the backend retires the target's textures (and Bindless/UI slots) only after
+    // kMaxFramesInFlight frames have completed, so it is safe to call while prior frames are in flight.
+    // Idempotent on invalid targets. Must not be called between Begin/EndRenderGraphPass.
+    virtual void DestroyRenderTarget(const SRenderTarget & /*oTarget*/)
+    {
+    }
+    // Resolves a texture to an opaque token usable by the UI layer (ImGui::Image). The token stays valid
+    // until the owning texture is retired; it must be re-queried after a target is recreated.
+    virtual UiTextureId GetUiTextureId(Texture /*oTexture*/)
+    {
+      return kInvalidUiTextureId;
+    }
     // ---- Dear ImGui backend hooks (F2-01). Defaulted to no-op/false for unsupported backends. ----
     virtual bool InitializeImGuiBackend()
     {

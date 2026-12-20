@@ -2,6 +2,8 @@
 
 #include "render/ImGuiPass.h"
 
+#include "imgui.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -205,6 +207,9 @@ namespace render
 
   void CCubeOrbitDemo::Shutdown(IRenderDevice &oDevice)
   {
+    if (m_oViewport.IsInitialized())
+      m_oViewport.Shutdown(oDevice);
+    m_bViewportInitFailed = false;
     m_oRenderGraph.ReleaseTransientResources(oDevice);
     m_oRenderGraph.Reset();
     if (m_oPipeline)
@@ -226,6 +231,30 @@ namespace render
     m_bInitialized = false;
   }
 
+  void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
+  {
+    const RingAllocation oAlloc = oDevice.RingAllocate(m_oInstanceBuffer, sizeof(core::math::Mat4), 16);
+    if (!oAlloc)
+      return;
+
+    const core::math::Mat4 m4Model = core::math::Mat4::Identity();
+    std::memcpy(oAlloc.pData, m4Model.Data(), sizeof(core::math::Mat4));
+
+    oDevice.BindPipeline3D(m_oPipeline);
+    oDevice.BindStorageBuffer(0, {oAlloc.buffer, oAlloc.offset, oAlloc.size});
+    oDevice.SetPushConstants(m4ViewProj.Data(), sizeof(core::math::Mat4));
+
+    DrawIndexedDesc oDraw{};
+    oDraw.vertices = {m_oVertexBuffer, 0, m_oVertexBuffer.size};
+    oDraw.indices = {m_oIndexBuffer, 0, m_oIndexBuffer.size};
+    oDraw.indexType = IndexType::U32;
+    oDraw.indexCount = m_uIndexCount;
+    oDraw.instanceCount = 1;
+    oDraw.baseVertex = 0;
+    oDevice.DrawIndexed(oDraw);
+    ++m_uDrawCount;
+  }
+
   bool CCubeOrbitDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass)
   {
     if (!m_bInitialized)
@@ -236,52 +265,71 @@ namespace render
     if (bRunImGui)
       bImGuiFrameStarted = pImGuiPass->BeginFrame(oDevice, fDeltaSeconds);
 
-    const bool bAllowMouseInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse();
+    // With ImGui active the scene goes to an offscreen viewport shown in an ImGui window (F2-02).
+    bool bUseViewport = false;
+    bool bViewportHovered = false;
+    if (bImGuiFrameStarted)
+    {
+      if (!m_oViewport.IsInitialized() && !m_bViewportInitFailed)
+        m_bViewportInitFailed = !m_oViewport.Initialize(oDevice);
+      bUseViewport = m_oViewport.IsInitialized();
+    }
+
+    if (bUseViewport)
+    {
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+      if (ImGui::Begin("Viewport"))
+      {
+        const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
+        m_oViewport.RequestResize(static_cast<int>(v2Avail.x), static_cast<int>(v2Avail.y));
+        const UiTextureId uTexture = m_oViewport.GetUiTextureId(oDevice);
+        if (uTexture != kInvalidUiTextureId && v2Avail.x >= 1.0f && v2Avail.y >= 1.0f)
+          ImGui::Image(static_cast<ImTextureID>(uTexture), v2Avail);
+        bViewportHovered = ImGui::IsWindowHovered();
+      }
+      ImGui::End();
+      ImGui::PopStyleVar();
+    }
+
+    const bool bAllowMouseInput = !bImGuiFrameStarted || bViewportHovered || !pImGuiPass->WantCaptureMouse();
     const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
     m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
-
-    const int iWidth = oDevice.GetScreenWidth();
-    const int iHeight = oDevice.GetScreenHeight();
-    const float fAspect = (iWidth > 0 && iHeight > 0) ? (static_cast<float>(iWidth) / static_cast<float>(iHeight)) : 1.0f;
-    const core::math::Mat4 m4ViewProj = m_oCamera.GetViewProjectionMatrix(fAspect);
 
     m_oRenderGraph.Reset();
     const RGResourceHandle hBackbuffer =
         m_oRenderGraph.ImportBackbuffer("Backbuffer", EResourceState::Present, EResourceState::Present);
-    const RGResourceHandle hDepth =
-        m_oRenderGraph.ImportDepthTexture("MainDepth", {}, EResourceState::Undefined, EResourceState::Undefined);
+    RGResourceHandle hViewportColor{};
 
-    m_oRenderGraph.AddPass(
-        "Main3DCubePass",
-        [hBackbuffer, hDepth](CRGPassBuilder &oBuilder) {
-          oBuilder.WriteColor(hBackbuffer, ELoadOp::Clear, Color{24, 28, 38, 255}, EStoreOp::Store);
-          oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, EStoreOp::DontCare);
-        },
-        [this, m4ViewProj](IRenderDevice &oDev, const CRGPassContext &) {
-          const RingAllocation oAlloc = oDev.RingAllocate(m_oInstanceBuffer, sizeof(core::math::Mat4), 16);
-          if (!oAlloc)
-            return;
+    if (bUseViewport)
+    {
+      // Applies a pending resize BEFORE the graph is built; the old target is retired by the backend.
+      m_oViewport.BeginFrame(oDevice);
+      hViewportColor = m_oViewport.AddToRenderGraph(
+          m_oRenderGraph, [this](IRenderDevice &oDev, const CRGPassContext &, const CViewport::SPassInfo &oInfo) {
+            RecordCube(oDev, m_oCamera.GetViewProjectionMatrix(oInfo.m_fAspect));
+          });
+    }
+    else
+    {
+      const int iWidth = oDevice.GetScreenWidth();
+      const int iHeight = oDevice.GetScreenHeight();
+      const float fAspect =
+          (iWidth > 0 && iHeight > 0) ? (static_cast<float>(iWidth) / static_cast<float>(iHeight)) : 1.0f;
+      const core::math::Mat4 m4ViewProj = m_oCamera.GetViewProjectionMatrix(fAspect);
+      const RGResourceHandle hDepth =
+          m_oRenderGraph.ImportDepthTexture("MainDepth", {}, EResourceState::Undefined, EResourceState::Undefined);
 
-          const core::math::Mat4 m4Model = core::math::Mat4::Identity();
-          std::memcpy(oAlloc.pData, m4Model.Data(), sizeof(core::math::Mat4));
-
-          oDev.BindPipeline3D(m_oPipeline);
-          oDev.BindStorageBuffer(0, {oAlloc.buffer, oAlloc.offset, oAlloc.size});
-          oDev.SetPushConstants(m4ViewProj.Data(), sizeof(core::math::Mat4));
-
-          DrawIndexedDesc oDraw{};
-          oDraw.vertices = {m_oVertexBuffer, 0, m_oVertexBuffer.size};
-          oDraw.indices = {m_oIndexBuffer, 0, m_oIndexBuffer.size};
-          oDraw.indexType = IndexType::U32;
-          oDraw.indexCount = m_uIndexCount;
-          oDraw.instanceCount = 1;
-          oDraw.baseVertex = 0;
-          oDev.DrawIndexed(oDraw);
-          ++m_uDrawCount;
-        });
+      m_oRenderGraph.AddPass(
+          "Main3DCubePass",
+          [hBackbuffer, hDepth](CRGPassBuilder &oBuilder) {
+            oBuilder.WriteColor(hBackbuffer, ELoadOp::Clear, Color{24, 28, 38, 255}, EStoreOp::Store);
+            oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, EStoreOp::DontCare);
+          },
+          [this, m4ViewProj](IRenderDevice &oDev, const CRGPassContext &) { RecordCube(oDev, m4ViewProj); });
+    }
 
     if (bImGuiFrameStarted)
-      pImGuiPass->AddToRenderGraph(m_oRenderGraph, hBackbuffer, "ImGuiPass");
+      pImGuiPass->AddToRenderGraph(m_oRenderGraph, hBackbuffer, "ImGuiPass", hViewportColor);
 
     if (!m_oRenderGraph.Compile())
     {

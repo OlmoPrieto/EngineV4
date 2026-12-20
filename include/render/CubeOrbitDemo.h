@@ -4,6 +4,7 @@
 #include "core/math/Vec3.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
+#include "render/Viewport.h"
 
 #include <cstdint>
 
@@ -69,7 +70,8 @@ namespace render
     void Shutdown(IRenderDevice &oDevice);
 
     // Builds, compiles, and executes the RenderGraph for one frame (must be called inside BeginFrame/EndFrame).
-    // When pImGuiPass is non-null and initialized, appends it as the final RenderGraph pass over the 3D scene.
+    // When pImGuiPass is non-null and initialized, the 3D scene is rendered into an offscreen CViewport (F2-02)
+    // shown inside an ImGui "Viewport" window, and ImGui is appended as the final backbuffer pass.
     bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);
 
     COrbitCamera &GetCamera() noexcept
@@ -89,8 +91,16 @@ namespace render
       return m_uDrawCount;
     }
 
+    const CViewport &GetViewport() const noexcept
+    {
+      return m_oViewport;
+    }
+
   private:
+    void RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj);
+
     CRenderGraph m_oRenderGraph;
+    CViewport m_oViewport;
     COrbitCamera m_oCamera;
     Shader m_oShader{};
     Pipeline3D m_oPipeline{};
@@ -100,5 +110,6 @@ namespace render
     std::uint32_t m_uIndexCount = 0;
     std::uint32_t m_uDrawCount = 0;
     bool m_bInitialized = false;
+    bool m_bViewportInitFailed = false;
   };
 } // namespace render

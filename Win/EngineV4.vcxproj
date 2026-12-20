@@ -190,6 +190,7 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\assets\TextureAsset.cpp" />
     <ClCompile Include="..\src\assets\TextureLoader.cpp" />
     <ClCompile Include="..\src\render\core\CubeOrbitDemo.cpp" />
+    <ClCompile Include="..\src\render\core\Viewport.cpp" />
     <ClCompile Include="..\src\render\core\ImGuiPass.cpp" />
     <ClCompile Include="..\src\render\core\MaterialBindlessSystem.cpp" />
     <ClCompile Include="..\src\render\core\MaterialMeshDemo.cpp" />

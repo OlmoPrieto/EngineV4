@@ -138,11 +138,14 @@ namespace render
 
   RGPassHandle CImGuiPass::AddToRenderGraph(CRenderGraph &oGraph,
                                             RGResourceHandle hBackbuffer,
-                                            const char *pPassName)
+                                            const char *pPassName,
+                                            RGResourceHandle hSampledColor)
   {
     return oGraph.AddPass(
         pPassName ? pPassName : "ImGuiPass",
-        [hBackbuffer](CRGPassBuilder &oBuilder) {
+        [hBackbuffer, hSampledColor](CRGPassBuilder &oBuilder) {
+          if (hSampledColor)
+            oBuilder.Read(hSampledColor, EResourceState::ShaderRead);
           // Load existing color from the 3D pass and omit depth so ImGui never interferes with 3D depth state.
           oBuilder.WriteColor(hBackbuffer, ELoadOp::Load, Color{0, 0, 0, 255}, EStoreOp::Store);
         },

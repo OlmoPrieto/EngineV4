@@ -238,4 +238,31 @@ namespace render
     EStoreOp m_eDepthStoreOp = EStoreOp::DontCare;
     float m_fClearDepth = kReverseZClearDepth;
   };
+  // ---- Offscreen render target (F2-02): Color RGBA8 + Depth D32Float, both sampleable. ----
+  // Opaque token that UI layers (ImGui) consume as ImTextureID. Never exposes Vulkan/Metal types.
+  using UiTextureId = std::uint64_t;
+  inline constexpr UiTextureId kInvalidUiTextureId = 0u;
+
+  struct SRenderTargetDesc
+  {
+    int m_iWidth = 0;  // Clamped to >= 1 by the backend.
+    int m_iHeight = 0;
+    const char *m_pName = nullptr;
+  };
+
+  // Owning handle bundle. Valid iff m_uId != 0. Copyable POD; lifetime is explicit via
+  // IRenderDevice::DestroyRenderTarget (deferred kMaxFramesInFlight frames by the backend).
+  struct SRenderTarget
+  {
+    std::uint64_t m_uId = 0;
+    int m_iWidth = 0;
+    int m_iHeight = 0;
+    RenderTexture m_oColor{}; // RGBA8Unorm, ColorAttachment <-> ShaderRead.
+    Texture m_oDepth{};       // D32Float Reverse-Z, DepthAttachment (optionally ShaderRead).
+
+    explicit operator bool() const noexcept
+    {
+      return m_uId != 0 && (bool)m_oColor && (bool)m_oDepth;
+    }
+  };
 } // namespace render

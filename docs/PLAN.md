@@ -26,7 +26,7 @@
 
 ## Fase 2: Editor Mínimo Viable (Dear ImGui + ImGuizmo)
 - [x] **F2-01 — Pase de Dear ImGui en el Render Graph** `[direct]`: Integrar Dear ImGui (docking) como pase final del `RenderGraph` sobre Vulkan y Metal. *DoD:* Ventana de demo renderizando sin interferir con el pase 3D.
-- [ ] **F2-02 — Viewport Offscreen** `[arch: std]`: Configurar el pase 3D del `RenderGraph` para escribir a una textura `Color + Depth` redimensionable e inyectarla en una ventana de ImGui. *DoD:* Redimensionar el viewport reconstruye targets y actualiza la cámara sin fugas ni crashes.
+- [x] **F2-02 — Viewport Offscreen** `[arch: std]`: Configurar el pase 3D del `RenderGraph` para escribir a una textura `Color + Depth` redimensionable e inyectarla en una ventana de ImGui. *DoD:* Redimensionar el viewport reconstruye targets y actualiza la cámara sin fugas ni crashes.
 - [ ] **F2-03 — Jerarquía, Inspector, Editor de `.mat` y Gizmos**: Paneles de Jerarquía, Inspector automático por reflexión de componentes (incluyendo selector de `.mat` y edición en vivo con guardado a disco) e **ImGuizmo** (Trasladar/Rotar/Escalar). *DoD:* Editar un `.mat` o mover un gizmo actualiza el render en tiempo real.
   - [ ] **F2-03a** `[direct]`: Paneles de Jerarquía e Inspector automático por reflexión de componentes.
   - [ ] **F2-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.

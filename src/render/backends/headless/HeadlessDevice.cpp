@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace render
@@ -33,6 +34,7 @@ namespace render
       }
       void Shutdown() override
       {
+        m_vctRetiredTargets.clear();
         m_dctBuffers.clear();
         m_dctTextureBindless.clear();
         m_oBindlessAllocator.Reset();
@@ -53,6 +55,7 @@ namespace render
       {
         m_bInFrame = false;
         m_uFrame = (m_uFrame + 1) % kMaxFramesInFlight;
+        CollectRetiredTargets();
       }
       void DrawTriangle() override
       {
@@ -142,6 +145,37 @@ namespace render
           return;
         m_oBindlessAllocator.Free(it->second);
         m_dctTextureBindless.erase(it);
+      }
+      SRenderTarget CreateRenderTarget(const SRenderTargetDesc &oDesc) override
+      {
+        if (!m_bReady)
+          return {};
+        const int iWidth = std::max(1, oDesc.m_iWidth);
+        const int iHeight = std::max(1, oDesc.m_iHeight);
+        SRenderTarget oTarget{};
+        oTarget.m_oColor = CreateRenderTexture(iWidth, iHeight);
+        if (!oTarget.m_oColor)
+          return {};
+        const std::uint64_t uDepthId = ++m_uNextId;
+        oTarget.m_oDepth = {uDepthId, iWidth, iHeight, kInvalidBindlessIndex, 1u};
+        oTarget.m_uId = ++m_uNextId;
+        oTarget.m_iWidth = iWidth;
+        oTarget.m_iHeight = iHeight;
+        m_setLiveTargets.insert(oTarget.m_uId);
+        return oTarget;
+      }
+      // Deferred: textures are released only after kMaxFramesInFlight EndFrame calls.
+      void DestroyRenderTarget(const SRenderTarget &oTarget) override
+      {
+        if (oTarget.m_uId == 0 || m_setLiveTargets.erase(oTarget.m_uId) == 0)
+          return;
+        m_vctRetiredTargets.push_back({oTarget.m_oColor, kMaxFramesInFlight});
+      }
+      UiTextureId GetUiTextureId(Texture oTexture) override
+      {
+        if (!m_bReady || !oTexture || m_dctTextureBindless.find(oTexture.id) == m_dctTextureBindless.end())
+          return kInvalidUiTextureId;
+        return static_cast<UiTextureId>(oTexture.id);
       }
       bool SupportsBindless() const override
       {
@@ -273,6 +307,26 @@ namespace render
       }
 
     private:
+      struct SRetiredTarget
+      {
+        RenderTexture m_oColor{};
+        std::uint32_t m_uFramesLeft = 0;
+      };
+
+      void CollectRetiredTargets()
+      {
+        for (auto it = m_vctRetiredTargets.begin(); it != m_vctRetiredTargets.end();)
+        {
+          if (--it->m_uFramesLeft == 0)
+          {
+            DestroyRenderTexture(it->m_oColor);
+            it = m_vctRetiredTargets.erase(it);
+          }
+          else
+            ++it;
+        }
+      }
+
       struct SBuffer
       {
         CRingAllocator m_oAllocator;
@@ -281,6 +335,8 @@ namespace render
 
       std::unordered_map<std::uint64_t, SBuffer> m_dctBuffers;
       std::unordered_map<std::uint64_t, std::uint32_t> m_dctTextureBindless;
+      std::unordered_set<std::uint64_t> m_setLiveTargets;
+      std::vector<SRetiredTarget> m_vctRetiredTargets;
       CBindlessSlotAllocator m_oBindlessAllocator{};
       std::uint32_t m_uFrame = 0;
       int m_iWidth = 800;

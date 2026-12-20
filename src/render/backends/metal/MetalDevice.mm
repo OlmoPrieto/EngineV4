@@ -1346,6 +1346,97 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         DestroyTexture(oTarget.texture);
       }
 
+      // F2-02: offscreen Color+Depth target for the Viewport. Color uses kScreenPixelFormat because the 3D
+      // pipelines are baked against the swapchain pixel format.
+      SRenderTarget CreateRenderTarget(const SRenderTargetDesc &oDesc) override
+      {
+        if (!m_bReady || !m_pDevice)
+          return {};
+        const int iWidth = std::max(1, oDesc.m_iWidth);
+        const int iHeight = std::max(1, oDesc.m_iHeight);
+
+        @autoreleasepool
+        {
+          TextureResource oColor{};
+          TextureResource oDepth{};
+          try
+          {
+            MTLTextureDescriptor *pColorDesc =
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kScreenPixelFormat
+                                                                   width:(NSUInteger)iWidth
+                                                                  height:(NSUInteger)iHeight
+                                                               mipmapped:NO];
+            pColorDesc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+            pColorDesc.storageMode = MTLStorageModePrivate;
+            oColor.pTexture = [m_pDevice newTextureWithDescriptor:pColorDesc];
+            if (!oColor.pTexture)
+              throw std::runtime_error("Failed to create Metal viewport color texture");
+            oColor.pSampler = CreateSampler(Filter::Linear);
+            oColor.iWidth = iWidth;
+            oColor.iHeight = iHeight;
+            RegisterBindlessTexture(oColor);
+
+            MTLTextureDescriptor *pDepthDesc =
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kDepthPixelFormat
+                                                                   width:(NSUInteger)iWidth
+                                                                  height:(NSUInteger)iHeight
+                                                               mipmapped:NO];
+            pDepthDesc.usage = MTLTextureUsageRenderTarget;
+            pDepthDesc.storageMode = MTLStorageModePrivate;
+            oDepth.pTexture = [m_pDevice newTextureWithDescriptor:pDepthDesc];
+            if (!oDepth.pTexture)
+              throw std::runtime_error("Failed to create Metal viewport depth texture");
+            oDepth.iWidth = iWidth;
+            oDepth.iHeight = iHeight;
+
+            const uint64_t uColorId = ++m_uNextTexture;
+            const uint64_t uDepthId = ++m_uNextTexture;
+            SRenderTarget oTarget{};
+            oTarget.m_oColor = {uColorId, {uColorId, iWidth, iHeight, oColor.uBindlessIndex}};
+            oTarget.m_oDepth = {uDepthId, iWidth, iHeight, kInvalidBindlessIndex};
+            oTarget.m_uId = ++m_uNextTexture;
+            oTarget.m_iWidth = iWidth;
+            oTarget.m_iHeight = iHeight;
+            m_dctTextures.emplace(uColorId, oColor);
+            m_dctTextures.emplace(uDepthId, oDepth);
+            return oTarget;
+          }
+          catch (const std::exception &oError)
+          {
+            DestroyTextureResource(oColor);
+            DestroyTextureResource(oDepth);
+            std::cerr << "[Metal] CreateRenderTarget error: " << oError.what() << '\n';
+            return {};
+          }
+        }
+      }
+
+      // Deferred through DestroyTexture -> m_dqDeferredDeletes: the MTLTextures (and the Bindless slot) are
+      // released only once the command buffers that may reference them have completed.
+      void DestroyRenderTarget(const SRenderTarget &oTarget) override
+      {
+        if (oTarget.m_uId == 0)
+          return;
+        if (m_bScene3DActive)
+        {
+          std::cerr << "[Metal] DestroyRenderTarget called inside a render graph pass\n";
+          assert(false && "DestroyRenderTarget called inside a render graph pass");
+          return;
+        }
+        DestroyTexture(oTarget.m_oColor.texture);
+        DestroyTexture(oTarget.m_oDepth);
+      }
+
+      UiTextureId GetUiTextureId(Texture oTexture) override
+      {
+        if (!m_bImGuiInitialized)
+          return kInvalidUiTextureId;
+        auto it = m_dctTextures.find(oTexture.id);
+        if (it == m_dctTextures.end() || !it->second.pTexture)
+          return kInvalidUiTextureId;
+        return static_cast<UiTextureId>(reinterpret_cast<std::uintptr_t>(ENGINEV4_BRIDGE_VOID(it->second.pTexture)));
+      }
+
       void BeginRenderTexture(RenderTexture oTarget) override
       {
         if (m_bRecording)

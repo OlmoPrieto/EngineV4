@@ -158,6 +158,14 @@ namespace render
                                         EResourceState eInitialState = EResourceState::Undefined,
                                         EResourceState eFinalState = EResourceState::Undefined);
 
+    // F2-02: imports an offscreen SRenderTarget as two external resources (color + depth).
+    // Color: initial/final ShaderRead (so ImGui can sample it after the pass); depth: Undefined.
+    struct SImportedRenderTarget
+    {
+      RGResourceHandle m_hColor{};
+      RGResourceHandle m_hDepth{};
+    };
+    SImportedRenderTarget ImportRenderTarget(const char *pName, const SRenderTarget &oTarget);
     RGResourceHandle ImportBuffer(const char *pName, Buffer oBuffer);
 
     // ---- Transient resource declarations ----

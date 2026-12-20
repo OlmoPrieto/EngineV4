@@ -170,6 +170,44 @@ namespace render
     return {uIndex};
   }
 
+  CRenderGraph::SImportedRenderTarget CRenderGraph::ImportRenderTarget(const char *pName,
+                                                                       const SRenderTarget &oTarget)
+  {
+    SImportedRenderTarget oResult{};
+    if (!oTarget)
+      return oResult;
+
+    SResourceNode oColor{};
+    oColor.m_pName = pName ? pName : "ViewportColor";
+    oColor.m_eKind = ERGResourceKind::ColorTexture;
+    oColor.m_bExternal = true;
+    oColor.m_iWidth = oTarget.m_iWidth;
+    oColor.m_iHeight = oTarget.m_iHeight;
+    oColor.m_eFormat = ETextureFormat::RGBA8Unorm;
+    oColor.m_eInitialState = EResourceState::ShaderRead;
+    oColor.m_eFinalState = EResourceState::ShaderRead;
+    oColor.m_oRenderTexture = oTarget.m_oColor;
+    oColor.m_oTexture = oTarget.m_oColor.texture;
+    oResult.m_hColor = {static_cast<std::uint32_t>(m_vctResources.size())};
+    m_vctResources.push_back(oColor);
+
+    SResourceNode oDepth{};
+    oDepth.m_pName = "ViewportDepth";
+    oDepth.m_eKind = ERGResourceKind::DepthTexture;
+    oDepth.m_bExternal = true;
+    oDepth.m_iWidth = oTarget.m_iWidth;
+    oDepth.m_iHeight = oTarget.m_iHeight;
+    oDepth.m_eFormat = ETextureFormat::D32Float;
+    oDepth.m_eInitialState = EResourceState::Undefined;
+    oDepth.m_eFinalState = EResourceState::Undefined;
+    oDepth.m_oTexture = oTarget.m_oDepth;
+    oResult.m_hDepth = {static_cast<std::uint32_t>(m_vctResources.size())};
+    m_vctResources.push_back(oDepth);
+
+    m_bCompiled = false;
+    return oResult;
+  }
+
   RGResourceHandle CRenderGraph::ImportBuffer(const char *pName, Buffer oBuffer)
   {
     SResourceNode oNode{};

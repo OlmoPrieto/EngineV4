@@ -46,9 +46,12 @@ namespace render
 
     // Registers ImGui as a graphics pass on hBackbuffer with ELoadOp::Load and no depth attachment,
     // ensuring it runs after any prior 3D pass writing to hBackbuffer without clearing or altering depth.
+    // Optional hSampledColor (e.g. the offscreen viewport color) is declared as a Read so the graph emits
+    // the ColorAttachment -> ShaderRead barrier before the ImGui draw.
     RGPassHandle AddToRenderGraph(CRenderGraph &oGraph,
                                   RGResourceHandle hBackbuffer,
-                                  const char *pPassName = "ImGuiPass");
+                                  const char *pPassName = "ImGuiPass",
+                                  RGResourceHandle hSampledColor = {});
 
     // Optional callback invoked inside BeginFrame right after ImGui::NewFrame().
     void SetUiCallback(UiCallback fnCallback);

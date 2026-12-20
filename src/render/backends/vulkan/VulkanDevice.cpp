@@ -128,6 +128,8 @@ namespace render
       VkImageView view = VK_NULL_HANDLE;
       VkSampler sampler = VK_NULL_HANDLE;
       VkDescriptorSet descriptor = VK_NULL_HANDLE;
+      // Dear ImGui descriptor (ImGui_ImplVulkan_AddTexture); released through ImGui when the texture is retired.
+      VkDescriptorSet uiDescriptor = VK_NULL_HANDLE;
       VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
       VkFramebuffer framebuffer = VK_NULL_HANDLE;
       VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -1209,6 +1211,86 @@ namespace render
       {
         DestroyTexture(target.texture);
       }
+      // F2-02: offscreen Color+Depth target for the Viewport. Color uses the swapchain format so the 3D
+      // pipelines (baked against m_scene3DPass) stay render-pass compatible with m_offscreenPass.
+      SRenderTarget CreateRenderTarget(const SRenderTargetDesc &oDesc) override
+      {
+        if (!m_3dReady || !m_offscreenPass[0] || !m_device)
+          return {};
+        const int iWidth = std::max(1, oDesc.m_iWidth);
+        const int iHeight = std::max(1, oDesc.m_iHeight);
+        TextureResource oColor{};
+        TextureResource oDepth{};
+        try
+        {
+          oColor = CreateImageResource(iWidth, iHeight,
+                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, false, 1,
+                                       m_format);
+          oDepth = CreateDepthImageResource(iWidth, iHeight);
+          VkCommandBuffer command = BeginImmediate();
+          TransitionImage(command, oColor.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                          VK_ACCESS_SHADER_READ_BIT);
+          EndImmediate(command);
+          VkImageView aViews[2] = {oColor.view, oDepth.view};
+          VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+          fb.renderPass = m_offscreenPass[0];
+          fb.attachmentCount = 2;
+          fb.pAttachments = aViews;
+          fb.width = (uint32_t)iWidth;
+          fb.height = (uint32_t)iHeight;
+          fb.layers = 1;
+          Check(vkCreateFramebuffer(m_device, &fb, nullptr, &oColor.framebuffer), "vkCreateFramebuffer viewport");
+          CreateSampler(oColor, Filter::Linear);
+          RegisterBindlessTexture(oColor);
+          const uint64_t uColorId = ++m_nextTexture;
+          const uint64_t uDepthId = ++m_nextTexture;
+          SRenderTarget oTarget{};
+          oTarget.m_oColor = {uColorId, {uColorId, iWidth, iHeight, oColor.bindlessIndex}};
+          oTarget.m_oDepth = {uDepthId, iWidth, iHeight, kInvalidBindlessIndex};
+          oTarget.m_uId = ++m_nextTexture;
+          oTarget.m_iWidth = iWidth;
+          oTarget.m_iHeight = iHeight;
+          m_textures.emplace(uColorId, oColor);
+          m_textures.emplace(uDepthId, oDepth);
+          return oTarget;
+        }
+        catch (const std::exception &e)
+        {
+          DestroyTextureResource(oColor);
+          DestroyTextureResource(oDepth);
+          std::cerr << "[Vulkan] CreateRenderTarget error: " << e.what() << '\n';
+          return {};
+        }
+      }
+      // Deferred: goes through DestroyTexture -> m_deferredDeletes (retired after the frames that may
+      // reference it have completed, which covers kMaxFramesInFlight). Color is queued first so its
+      // framebuffer is destroyed before the depth view it references.
+      void DestroyRenderTarget(const SRenderTarget &oTarget) override
+      {
+        if (oTarget.m_uId == 0)
+          return;
+        if (m_scene3DActive)
+        {
+          std::cerr << "[Vulkan] DestroyRenderTarget called inside a render graph pass\n";
+          assert(false && "DestroyRenderTarget called inside a render graph pass");
+          return;
+        }
+        DestroyTexture(oTarget.m_oColor.texture);
+        DestroyTexture(oTarget.m_oDepth);
+      }
+      UiTextureId GetUiTextureId(Texture oTexture) override
+      {
+        if (!m_bImGuiInitialized || !m_device)
+          return kInvalidUiTextureId;
+        auto it = m_textures.find(oTexture.id);
+        if (it == m_textures.end() || !it->second.sampler || !it->second.view)
+          return kInvalidUiTextureId;
+        if (!it->second.uiDescriptor)
+          it->second.uiDescriptor =
+              ImGui_ImplVulkan_AddTexture(it->second.sampler, it->second.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        return (UiTextureId)it->second.uiDescriptor;
+      }
       void BeginRenderTexture(RenderTexture target) override
       {
         if (m_recording)
@@ -1800,6 +1882,32 @@ namespace render
             VkRect2D scissor{{0, 0}, m_extent};
             vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
           }
+          else if (oDesc.m_bHasColor && !oDesc.m_bUseBackbuffer && oDesc.m_bHasDepth && oDesc.m_oColorTarget &&
+                   oDesc.m_oDepthTarget)
+          {
+            // Offscreen Color+Depth target (F2-02). Layout transitions come from the graph barriers.
+            auto itColor = m_textures.find(oDesc.m_oColorTarget.texture.id);
+            auto itDepth = m_textures.find(oDesc.m_oDepthTarget.id);
+            if (itColor == m_textures.end() || itDepth == m_textures.end() || !itColor->second.framebuffer)
+              return false;
+            const bool bClearColor = (oDesc.m_eColorLoadOp == ELoadOp::Clear);
+            VkExtent2D oExtent{(uint32_t)itColor->second.width, (uint32_t)itColor->second.height};
+            VkClearValue aClears[2]{};
+            aClears[0].color = {oDesc.m_oClearColor.r / 255.0f, oDesc.m_oClearColor.g / 255.0f,
+                                oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
+            aClears[1].depthStencil = {oDesc.m_fClearDepth, 0};
+            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            info.renderPass = m_offscreenPass[bClearColor ? 1 : 0];
+            info.framebuffer = itColor->second.framebuffer;
+            info.renderArea.extent = oExtent;
+            info.clearValueCount = 2;
+            info.pClearValues = aClears;
+            vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport viewport{0.0f, (float)oExtent.height, (float)oExtent.width, -(float)oExtent.height, 0.0f, 1.0f};
+            vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
+            VkRect2D scissor{{0, 0}, oExtent};
+            vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
+          }
           else if (oDesc.m_bHasColor && !oDesc.m_bUseBackbuffer && oDesc.m_oColorTarget)
           {
             auto it = m_textures.find(oDesc.m_oColorTarget.texture.id);
@@ -1921,6 +2029,11 @@ namespace render
           return;
         if (m_device)
           vkDeviceWaitIdle(m_device);
+        // Descriptor sets from ImGui_ImplVulkan_AddTexture die with the ImGui pool; just forget them.
+        for (auto &oPair : m_textures)
+          oPair.second.uiDescriptor = VK_NULL_HANDLE;
+        for (DeferredDelete &oEntry : m_deferredDeletes)
+          oEntry.texture.uiDescriptor = VK_NULL_HANDLE;
         ImGui_ImplVulkan_Shutdown();
 #ifdef _WIN32
         if (m_bImGuiGlfwInitialized)
@@ -2109,6 +2222,7 @@ namespace render
       uint32_t m_bindlessCapacity = 0;
       bool m_scene3DActive = false, m_storageDirty = true, m_b2DPassSuspended = false;
       VkRenderPass m_scene3DPass[2]{}; // [0] keeps color (LOAD), [1] clears color.
+      VkRenderPass m_offscreenPass[2]{}; // Viewport target (F2-02): same layout as m_scene3DPass, [0] LOAD, [1] CLEAR.
       VkRenderPass m_resumePass = VK_NULL_HANDLE;
       DepthResource m_depth[kFrames]{};
       std::vector<VkFramebuffer> m_sceneFramebuffers; // imageCount * kFrames, created lazily.
@@ -2191,7 +2305,8 @@ namespace render
           return false;
         }
       }
-      VkRenderPass CreateScene3DPass(bool bClearColor)
+      // bOffscreen: color attachment lives in COLOR_ATTACHMENT_OPTIMAL (graph barriers handle ShaderRead).
+      VkRenderPass CreateScene3DPass(bool bClearColor, bool bOffscreen = false)
       {
         VkAttachmentDescription aAttachments[2]{};
         aAttachments[0].format = m_format;
@@ -2201,8 +2316,10 @@ namespace render
         aAttachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         aAttachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         // The screen pass always ends in PRESENT_SRC_KHR, so the 3D pass continues from that layout.
-        aAttachments[0].initialLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        aAttachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        aAttachments[0].initialLayout =
+            bOffscreen ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        aAttachments[0].finalLayout =
+            bOffscreen ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         aAttachments[1].format = kDepthFormat;
         aAttachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
         aAttachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -2251,6 +2368,8 @@ namespace render
       {
         m_scene3DPass[0] = CreateScene3DPass(false);
         m_scene3DPass[1] = CreateScene3DPass(true);
+        m_offscreenPass[0] = CreateScene3DPass(false, true);
+        m_offscreenPass[1] = CreateScene3DPass(true, true);
         // 2D resume pass after a 3D scene: compatible with m_screenRenderPass (same format/samples), keeps contents.
         m_resumePass = CreateRenderPass(m_format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                                         VK_ATTACHMENT_LOAD_OP_LOAD);
@@ -2258,6 +2377,12 @@ namespace render
       void Destroy3DPasses()
       {
         for (VkRenderPass &pass : m_scene3DPass)
+        {
+          if (pass)
+            vkDestroyRenderPass(m_device, pass, nullptr);
+          pass = VK_NULL_HANDLE;
+        }
+        for (VkRenderPass &pass : m_offscreenPass)
         {
           if (pass)
             vkDestroyRenderPass(m_device, pass, nullptr);
@@ -2990,6 +3115,8 @@ namespace render
         }
         if (r.framebuffer)
           vkDestroyFramebuffer(m_device, r.framebuffer, nullptr);
+        if (r.uiDescriptor && m_bImGuiInitialized)
+          ImGui_ImplVulkan_RemoveTexture(r.uiDescriptor);
         if (r.descriptor && r.descriptorPool)
           vkFreeDescriptorSets(m_device, r.descriptorPool, 1, &r.descriptor);
         if (r.sampler)
@@ -3000,6 +3127,50 @@ namespace render
           vkDestroyImage(m_device, r.image, nullptr);
         FreeDeviceMemory(r.memory);
         r = {};
+      }
+      // Depth image (D32, Reverse-Z) owned as a TextureResource so it can use the deferred delete queue.
+      TextureResource CreateDepthImageResource(int width, int height)
+      {
+        TextureResource r;
+        r.width = width;
+        r.height = height;
+        r.format = kDepthFormat;
+        VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        image.imageType = VK_IMAGE_TYPE_2D;
+        image.extent = {(uint32_t)width, (uint32_t)height, 1};
+        image.mipLevels = 1;
+        image.arrayLayers = 1;
+        image.format = kDepthFormat;
+        image.tiling = VK_IMAGE_TILING_OPTIMAL;
+        image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        image.samples = VK_SAMPLE_COUNT_1_BIT;
+        image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        try
+        {
+          Check(vkCreateImage(m_device, &image, nullptr, &r.image), "vkCreateImage viewport depth");
+          VkMemoryRequirements req{};
+          vkGetImageMemoryRequirements(m_device, r.image, &req);
+          VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+          alloc.allocationSize = req.size;
+          alloc.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+          AllocateDeviceMemory(alloc, r.memory, "vkAllocateMemory viewport depth");
+          Check(vkBindImageMemory(m_device, r.image, r.memory, 0), "vkBindImageMemory viewport depth");
+          VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+          view.image = r.image;
+          view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+          view.format = kDepthFormat;
+          view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+          view.subresourceRange.levelCount = 1;
+          view.subresourceRange.layerCount = 1;
+          Check(vkCreateImageView(m_device, &view, nullptr, &r.view), "vkCreateImageView viewport depth");
+          return r;
+        }
+        catch (...)
+        {
+          DestroyTextureResource(r);
+          throw;
+        }
       }
       void CreateWhiteTexture()
       {
