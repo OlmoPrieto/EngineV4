@@ -59,14 +59,17 @@ namespace render
 
   // ---- COrbitCamera ---------------------------------------------------------------------------
 
-  void COrbitCamera::Update(float fDeltaSeconds, const IRenderDevice &oDevice)
+  void COrbitCamera::Update(float fDeltaSeconds,
+                            const IRenderDevice &oDevice,
+                            bool bAllowMouseInput,
+                            bool bAllowKeyboardInput)
   {
     const float fClampedDt = std::max(0.0f, std::min(fDeltaSeconds, 0.1f));
-    const Vec2 v2Mouse = oDevice.GetMousePosition();
     bool bManualOrbit = false;
 
-    if (oDevice.IsMouseButtonDown(MouseButton::Left))
+    if (bAllowMouseInput && oDevice.IsMouseButtonDown(MouseButton::Left))
     {
+      const Vec2 v2Mouse = oDevice.GetMousePosition();
       if (m_bDragging)
       {
         const float fDx = v2Mouse.x - m_v2LastMouse.x;
@@ -82,12 +85,12 @@ namespace render
       m_bDragging = false;
     }
 
-    if (oDevice.IsKeyDown(Key::Left))
+    if (bAllowKeyboardInput && oDevice.IsKeyDown(Key::Left))
     {
       Orbit(-1.8f * fClampedDt, 0.0f);
       bManualOrbit = true;
     }
-    if (oDevice.IsKeyDown(Key::Right))
+    if (bAllowKeyboardInput && oDevice.IsKeyDown(Key::Right))
     {
       Orbit(1.8f * fClampedDt, 0.0f);
       bManualOrbit = true;
@@ -233,8 +236,9 @@ namespace render
     if (bRunImGui)
       bImGuiFrameStarted = pImGuiPass->BeginFrame(oDevice, fDeltaSeconds);
 
-    if (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse())
-      m_oCamera.Update(fDeltaSeconds, oDevice);
+    const bool bAllowMouseInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse();
+    const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
+    m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
     const int iWidth = oDevice.GetScreenWidth();
     const int iHeight = oDevice.GetScreenHeight();

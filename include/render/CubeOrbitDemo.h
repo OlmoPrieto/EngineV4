@@ -15,7 +15,10 @@ namespace render
   class COrbitCamera
   {
   public:
-    void Update(float fDeltaSeconds, const IRenderDevice &oDevice);
+    void Update(float fDeltaSeconds,
+                const IRenderDevice &oDevice,
+                bool bAllowMouseInput = true,
+                bool bAllowKeyboardInput = true);
     void Orbit(float fDeltaYaw, float fDeltaPitch) noexcept;
     void SetAngles(float fYawRadians, float fPitchRadians) noexcept;
     void SetDistance(float fDistance) noexcept;

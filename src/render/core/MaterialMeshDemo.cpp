@@ -215,8 +215,9 @@ namespace render
       return false;
 
     const bool bUseImGui = (pImGuiPass != nullptr && pImGuiPass->IsInitialized());
-    if (!bUseImGui || !pImGuiPass->WantCaptureMouse())
-      m_oCamera.Update(fDeltaSeconds, oDevice);
+    const bool bAllowMouseInput = !bUseImGui || !pImGuiPass->WantCaptureMouse();
+    const bool bAllowKeyboardInput = !bUseImGui || !pImGuiPass->WantCaptureKeyboard();
+    m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
     const int iWidth = oDevice.GetScreenWidth();
     const int iHeight = oDevice.GetScreenHeight();

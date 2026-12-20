@@ -378,3 +378,19 @@ TEST_CASE("CubeOrbitDemo renders 3D cube with orbital camera through RenderGraph
   oDemo.Shutdown(*pDevice);
   pDevice->Shutdown();
 }
+
+TEST_CASE("OrbitCamera keeps auto-orbiting when mouse and keyboard input are blocked", "[render][rendergraph][cube]")
+{
+  auto pDevice = render::CreateHeadlessDevice();
+  render::WindowDesc oWin{};
+  oWin.width = 640;
+  oWin.height = 480;
+  REQUIRE(pDevice->Initialize(oWin));
+
+  COrbitCamera oCamera;
+  const float fInitialYaw = oCamera.GetYaw();
+  oCamera.Update(0.05f, *pDevice, false, false);
+  REQUIRE(oCamera.GetYaw() > fInitialYaw);
+
+  pDevice->Shutdown();
+}
