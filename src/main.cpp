@@ -1,5 +1,6 @@
 #include "game/game_manager.h"
 #include "render/CubeOrbitDemo.h"
+#include "render/MaterialMeshDemo.h"
 #include "render/RenderAPI.h"
 #include "render/RenderDevice.h"
 
@@ -119,6 +120,46 @@ namespace
     render::Shutdown();
     return 0;
   }
+  int RunMaterialMeshDemo(render::Backend eBackend, const char *pMeshPath, const char *pMaterialPath)
+  {
+#ifndef __ANDROID__
+    SetProjectWorkingDirectory();
+#endif
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - Custom Material & Bindless Mesh Demo (F1-05b)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = true;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, eBackend))
+      return 1;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    render::CMaterialMeshDemo oDemo;
+    if (!oDemo.Initialize(oDevice, eBackend, "assets", pMeshPath, pMaterialPath))
+    {
+      render::Shutdown();
+      return 1;
+    }
+
+    while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
+    {
+      oDevice.PollEvents();
+      if (oDevice.BeginFrame(render::Color{20, 24, 32, 255}))
+      {
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime());
+        oDevice.EndFrame();
+      }
+    }
+
+    oDemo.Shutdown(oDevice);
+    render::Shutdown();
+    return 0;
+  }
 #endif
 }
 
@@ -141,6 +182,9 @@ int main(int argc, char **argv)
   render::Backend eBackend = render::Backend::Raylib;
   bool bBackendExplicit = false;
   bool bCubeDemo = false;
+  bool bMaterialDemo = false;
+  const char *pDemoMesh = "meshes/cube.obj";
+  const char *pDemoMaterial = "materials/default.mat";
   for (int i = 1; i < argc; ++i)
   {
     if (std::strcmp(argv[i], "--play-vulkan") == 0)
@@ -162,8 +206,18 @@ int main(int argc, char **argv)
     {
       bCubeDemo = true;
     }
+    else if (std::strcmp(argv[i], "--demo-material") == 0)
+    {
+      bMaterialDemo = true;
+      if (i + 2 < argc && argv[i + 1][0] != '-' && argv[i + 2][0] != '-')
+      {
+        pDemoMesh = argv[i + 1];
+        pDemoMaterial = argv[i + 2];
+        i += 2;
+      }
+    }
   }
-  if (bCubeDemo)
+  if (bCubeDemo || bMaterialDemo)
   {
     if (!bBackendExplicit)
     {
@@ -173,7 +227,7 @@ int main(int argc, char **argv)
       eBackend = render::Backend::Vulkan;
 #endif
     }
-    return RunCubeOrbitDemo(eBackend);
+    return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial) : RunCubeOrbitDemo(eBackend);
   }
   render::SelectBackend(eBackend);
   return RunGame();

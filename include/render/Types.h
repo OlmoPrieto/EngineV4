@@ -62,6 +62,7 @@ namespace render
     int width = 0;
     int height = 0;
     std::uint32_t bindlessIndex = kInvalidBindlessIndex;
+    std::uint32_t mipLevels = 1;
     explicit operator bool() const
     {
       return id != 0;

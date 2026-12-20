@@ -142,6 +142,8 @@ add_library(engine_core STATIC
   src/assets/MaterialLoader.cpp
   src/assets/MeshAsset.cpp
   src/assets/ObjMeshImporter.cpp
+  src/assets/TextureAsset.cpp
+  src/assets/TextureLoader.cpp
   src/scene/SceneComponents.cpp
   src/scene/Transform.cpp
 )
@@ -287,6 +289,14 @@ if(ENGINE_BUILD_TESTS)
     tests/render/test_render_graph.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  engine_add_test(test_texture_bindless texture_bindless_tests
+    tests/assets/test_texture_and_material_bindless.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/MaterialMeshDemo.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
 endif()

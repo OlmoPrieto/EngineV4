@@ -21,6 +21,10 @@ struct MaterialTag
 {
 };
 
+struct TextureTag
+{
+};
+
 struct PhysicsBodyTag
 {
 };
@@ -45,6 +49,7 @@ struct AudioSourceTag
 // Heavy data lives in subsystem-owned SoA / ResourcePool tables, never directly in ECS components.
 using MeshHandle = core::containers::Handle<MeshTag>;
 using MaterialHandle = core::containers::Handle<MaterialTag>;
+using TextureHandle = core::containers::Handle<TextureTag>;
 using PhysicsBodyHandle = core::containers::Handle<PhysicsBodyTag>;
 using ParticleEmitterHandle = core::containers::Handle<ParticleEmitterTag>;
 using ParticleEffectHandle = core::containers::Handle<ParticleEffectTag>;
@@ -55,6 +60,8 @@ static_assert(sizeof(MeshHandle) == 4 && alignof(MeshHandle) == 4,
               "scene::MeshHandle must be a 4-byte generational handle.");
 static_assert(sizeof(MaterialHandle) == 4 && alignof(MaterialHandle) == 4,
               "scene::MaterialHandle must be a 4-byte generational handle.");
+static_assert(sizeof(TextureHandle) == 4 && alignof(TextureHandle) == 4,
+              "scene::TextureHandle must be a 4-byte generational handle.");
 static_assert(sizeof(PhysicsBodyHandle) == 4 && alignof(PhysicsBodyHandle) == 4,
               "scene::PhysicsBodyHandle must be a 4-byte generational handle.");
 static_assert(sizeof(ParticleEmitterHandle) == 4 && alignof(ParticleEmitterHandle) == 4,
@@ -70,6 +77,8 @@ static_assert(std::is_trivially_copyable_v<MeshHandle> && std::is_standard_layou
               "scene::MeshHandle must remain trivially copyable and standard-layout.");
 static_assert(std::is_trivially_copyable_v<MaterialHandle> && std::is_standard_layout_v<MaterialHandle>,
               "scene::MaterialHandle must remain trivially copyable and standard-layout.");
+static_assert(std::is_trivially_copyable_v<TextureHandle> && std::is_standard_layout_v<TextureHandle>,
+              "scene::TextureHandle must remain trivially copyable and standard-layout.");
 static_assert(std::is_trivially_copyable_v<PhysicsBodyHandle> && std::is_standard_layout_v<PhysicsBodyHandle>,
               "scene::PhysicsBodyHandle must remain trivially copyable and standard-layout.");
 static_assert(std::is_trivially_copyable_v<ParticleEmitterHandle> &&

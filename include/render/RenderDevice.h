@@ -122,6 +122,25 @@ namespace render
     }
     // Returned resource handles are owned by the backend until their matching destroy call or Shutdown.
     virtual Texture CreateTexture(const ImageData &oImage) = 0;
+    // Uploads a 2D RGBA8 texture with an explicit CPU mipmap chain and color space (F1-05b),
+    // registering it in the global Bindless table when supported.
+    virtual Texture CreateTextureWithMips(const TextureUploadDesc &oDesc)
+    {
+      if (oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips || !oDesc.pMips[0].pRgba)
+        return {};
+      const TextureMipData &oBaseMip = oDesc.pMips[0];
+      if (oBaseMip.width != oDesc.width || oBaseMip.height != oDesc.height)
+        return {};
+      const std::size_t uExpectedBytes = static_cast<std::size_t>(oBaseMip.width) *
+                                         static_cast<std::size_t>(oBaseMip.height) * 4u;
+      if (oBaseMip.uByteSize < uExpectedBytes)
+        return {};
+      ImageData oBase{};
+      oBase.width = oBaseMip.width;
+      oBase.height = oBaseMip.height;
+      oBase.rgba.assign(oBaseMip.pRgba, oBaseMip.pRgba + uExpectedBytes);
+      return CreateTexture(oBase);
+    }
     virtual RenderTexture CreateRenderTexture(int, int)
     {
       return {};

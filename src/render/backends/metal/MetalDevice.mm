@@ -1185,12 +1185,88 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
             const uint64_t uId = ++m_uNextTexture;
             m_dctTextures.emplace(uId, oResource);
-            return {uId, oImage.width, oImage.height, oResource.uBindlessIndex};
+            return {uId, oImage.width, oImage.height, oResource.uBindlessIndex, 1u};
           }
           catch (const std::exception &oError)
           {
             DestroyTextureResource(oResource);
             std::cerr << "[Metal] CreateTexture error: " << oError.what() << '\n';
+            return {};
+          }
+        }
+      }
+
+      Texture CreateTextureWithMips(const TextureUploadDesc &oDesc) override
+      {
+        if (oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips || !m_pDevice)
+          return {};
+
+        int iExpectedW = oDesc.width;
+        int iExpectedH = oDesc.height;
+        for (uint32_t uMip = 0; uMip < oDesc.mipCount; ++uMip)
+        {
+          const TextureMipData &oMip = oDesc.pMips[uMip];
+          if (oMip.width != iExpectedW || oMip.height != iExpectedH || !oMip.pRgba)
+            return {};
+          const size_t uW = (size_t)oMip.width;
+          const size_t uH = (size_t)oMip.height;
+          if (uW > std::numeric_limits<size_t>::max() / 4 / uH || oMip.uByteSize < uW * uH * 4)
+            return {};
+          iExpectedW = std::max(1, iExpectedW >> 1);
+          iExpectedH = std::max(1, iExpectedH >> 1);
+        }
+
+        @autoreleasepool
+        {
+          TextureResource oResource{};
+          try
+          {
+            const MTLPixelFormat eFormat =
+                oDesc.srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+            MTLTextureDescriptor *pDesc =
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:eFormat
+                                                                   width:(NSUInteger)oDesc.width
+                                                                  height:(NSUInteger)oDesc.height
+                                                               mipmapped:(oDesc.mipCount > 1)];
+            pDesc.mipmapLevelCount = (NSUInteger)oDesc.mipCount;
+            pDesc.usage = MTLTextureUsageShaderRead;
+#if TARGET_OS_IPHONE
+            pDesc.storageMode = MTLStorageModeShared;
+#else
+            if (@available(macOS 10.15, *))
+              pDesc.storageMode = m_pDevice.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+            else
+              pDesc.storageMode = MTLStorageModeManaged;
+#endif
+
+            oResource.pTexture = [m_pDevice newTextureWithDescriptor:pDesc];
+            if (!oResource.pTexture)
+              throw std::runtime_error("Failed to create mipmapped Metal texture");
+
+            for (uint32_t uMip = 0; uMip < oDesc.mipCount; ++uMip)
+            {
+              const TextureMipData &oMip = oDesc.pMips[uMip];
+              const MTLRegion oRegion = MTLRegionMake2D(0, 0, (NSUInteger)oMip.width, (NSUInteger)oMip.height);
+              [oResource.pTexture replaceRegion:oRegion
+                                    mipmapLevel:(NSUInteger)uMip
+                                      withBytes:oMip.pRgba
+                                    bytesPerRow:(NSUInteger)oMip.width * 4];
+            }
+
+            oResource.pSampler = CreateSampler(Filter::Linear, oDesc.mipCount > 1, true);
+            oResource.iWidth = oDesc.width;
+            oResource.iHeight = oDesc.height;
+            oResource.bRenderTarget = false;
+            RegisterBindlessTexture(oResource);
+
+            const uint64_t uId = ++m_uNextTexture;
+            m_dctTextures.emplace(uId, oResource);
+            return {uId, oDesc.width, oDesc.height, oResource.uBindlessIndex, oDesc.mipCount};
+          }
+          catch (const std::exception &oError)
+          {
+            DestroyTextureResource(oResource);
+            std::cerr << "[Metal] CreateTextureWithMips error: " << oError.what() << '\n';
             return {};
           }
         }
@@ -2574,15 +2650,17 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         }
       }
 
-      id<MTLSamplerState> CreateSampler(Filter eFilter)
+      id<MTLSamplerState> CreateSampler(Filter eFilter, bool bMipmapped = false, bool bRepeatAddress = false)
       {
         MTLSamplerDescriptor *pDesc = [[MTLSamplerDescriptor alloc] init];
         pDesc.minFilter = eFilter == Filter::Nearest ? MTLSamplerMinMagFilterNearest : MTLSamplerMinMagFilterLinear;
         pDesc.magFilter = pDesc.minFilter;
-        pDesc.mipFilter = MTLSamplerMipFilterNotMipmapped;
-        pDesc.sAddressMode = MTLSamplerAddressModeClampToEdge;
-        pDesc.tAddressMode = MTLSamplerAddressModeClampToEdge;
-        pDesc.rAddressMode = MTLSamplerAddressModeClampToEdge;
+        pDesc.mipFilter = bMipmapped ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNotMipmapped;
+        const MTLSamplerAddressMode eAddr =
+            bRepeatAddress ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
+        pDesc.sAddressMode = eAddr;
+        pDesc.tAddressMode = eAddr;
+        pDesc.rAddressMode = eAddr;
         if (@available(macOS 10.13, iOS 11.0, *))
         {
           if (m_pDevice.argumentBuffersSupport != MTLArgumentBuffersTier1 || m_bBindlessReady)

@@ -95,7 +95,31 @@ namespace render
         const std::uint64_t uId = ++m_uNextId;
         if (uBindlessIndex != kInvalidBindlessIndex)
           m_dctTextureBindless.emplace(uId, uBindlessIndex);
-        return {uId, oImage.width, oImage.height, uBindlessIndex};
+        return {uId, oImage.width, oImage.height, uBindlessIndex, 1u};
+      }
+      Texture CreateTextureWithMips(const TextureUploadDesc &oDesc) override
+      {
+        if (!m_bReady || oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips)
+          return {};
+        int iExpectedW = oDesc.width;
+        int iExpectedH = oDesc.height;
+        for (std::uint32_t uMip = 0; uMip < oDesc.mipCount; ++uMip)
+        {
+          const TextureMipData &oMip = oDesc.pMips[uMip];
+          if (oMip.width != iExpectedW || oMip.height != iExpectedH || !oMip.pRgba)
+            return {};
+          const std::size_t uExpectedBytes = static_cast<std::size_t>(oMip.width) *
+                                             static_cast<std::size_t>(oMip.height) * 4u;
+          if (oMip.uByteSize < uExpectedBytes)
+            return {};
+          iExpectedW = std::max(1, iExpectedW >> 1);
+          iExpectedH = std::max(1, iExpectedH >> 1);
+        }
+        const std::uint32_t uBindlessIndex = m_oBindlessAllocator.Allocate();
+        const std::uint64_t uId = ++m_uNextId;
+        if (uBindlessIndex != kInvalidBindlessIndex)
+          m_dctTextureBindless.emplace(uId, uBindlessIndex);
+        return {uId, oDesc.width, oDesc.height, uBindlessIndex, oDesc.mipCount};
       }
       RenderTexture CreateRenderTexture(int iWidth, int iHeight) override
       {

@@ -15,6 +15,23 @@ namespace render
     std::vector<std::uint8_t> rgba;
   };
 
+  struct TextureMipData
+  {
+    int width = 0;
+    int height = 0;
+    const std::uint8_t *pRgba = nullptr;
+    std::size_t uByteSize = 0;
+  };
+
+  struct TextureUploadDesc
+  {
+    int width = 0;
+    int height = 0;
+    bool srgb = false;
+    std::uint32_t mipCount = 0;
+    const TextureMipData *pMips = nullptr;
+  };
+
   using Image = ImageData;
   using Texture2D = Texture;
   using RenderTexture2D = RenderTexture;

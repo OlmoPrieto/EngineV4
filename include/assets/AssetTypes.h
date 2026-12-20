@@ -38,6 +38,21 @@ inline constexpr std::array<std::string_view, 6> kStandardAssetExtensions = {
     kExtPsy
 };
 
+// Standard image extensions supported by CTextureLoader (stb_image).
+inline constexpr std::string_view kExtPng = ".png";
+inline constexpr std::string_view kExtJpg = ".jpg";
+inline constexpr std::string_view kExtJpeg = ".jpeg";
+inline constexpr std::string_view kExtTga = ".tga";
+inline constexpr std::string_view kExtBmp = ".bmp";
+
+inline constexpr std::array<std::string_view, 5> kStandardTextureExtensions = {
+    kExtPng,
+    kExtJpg,
+    kExtJpeg,
+    kExtTga,
+    kExtBmp
+};
+
 // Explicit load result code (exception-free core).
 enum class EAssetLoadStatus : uint8_t
 {
