@@ -340,6 +340,65 @@ TEST_CASE("F1-02 Cycle rejection, sibling unlinking, keep-world-position, and or
   REQUIRE(NearlyEqual(rOrphanedGrandchild.WorldPosition(), Vec3(1.0f, 4.0f, 0.0f)));
 }
 
+TEST_CASE("F1-02 Direct destruction of middle sibling preserves surviving siblings on reparent", "[scene][transform]")
+{
+  ecs::CRegistry oRegistry;
+  scene::RegisterSceneComponents(oRegistry);
+  scene::CTransformHierarchy oHierarchy;
+  oHierarchy.Reserve(16u, 8u);
+
+  // Create ChildA first so its dense index is lower than Parent and GrandParent.
+  const ecs::Entity hChildA = oRegistry.CreateEntity();
+  const ecs::Entity hChildB = oRegistry.CreateEntity();
+  const ecs::Entity hChildC = oRegistry.CreateEntity();
+  const ecs::Entity hChildALeaf = oRegistry.CreateEntity();
+  const ecs::Entity hParent = oRegistry.CreateEntity();
+  const ecs::Entity hGrandParent = oRegistry.CreateEntity();
+
+  for (ecs::Entity hEnt : {hChildA, hChildB, hChildC, hChildALeaf, hParent, hGrandParent})
+  {
+    oRegistry.Emplace<scene::Transform>(hEnt);
+  }
+
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hGrandParent, Vec3(100.0f, 0.0f, 0.0f));
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hParent, Vec3(10.0f, 0.0f, 0.0f));
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hChildA, Vec3(1.0f, 0.0f, 0.0f));
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hChildB, Vec3(2.0f, 0.0f, 0.0f));
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hChildC, Vec3(3.0f, 0.0f, 0.0f));
+  scene::CTransformHierarchy::SetLocalPosition(oRegistry, hChildALeaf, Vec3(0.0f, 5.0f, 0.0f));
+
+  // Intrusive list under hParent is head-inserted: hChildC -> hChildB -> hChildA.
+  REQUIRE(scene::CTransformHierarchy::SetParent(oRegistry, hChildA, hParent));
+  REQUIRE(scene::CTransformHierarchy::SetParent(oRegistry, hChildB, hParent));
+  REQUIRE(scene::CTransformHierarchy::SetParent(oRegistry, hChildC, hParent));
+  REQUIRE(scene::CTransformHierarchy::SetParent(oRegistry, hChildALeaf, hChildA));
+
+  oHierarchy.UpdateWorldTransforms(oRegistry);
+  REQUIRE(NearlyEqual(oRegistry.Get<scene::Transform>(hChildALeaf).WorldPosition(), Vec3(11.0f, 5.0f, 0.0f)));
+
+  // Destroy middle sibling hChildB directly in CRegistry, then reparent hParent under hGrandParent
+  // BEFORE calling UpdateWorldTransforms.
+  REQUIRE(oRegistry.DestroyEntity(hChildB));
+  REQUIRE(scene::CTransformHierarchy::SetParent(oRegistry, hParent, hGrandParent));
+
+  oHierarchy.UpdateWorldTransforms(oRegistry);
+
+  REQUIRE(oRegistry.Get<scene::Transform>(hGrandParent).m_uDepth == 0u);
+  REQUIRE(oRegistry.Get<scene::Transform>(hParent).m_uDepth == 1u);
+  REQUIRE(oRegistry.Get<scene::Transform>(hChildA).m_uDepth == 2u);
+  REQUIRE(oRegistry.Get<scene::Transform>(hChildC).m_uDepth == 2u);
+  REQUIRE(oRegistry.Get<scene::Transform>(hChildALeaf).m_uDepth == 3u);
+
+  REQUIRE(NearlyEqual(oRegistry.Get<scene::Transform>(hChildA).WorldPosition(), Vec3(111.0f, 0.0f, 0.0f)));
+  REQUIRE(NearlyEqual(oRegistry.Get<scene::Transform>(hChildC).WorldPosition(), Vec3(113.0f, 0.0f, 0.0f)));
+  REQUIRE(NearlyEqual(oRegistry.Get<scene::Transform>(hChildALeaf).WorldPosition(), Vec3(111.0f, 5.0f, 0.0f)));
+
+  // Subsequent pass with no changes must remain completely clean.
+  oHierarchy.UpdateWorldTransforms(oRegistry);
+  REQUIRE(oHierarchy.LastLocalRecomputeCount() == 0u);
+  REQUIRE(oHierarchy.LastWorldRecomputeCount() == 0u);
+}
+
 TEST_CASE("F1-02 NullAudioBackend generational handles and ECS scene integration", "[scene][audio]")
 {
   audio::CNullAudioBackend oNullAudio;

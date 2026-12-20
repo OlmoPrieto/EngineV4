@@ -52,6 +52,81 @@ void SanitizeDirectChildren(
   }
 }
 
+// Iteratively recalculates m_uDepth across a rebuilt subtree starting at _uRootDepth,
+// marking ETransformDirtyFlags::World only on nodes whose depth actually changed.
+void RecalculateSubtreeDepthOnRepair(
+    ecs::CRegistry& _rRegistry,
+    ecs::Entity _hSubtreeRoot,
+    uint16_t _uRootDepth) noexcept
+{
+  Transform* pRoot = _rRegistry.TryGet<Transform>(_hSubtreeRoot);
+  if (pRoot == nullptr)
+  {
+    return;
+  }
+
+  if (pRoot->m_uDepth != _uRootDepth)
+  {
+    pRoot->m_uDepth = _uRootDepth;
+    pRoot->m_uDirtyFlags |= ETransformDirtyFlags::World;
+  }
+
+  if (!pRoot->m_hFirstChild.IsValid())
+  {
+    return;
+  }
+
+  ecs::Entity hCurrent = pRoot->m_hFirstChild;
+  uint16_t uCurrentDepth = static_cast<uint16_t>(_uRootDepth + 1u);
+  uint32_t uSteps = 0u;
+  const uint32_t uMaxSteps = (_rRegistry.AliveCount() + 1u) * 2u;
+
+  while (hCurrent.IsValid() && uSteps < uMaxSteps)
+  {
+    ++uSteps;
+    Transform* pCurrent = _rRegistry.TryGet<Transform>(hCurrent);
+    if (pCurrent == nullptr)
+    {
+      return;
+    }
+
+    if (pCurrent->m_uDepth != uCurrentDepth)
+    {
+      pCurrent->m_uDepth = uCurrentDepth;
+      pCurrent->m_uDirtyFlags |= ETransformDirtyFlags::World;
+    }
+
+    if (pCurrent->m_hFirstChild.IsValid())
+    {
+      hCurrent = pCurrent->m_hFirstChild;
+      uCurrentDepth = static_cast<uint16_t>(uCurrentDepth + 1u);
+      continue;
+    }
+
+    for (;;)
+    {
+      if (pCurrent->m_hNextSibling.IsValid())
+      {
+        hCurrent = pCurrent->m_hNextSibling;
+        break;
+      }
+
+      hCurrent = pCurrent->m_hParent;
+      if (!hCurrent.IsValid() || hCurrent == _hSubtreeRoot)
+      {
+        return;
+      }
+
+      uCurrentDepth = static_cast<uint16_t>(uCurrentDepth - 1u);
+      pCurrent = _rRegistry.TryGet<Transform>(hCurrent);
+      if (pCurrent == nullptr)
+      {
+        return;
+      }
+    }
+  }
+}
+
 [[nodiscard]] core::math::Mat4 ComputeEffectiveLocalMatrix(const Transform& _rTransform) noexcept
 {
   if (_rTransform.IsLocalDirty())
@@ -563,17 +638,92 @@ void CTransformHierarchy::UpdateWorldTransforms(ecs::CRegistry& _rRegistry)
   const ecs::Entity* pEntities = pPool->DenseEntities();
   Transform* pTransforms = pPool->DenseData();
 
-  // Pass 1: Detect and repair orphaned transforms whose parent was destroyed in CRegistry.
+  // Pass 1: Detect orphaned transforms, broken intrusive sibling links (e.g. direct
+  // CRegistry::DestroyEntity on a middle child), or stale depths, and repair in O(N) if needed.
+  bool bNeedsHierarchyRepair = false;
   for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
   {
     Transform& rTr = pTransforms[uIdx];
-    if (rTr.m_hParent.IsValid() &&
-        pPool->GetDenseIndex(rTr.m_hParent) == ecs::kInvalidDenseIndex)
+    const uint32_t uParentDenseIdx =
+        rTr.m_hParent.IsValid() ? pPool->GetDenseIndex(rTr.m_hParent) : ecs::kInvalidDenseIndex;
+
+    if (rTr.m_hParent.IsValid() && uParentDenseIdx == ecs::kInvalidDenseIndex)
     {
       rTr.m_hParent = ecs::Entity::Invalid();
       rTr.m_hPrevSibling = ecs::Entity::Invalid();
       rTr.m_hNextSibling = ecs::Entity::Invalid();
-      RecalculateSubtreeDepth(_rRegistry, pEntities[uIdx], 0u);
+      rTr.m_uDirtyFlags |= ETransformDirtyFlags::World;
+      bNeedsHierarchyRepair = true;
+      continue;
+    }
+
+    const bool bDeadFirstChild =
+        rTr.m_hFirstChild.IsValid() &&
+        (pPool->GetDenseIndex(rTr.m_hFirstChild) == ecs::kInvalidDenseIndex);
+    const bool bDeadNextSibling =
+        rTr.m_hNextSibling.IsValid() &&
+        (pPool->GetDenseIndex(rTr.m_hNextSibling) == ecs::kInvalidDenseIndex);
+    const bool bDeadPrevSibling =
+        rTr.m_hPrevSibling.IsValid() &&
+        (pPool->GetDenseIndex(rTr.m_hPrevSibling) == ecs::kInvalidDenseIndex);
+    const bool bDepthMismatch =
+        (uParentDenseIdx != ecs::kInvalidDenseIndex)
+            ? (rTr.m_uDepth != static_cast<uint16_t>(pTransforms[uParentDenseIdx].m_uDepth + 1u))
+            : (rTr.m_uDepth != 0u);
+
+    if (bDeadFirstChild || bDeadNextSibling || bDeadPrevSibling || bDepthMismatch)
+    {
+      bNeedsHierarchyRepair = true;
+    }
+  }
+
+  if (bNeedsHierarchyRepair)
+  {
+    // Rebuild intrusive child/sibling lists deterministically from authoritative m_hParent links.
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      pTransforms[uIdx].m_hFirstChild = ecs::Entity::Invalid();
+      pTransforms[uIdx].m_hPrevSibling = ecs::Entity::Invalid();
+      pTransforms[uIdx].m_hNextSibling = ecs::Entity::Invalid();
+    }
+
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      Transform& rTr = pTransforms[uIdx];
+      if (!rTr.m_hParent.IsValid())
+      {
+        continue;
+      }
+
+      const uint32_t uParentDenseIdx = pPool->GetDenseIndex(rTr.m_hParent);
+      if (uParentDenseIdx == ecs::kInvalidDenseIndex)
+      {
+        continue;
+      }
+
+      Transform& rParent = pTransforms[uParentDenseIdx];
+      const ecs::Entity hChild = pEntities[uIdx];
+      const ecs::Entity hOldFirst = rParent.m_hFirstChild;
+
+      rTr.m_hPrevSibling = ecs::Entity::Invalid();
+      rTr.m_hNextSibling = hOldFirst;
+      if (hOldFirst.IsValid())
+      {
+        const uint32_t uOldFirstDenseIdx = pPool->GetDenseIndex(hOldFirst);
+        if (uOldFirstDenseIdx != ecs::kInvalidDenseIndex)
+        {
+          pTransforms[uOldFirstDenseIdx].m_hPrevSibling = hChild;
+        }
+      }
+      rParent.m_hFirstChild = hChild;
+    }
+
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      if (!pTransforms[uIdx].m_hParent.IsValid())
+      {
+        RecalculateSubtreeDepthOnRepair(_rRegistry, pEntities[uIdx], 0u);
+      }
     }
   }
 
