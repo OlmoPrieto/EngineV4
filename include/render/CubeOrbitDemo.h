@@ -9,6 +9,8 @@
 
 namespace render
 {
+  class CImGuiPass;
+
   // Orbital camera in Right-Handed Y-Up coordinates with Reverse-Z perspective projection.
   class COrbitCamera
   {
@@ -64,7 +66,8 @@ namespace render
     void Shutdown(IRenderDevice &oDevice);
 
     // Builds, compiles, and executes the RenderGraph for one frame (must be called inside BeginFrame/EndFrame).
-    bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds);
+    // When pImGuiPass is non-null and initialized, appends it as the final RenderGraph pass over the 3D scene.
+    bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);
 
     COrbitCamera &GetCamera() noexcept
     {

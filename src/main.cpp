@@ -21,6 +21,8 @@
 #elif !ENGINEV4_IOS
 #include <cstring>
 #include <filesystem>
+#include <iostream>
+#include <string>
 #endif
 
 namespace
@@ -81,7 +83,7 @@ namespace
     render::Shutdown();
     return 0;
   }
-  int RunCubeOrbitDemo(render::Backend eBackend)
+  int RunCubeOrbitDemo(render::Backend eBackend, bool bEnableImGui = false)
   {
 #ifndef __ANDROID__
     SetProjectWorkingDirectory();
@@ -89,7 +91,8 @@ namespace
     render::WindowDesc oWindowDesc{};
     oWindowDesc.width = 1280;
     oWindowDesc.height = 720;
-    oWindowDesc.title = "EngineV4 - RenderGraph 3D Cube Demo (F0-05)";
+    oWindowDesc.title = bEnableImGui ? "EngineV4 - RenderGraph 3D + Dear ImGui Demo (F2-01)"
+                                     : "EngineV4 - RenderGraph 3D Cube Demo (F0-05)";
     oWindowDesc.resizable = true;
     oWindowDesc.validation = true;
     oWindowDesc.vsync = true;
@@ -103,8 +106,28 @@ namespace
     render::CCubeOrbitDemo oDemo;
     if (!oDemo.Initialize(oDevice, eBackend))
     {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+      std::cerr << "[Demo] Failed to initialize CCubeOrbitDemo.\n";
+#endif
       render::Shutdown();
       return 1;
+    }
+
+    render::CImGuiPass oImGuiPass;
+    if (bEnableImGui)
+    {
+      render::SImGuiPassConfig oImGuiConfig{};
+      oImGuiConfig.m_bEnableDocking = true;
+      oImGuiConfig.m_bShowDemoWindow = true;
+      if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
+      {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+        std::cerr << "[Demo] Failed to initialize CImGuiPass.\n";
+#endif
+        oDemo.Shutdown(oDevice);
+        render::Shutdown();
+        return 1;
+      }
     }
 
     while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
@@ -112,11 +135,13 @@ namespace
       oDevice.PollEvents();
       if (oDevice.BeginFrame(render::Color{24, 28, 38, 255}))
       {
-        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime());
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), bEnableImGui ? &oImGuiPass : nullptr);
         oDevice.EndFrame();
       }
     }
 
+    if (bEnableImGui)
+      oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
     render::Shutdown();
     return 0;
@@ -143,8 +168,13 @@ namespace
     oDevice.SetTargetFPS(60);
 
     render::CMaterialMeshDemo oDemo;
-    if (!oDemo.Initialize(oDevice, eBackend, "assets", pMeshPath, pMaterialPath))
+    std::string sInitError;
+    if (!oDemo.Initialize(oDevice, eBackend, "assets", pMeshPath, pMaterialPath, &sInitError))
     {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+      std::cerr << "[Demo] Failed to initialize CMaterialMeshDemo (" << pMeshPath << ", " << pMaterialPath << "): "
+                << sInitError << '\n';
+#endif
       render::Shutdown();
       return 1;
     }
@@ -228,7 +258,7 @@ int main(int argc, char **argv)
     }
     else if (std::strcmp(argv[i], "--demo-imgui") == 0)
     {
-      bMaterialDemo = true;
+      bCubeDemo = true;
       bImGuiDemo = true;
     }
     else if (std::strcmp(argv[i], "--imgui") == 0)
@@ -257,7 +287,7 @@ int main(int argc, char **argv)
 #endif
     }
     return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial, bImGuiDemo)
-                         : RunCubeOrbitDemo(eBackend);
+                         : RunCubeOrbitDemo(eBackend, bImGuiDemo);
   }
   render::SelectBackend(eBackend);
   return RunGame();

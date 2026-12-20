@@ -312,8 +312,10 @@ if(ENGINE_BUILD_TESTS)
     tests/render/test_render_graph.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/ImGuiPass.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
+  target_link_libraries(test_render_graph PRIVATE imgui_core)
   engine_add_test(test_texture_bindless texture_bindless_tests
     tests/assets/test_texture_and_material_bindless.cpp
     src/render/core/RenderGraph.cpp

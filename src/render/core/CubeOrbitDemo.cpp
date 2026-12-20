@@ -1,5 +1,7 @@
 #include "render/CubeOrbitDemo.h"
 
+#include "render/ImGuiPass.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -221,12 +223,18 @@ namespace render
     m_bInitialized = false;
   }
 
-  bool CCubeOrbitDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds)
+  bool CCubeOrbitDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass)
   {
     if (!m_bInitialized)
       return false;
 
-    m_oCamera.Update(fDeltaSeconds, oDevice);
+    const bool bRunImGui = (pImGuiPass != nullptr && pImGuiPass->IsInitialized());
+    bool bImGuiFrameStarted = false;
+    if (bRunImGui)
+      bImGuiFrameStarted = pImGuiPass->BeginFrame(oDevice, fDeltaSeconds);
+
+    if (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse())
+      m_oCamera.Update(fDeltaSeconds, oDevice);
 
     const int iWidth = oDevice.GetScreenWidth();
     const int iHeight = oDevice.GetScreenHeight();
@@ -268,9 +276,19 @@ namespace render
           ++m_uDrawCount;
         });
 
-    if (!m_oRenderGraph.Compile())
-      return false;
+    if (bImGuiFrameStarted)
+      pImGuiPass->AddToRenderGraph(m_oRenderGraph, hBackbuffer, "ImGuiPass");
 
-    return m_oRenderGraph.Execute(oDevice);
+    if (!m_oRenderGraph.Compile())
+    {
+      if (bImGuiFrameStarted)
+        pImGuiPass->EndFrameIfUnused();
+      return false;
+    }
+
+    const bool bExecuted = m_oRenderGraph.Execute(oDevice);
+    if (!bExecuted && bImGuiFrameStarted)
+      pImGuiPass->EndFrameIfUnused();
+    return bExecuted;
   }
 } // namespace render
