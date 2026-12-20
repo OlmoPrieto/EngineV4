@@ -76,7 +76,10 @@
   - `RegisterSceneComponents(ecs::CRegistry&)` registra los 5 componentes con descriptores completos `ECS_FIELD(...)` para el futuro Inspector ImGui (F3-03) y Serializador JSON (F3-04).
 
 ## Pipeline de Assets
-- **AssetManager extensible:** Registro por extensión y `AssetID` (hash 64-bit de ruta virtual).
+- **AssetManager extensible (`assets`, F1-03, `include/assets/AssetTypes.h`, `AssetLoader.h`, `AssetManager.h`):**
+  - **`AssetID` (`uint64_t`, `kInvalidAssetID = 0`):** Hash determinista FNV-1a de 64 bits sobre la ruta virtual normalizada (`NormalizeAssetPath`: separadores `/`, minúsculas ASCII, sin `./` o `/` iniciales, sin `//` duplicados), compartido con `scene::AssetId`.
+  - **Handles Generacionales y `AssetHandleTraits`:** Cada tipo `TAsset` se almacena en su propio `core::containers::CResourcePool<AssetEntry<TAsset>, TagType>` gestionado de forma *type-erased* mediante tabla de punteros a función (`AssetStorageOps`, sin virtuales ni RTTI). La macro `ASSETS_BIND_HANDLE_TAG(TAsset, TTag)` vincula tipos de assets directamente con los handles de escena (`scene::MeshHandle`, `scene::MaterialHandle`, `scene::ParticleEffectHandle`, `scene::AudioClipHandle`) con deducción automática de plantilla en `Get`/`IsLoaded`/`Unload`/`GetAssetId`/`GetVirtualPath`.
+  - **Registro modular de loaders (`IAssetLoader<TAsset>`):** Registro por una o varias extensiones normalizadas (`.gltf`/`.glb`, `.fbx`, `.obj`, `.mat`, `.psy`), con `AssetLoadContext` (incluyendo `CAssetManager*` para carga reentrante de sub-assets), detección de `EAssetLoadStatus` sin excepciones (`Success`, `InvalidPath`, `LoaderNotFound`, `TypeMismatch`, `LoadFailed`, `PoolFull`), deduplicación en caché por `AssetID` y descarga determinista por handle (`Unload`), por ID (`UnloadById`) o global (`UnloadAll`) invocando el hook `Unload()` del loader y avanzando la generación del slot para invalidar handles obsoletos.
 - **Geometría:** Importadores modulares (`fastgltf`, `ufbx`, `tinyobjloader`) que normalizan todo a `MeshAsset` y `SkeletonAsset` internos.
 - **Materiales (`.mat`):** Asset propio en JSON con parámetros PBR, índices de textura y estado de render.
 - **Partículas (`.psy`):** Extensión reservada y registrada en el `AssetManager` para el futuro sistema de partículas GPU/CPU.

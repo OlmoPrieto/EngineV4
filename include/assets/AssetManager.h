@@ -1,0 +1,662 @@
+#pragma once
+
+#include "assets/AssetLoader.h"
+#include "assets/AssetTypes.h"
+#include "core/containers/ResourcePool.h"
+
+#include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace assets
+{
+
+// Modular, RTTI-free, exception-free AssetManager backed by 32-bit generational handles
+// (core::containers::CResourcePool) and 64-bit deterministic virtual path AssetIDs.
+//
+// Architecture:
+// - Each asset type TAsset owns a contiguous CResourcePool<AssetEntry<TAsset>, TagType>
+//   managed through a non-virtual function-pointer table (AssetStorageOps).
+// - Assets are deduplicated and cached by normalized virtual path AssetID.
+// - Loaders are registered modularly by file extension (e.g. ".gltf"/".glb", ".fbx",
+//   ".obj", ".mat", ".psy") and may be shared across multiple extensions.
+// - Unloading an asset invokes its loader's Unload() hook and destroys the pool slot,
+//   advancing the generational handle so stale handles are detected deterministically.
+class CAssetManager
+{
+public:
+  CAssetManager() noexcept = default;
+  ~CAssetManager() noexcept;
+
+  CAssetManager(const CAssetManager&) = delete;
+  CAssetManager& operator=(const CAssetManager&) = delete;
+
+  CAssetManager(CAssetManager&& _oOther) noexcept;
+  CAssetManager& operator=(CAssetManager&& _oOther) noexcept;
+
+  // Root directory configuration for resolving virtual paths to filesystem paths.
+  void SetAssetRoot(std::string_view _sRootPath);
+  [[nodiscard]] std::string_view GetAssetRoot() const noexcept;
+  [[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;
+
+  // Registers a typed loader for a single extension (e.g. ".obj" or "obj").
+  template <typename TAsset>
+  bool RegisterLoader(std::string_view _sExtension, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);
+
+  // Registers a single typed loader instance for multiple extensions (e.g. {".gltf", ".glb"}).
+  template <typename TAsset>
+  bool RegisterLoader(
+      std::initializer_list<std::string_view> _lstExtensions,
+      std::unique_ptr<IAssetLoader<TAsset>> _pLoader);
+
+  // Unregisters the loader binding for _sExtension (already-loaded assets keep a valid unload hook).
+  bool UnregisterLoader(std::string_view _sExtension);
+
+  [[nodiscard]] bool HasLoaderForExtension(std::string_view _sExtension) const;
+  [[nodiscard]] AssetTypeId GetLoaderAssetType(std::string_view _sExtension) const;
+  [[nodiscard]] uint32_t RegisteredLoaderExtensionCount() const noexcept;
+
+  // Preallocates generational pool capacity for TAsset to avoid runtime reallocations.
+  template <typename TAsset>
+  void Reserve(uint32_t _uCapacity);
+
+  // Loads an asset by virtual path or returns the cached generational handle if already loaded.
+  template <typename TAsset>
+  [[nodiscard]] AssetHandle<TAsset> Load(
+      std::string_view _sVirtualPath,
+      EAssetLoadStatus* _pOutStatus = nullptr);
+
+  // Resolves a generational handle to the loaded asset payload (nullptr if invalid or stale).
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] TAsset* Get(core::containers::Handle<TTag> _hAsset) noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] TAsset* Get(AssetHandle<TAsset> _hAsset) noexcept;
+
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] const TAsset* Get(core::containers::Handle<TTag> _hAsset) const noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] const TAsset* Get(AssetHandle<TAsset> _hAsset) const noexcept;
+
+  // Handle and cache queries.
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] bool IsLoaded(core::containers::Handle<TTag> _hAsset) const noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] bool IsLoaded(AssetHandle<TAsset> _hAsset) const noexcept;
+
+  [[nodiscard]] bool IsLoaded(AssetID _uAssetId) const noexcept;
+
+  template <typename TAsset>
+  [[nodiscard]] AssetHandle<TAsset> FindHandle(AssetID _uAssetId) const noexcept;
+
+  template <typename TAsset>
+  [[nodiscard]] AssetHandle<TAsset> FindHandle(std::string_view _sVirtualPath) const;
+
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] AssetID GetAssetId(core::containers::Handle<TTag> _hAsset) const noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] AssetID GetAssetId(AssetHandle<TAsset> _hAsset) const noexcept;
+
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] std::string_view GetVirtualPath(core::containers::Handle<TTag> _hAsset) const noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] std::string_view GetVirtualPath(AssetHandle<TAsset> _hAsset) const noexcept;
+
+  // Unloads an asset by typed generational handle, invoking its loader Unload() hook and
+  // advancing the slot generation to invalidate all stale copies of the handle.
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  bool Unload(core::containers::Handle<TTag> _hAsset) noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  bool Unload(AssetHandle<TAsset> _hAsset) noexcept;
+
+  // Unloads a cached asset by its 64-bit AssetID regardless of concrete C++ type.
+  bool UnloadById(AssetID _uAssetId) noexcept;
+
+  // Unloads all loaded assets across all types and invalidates all outstanding handles.
+  void UnloadAll() noexcept;
+
+  template <typename TAsset>
+  [[nodiscard]] uint32_t LoadedCount() const noexcept;
+
+  [[nodiscard]] uint32_t TotalLoadedCount() const noexcept;
+  [[nodiscard]] bool IsEmpty() const noexcept;
+
+private:
+  template <typename TAsset>
+  struct AssetEntry
+  {
+    AssetID m_uAssetId = kInvalidAssetID;
+    std::string m_sVirtualPath;
+    std::string m_sExtension;
+    IAssetLoader<TAsset>* m_pLoader = nullptr;
+    TAsset m_oAsset{};
+  };
+
+  template <typename TAsset>
+  struct TypedAssetStorage
+  {
+    using TagType = typename AssetHandleTraits<TAsset>::TagType;
+    using PoolType = core::containers::CResourcePool<AssetEntry<TAsset>, TagType>;
+
+    PoolType m_oPool;
+    std::vector<std::unique_ptr<IAssetLoader<TAsset>>> m_vctOwnedLoaders;
+  };
+
+  struct AssetStorageOps
+  {
+    void (*m_pfncDestroyStorage)(void*) noexcept = nullptr;
+    bool (*m_pfncUnloadRaw)(void*, core::containers::RawHandle) noexcept = nullptr;
+    void (*m_pfncUnloadAll)(void*) noexcept = nullptr;
+    uint32_t (*m_pfncLoadedCount)(const void*) noexcept = nullptr;
+  };
+
+  struct StorageSlot
+  {
+    void* m_pStorage = nullptr;
+    AssetStorageOps m_oOps{};
+  };
+
+  struct LoaderBinding
+  {
+    AssetTypeId m_uTypeId = kInvalidAssetTypeId;
+    void* m_pLoader = nullptr;
+  };
+
+  struct CachedAssetRecord
+  {
+    AssetTypeId m_uTypeId = kInvalidAssetTypeId;
+    core::containers::RawHandle m_hRawHandle = core::containers::RawHandle::Invalid();
+  };
+
+  template <typename TAsset>
+  static void DestroyStorageFn(void* _pStorage) noexcept;
+
+  template <typename TAsset>
+  static bool UnloadRawFn(void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept;
+
+  template <typename TAsset>
+  static void UnloadAllFn(void* _pStorage) noexcept;
+
+  template <typename TAsset>
+  static uint32_t LoadedCountFn(const void* _pStorage) noexcept;
+
+  template <typename TAsset>
+  [[nodiscard]] TypedAssetStorage<TAsset>& GetOrCreateStorage();
+
+  template <typename TAsset>
+  [[nodiscard]] TypedAssetStorage<TAsset>* TryGetStorage() noexcept;
+
+  template <typename TAsset>
+  [[nodiscard]] const TypedAssetStorage<TAsset>* TryGetStorage() const noexcept;
+
+  void DestroyAllStorages() noexcept;
+
+  std::string m_sAssetRoot;
+  std::vector<StorageSlot> m_vctStorages;
+  std::unordered_map<std::string, LoaderBinding> m_dctExtensionLoaders;
+  std::unordered_map<AssetID, CachedAssetRecord> m_dctIdToRecord;
+};
+
+using AssetManager = CAssetManager;
+
+// ============================================================================
+// Template implementation
+// ============================================================================
+
+template <typename TAsset>
+void CAssetManager::DestroyStorageFn(void* _pStorage) noexcept
+{
+  delete static_cast<TypedAssetStorage<TAsset>*>(_pStorage);
+}
+
+template <typename TAsset>
+bool CAssetManager::UnloadRawFn(void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept
+{
+  auto* pStorage = static_cast<TypedAssetStorage<TAsset>*>(_pStorage);
+  if (pStorage == nullptr)
+  {
+    return false;
+  }
+
+  const AssetHandle<TAsset> hHandle = AssetHandle<TAsset>::FromRaw(_hRawHandle.Raw());
+  AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(hHandle);
+  if (pEntry == nullptr)
+  {
+    return false;
+  }
+
+  if (pEntry->m_pLoader != nullptr)
+  {
+    pEntry->m_pLoader->Unload(pEntry->m_oAsset);
+  }
+
+  return pStorage->m_oPool.Destroy(hHandle);
+}
+
+template <typename TAsset>
+void CAssetManager::UnloadAllFn(void* _pStorage) noexcept
+{
+  auto* pStorage = static_cast<TypedAssetStorage<TAsset>*>(_pStorage);
+  if (pStorage == nullptr)
+  {
+    return;
+  }
+
+  const uint32_t uCount = pStorage->m_oPool.Size();
+  AssetEntry<TAsset>* pDense = pStorage->m_oPool.DenseData();
+  for (uint32_t uIndex = 0u; uIndex < uCount; ++uIndex)
+  {
+    if (pDense[uIndex].m_pLoader != nullptr)
+    {
+      pDense[uIndex].m_pLoader->Unload(pDense[uIndex].m_oAsset);
+    }
+  }
+
+  pStorage->m_oPool.Clear();
+}
+
+template <typename TAsset>
+uint32_t CAssetManager::LoadedCountFn(const void* _pStorage) noexcept
+{
+  const auto* pStorage = static_cast<const TypedAssetStorage<TAsset>*>(_pStorage);
+  return (pStorage != nullptr) ? pStorage->m_oPool.Size() : 0u;
+}
+
+template <typename TAsset>
+CAssetManager::TypedAssetStorage<TAsset>& CAssetManager::GetOrCreateStorage()
+{
+  static_assert(std::is_default_constructible_v<TAsset>,
+                "CAssetManager requires default-constructible TAsset.");
+  static_assert(std::is_move_constructible_v<TAsset> && std::is_move_assignable_v<TAsset>,
+                "CAssetManager requires move-constructible and move-assignable TAsset.");
+  static_assert(std::is_nothrow_destructible_v<TAsset>,
+                "CAssetManager requires nothrow-destructible TAsset.");
+
+  const AssetTypeId uTypeId = AssetType<TAsset>::Id();
+  if (uTypeId >= m_vctStorages.size())
+  {
+    m_vctStorages.resize(static_cast<size_t>(uTypeId) + 1u);
+  }
+
+  StorageSlot& rSlot = m_vctStorages[uTypeId];
+  if (rSlot.m_pStorage == nullptr)
+  {
+    rSlot.m_pStorage = new TypedAssetStorage<TAsset>();
+    rSlot.m_oOps.m_pfncDestroyStorage = &DestroyStorageFn<TAsset>;
+    rSlot.m_oOps.m_pfncUnloadRaw = &UnloadRawFn<TAsset>;
+    rSlot.m_oOps.m_pfncUnloadAll = &UnloadAllFn<TAsset>;
+    rSlot.m_oOps.m_pfncLoadedCount = &LoadedCountFn<TAsset>;
+  }
+
+  return *static_cast<TypedAssetStorage<TAsset>*>(rSlot.m_pStorage);
+}
+
+template <typename TAsset>
+CAssetManager::TypedAssetStorage<TAsset>* CAssetManager::TryGetStorage() noexcept
+{
+  const AssetTypeId uTypeId = AssetType<TAsset>::Id();
+  if (uTypeId >= m_vctStorages.size())
+  {
+    return nullptr;
+  }
+
+  return static_cast<TypedAssetStorage<TAsset>*>(m_vctStorages[uTypeId].m_pStorage);
+}
+
+template <typename TAsset>
+const CAssetManager::TypedAssetStorage<TAsset>* CAssetManager::TryGetStorage() const noexcept
+{
+  const AssetTypeId uTypeId = AssetType<TAsset>::Id();
+  if (uTypeId >= m_vctStorages.size())
+  {
+    return nullptr;
+  }
+
+  return static_cast<const TypedAssetStorage<TAsset>*>(m_vctStorages[uTypeId].m_pStorage);
+}
+
+template <typename TAsset>
+bool CAssetManager::RegisterLoader(
+    std::string_view _sExtension,
+    std::unique_ptr<IAssetLoader<TAsset>> _pLoader)
+{
+  return RegisterLoader<TAsset>({_sExtension}, std::move(_pLoader));
+}
+
+template <typename TAsset>
+bool CAssetManager::RegisterLoader(
+    std::initializer_list<std::string_view> _lstExtensions,
+    std::unique_ptr<IAssetLoader<TAsset>> _pLoader)
+{
+  if (_pLoader == nullptr || _lstExtensions.size() == 0u)
+  {
+    return false;
+  }
+
+  std::vector<std::string> vctNormalizedExtensions;
+  vctNormalizedExtensions.reserve(_lstExtensions.size());
+  for (std::string_view sExt : _lstExtensions)
+  {
+    std::string sNormalized = NormalizeAssetExtension(sExt);
+    if (sNormalized.empty())
+    {
+      return false;
+    }
+    vctNormalizedExtensions.push_back(std::move(sNormalized));
+  }
+
+  TypedAssetStorage<TAsset>& rStorage = GetOrCreateStorage<TAsset>();
+  IAssetLoader<TAsset>* pRawLoader = _pLoader.get();
+  rStorage.m_vctOwnedLoaders.push_back(std::move(_pLoader));
+
+  const AssetTypeId uTypeId = AssetType<TAsset>::Id();
+  for (const std::string& rExt : vctNormalizedExtensions)
+  {
+    m_dctExtensionLoaders[rExt] = LoaderBinding{uTypeId, pRawLoader};
+  }
+
+  return true;
+}
+
+template <typename TAsset>
+void CAssetManager::Reserve(uint32_t _uCapacity)
+{
+  TypedAssetStorage<TAsset>& rStorage = GetOrCreateStorage<TAsset>();
+  rStorage.m_oPool.Reserve(_uCapacity);
+}
+
+template <typename TAsset>
+AssetHandle<TAsset> CAssetManager::Load(
+    std::string_view _sVirtualPath,
+    EAssetLoadStatus* _pOutStatus)
+{
+  const auto SetStatus = [_pOutStatus](EAssetLoadStatus _eStatus) noexcept
+  {
+    if (_pOutStatus != nullptr)
+    {
+      *_pOutStatus = _eStatus;
+    }
+  };
+
+  const std::string sNormalizedPath = NormalizeAssetPath(_sVirtualPath);
+  const AssetID uAssetId = HashNormalizedAssetPath(sNormalizedPath);
+  if (uAssetId == kInvalidAssetID)
+  {
+    SetStatus(EAssetLoadStatus::InvalidPath);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  const AssetTypeId uRequestedTypeId = AssetType<TAsset>::Id();
+
+  // Cache hit check.
+  const auto itCached = m_dctIdToRecord.find(uAssetId);
+  if (itCached != m_dctIdToRecord.end())
+  {
+    if (itCached->second.m_uTypeId != uRequestedTypeId)
+    {
+      SetStatus(EAssetLoadStatus::TypeMismatch);
+      return AssetHandle<TAsset>::Invalid();
+    }
+
+    const AssetHandle<TAsset> hCached = AssetHandle<TAsset>::FromRaw(itCached->second.m_hRawHandle.Raw());
+    const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+    if (pStorage != nullptr && pStorage->m_oPool.IsValid(hCached))
+    {
+      SetStatus(EAssetLoadStatus::Success);
+      return hCached;
+    }
+
+    // Defensive cleanup if cache entry was ever desynchronized.
+    m_dctIdToRecord.erase(itCached);
+  }
+
+  // Resolve loader by normalized extension.
+  const std::string sExtension = ExtractAssetExtension(sNormalizedPath);
+  if (sExtension.empty())
+  {
+    SetStatus(EAssetLoadStatus::LoaderNotFound);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  const auto itLoader = m_dctExtensionLoaders.find(sExtension);
+  if (itLoader == m_dctExtensionLoaders.end())
+  {
+    SetStatus(EAssetLoadStatus::LoaderNotFound);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  if (itLoader->second.m_uTypeId != uRequestedTypeId || itLoader->second.m_pLoader == nullptr)
+  {
+    SetStatus(EAssetLoadStatus::TypeMismatch);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  // Keep only a stable pointer to the heap-owned loader across Load() so re-entrant
+  // sub-asset Load() calls inside pLoader->Load() cannot invalidate any references.
+  auto* pLoader = static_cast<IAssetLoader<TAsset>*>(itLoader->second.m_pLoader);
+  const std::string sResolvedPath = ResolvePath(sNormalizedPath);
+
+  AssetLoadContext oContext{};
+  oContext.m_uAssetId = uAssetId;
+  oContext.m_sVirtualPath = sNormalizedPath;
+  oContext.m_sResolvedPath = sResolvedPath;
+  oContext.m_sExtension = sExtension;
+  oContext.m_pAssetManager = this;
+
+  TAsset oLoadedAsset{};
+  if (!pLoader->Load(oContext, oLoadedAsset))
+  {
+    SetStatus(EAssetLoadStatus::LoadFailed);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  // Re-check cache in case a re-entrant load populated the same AssetID.
+  const auto itReCheck = m_dctIdToRecord.find(uAssetId);
+  if (itReCheck != m_dctIdToRecord.end())
+  {
+    pLoader->Unload(oLoadedAsset);
+    if (itReCheck->second.m_uTypeId != uRequestedTypeId)
+    {
+      SetStatus(EAssetLoadStatus::TypeMismatch);
+      return AssetHandle<TAsset>::Invalid();
+    }
+    SetStatus(EAssetLoadStatus::Success);
+    return AssetHandle<TAsset>::FromRaw(itReCheck->second.m_hRawHandle.Raw());
+  }
+
+  TypedAssetStorage<TAsset>& rStorage = GetOrCreateStorage<TAsset>();
+  AssetEntry<TAsset> oEntry{};
+  oEntry.m_uAssetId = uAssetId;
+  oEntry.m_sVirtualPath = sNormalizedPath;
+  oEntry.m_sExtension = sExtension;
+  oEntry.m_pLoader = pLoader;
+  oEntry.m_oAsset = std::move(oLoadedAsset);
+
+  const AssetHandle<TAsset> hHandle = rStorage.m_oPool.Create(std::move(oEntry));
+  if (!hHandle.IsValid())
+  {
+    pLoader->Unload(oEntry.m_oAsset);
+    SetStatus(EAssetLoadStatus::PoolFull);
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  m_dctIdToRecord.emplace(uAssetId, CachedAssetRecord{uRequestedTypeId, hHandle.ToRawHandle()});
+  SetStatus(EAssetLoadStatus::Success);
+  return hHandle;
+}
+
+template <typename TTag, typename TAsset>
+TAsset* CAssetManager::Get(core::containers::Handle<TTag> _hAsset) noexcept
+{
+  TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return nullptr;
+  }
+
+  AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  return (pEntry != nullptr) ? &pEntry->m_oAsset : nullptr;
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+TAsset* CAssetManager::Get(AssetHandle<TAsset> _hAsset) noexcept
+{
+  return Get<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TTag, typename TAsset>
+const TAsset* CAssetManager::Get(core::containers::Handle<TTag> _hAsset) const noexcept
+{
+  const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return nullptr;
+  }
+
+  const AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  return (pEntry != nullptr) ? &pEntry->m_oAsset : nullptr;
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+const TAsset* CAssetManager::Get(AssetHandle<TAsset> _hAsset) const noexcept
+{
+  return Get<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TTag, typename TAsset>
+bool CAssetManager::IsLoaded(core::containers::Handle<TTag> _hAsset) const noexcept
+{
+  const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  return (pStorage != nullptr) && pStorage->m_oPool.IsValid(_hAsset);
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+bool CAssetManager::IsLoaded(AssetHandle<TAsset> _hAsset) const noexcept
+{
+  return IsLoaded<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TAsset>
+AssetHandle<TAsset> CAssetManager::FindHandle(AssetID _uAssetId) const noexcept
+{
+  if (_uAssetId == kInvalidAssetID)
+  {
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  const auto itCached = m_dctIdToRecord.find(_uAssetId);
+  if (itCached == m_dctIdToRecord.end() || itCached->second.m_uTypeId != AssetType<TAsset>::Id())
+  {
+    return AssetHandle<TAsset>::Invalid();
+  }
+
+  const AssetHandle<TAsset> hHandle = AssetHandle<TAsset>::FromRaw(itCached->second.m_hRawHandle.Raw());
+  return IsLoaded<TAsset>(hHandle) ? hHandle : AssetHandle<TAsset>::Invalid();
+}
+
+template <typename TAsset>
+AssetHandle<TAsset> CAssetManager::FindHandle(std::string_view _sVirtualPath) const
+{
+  return FindHandle<TAsset>(HashAssetPath(_sVirtualPath));
+}
+
+template <typename TTag, typename TAsset>
+AssetID CAssetManager::GetAssetId(core::containers::Handle<TTag> _hAsset) const noexcept
+{
+  const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return kInvalidAssetID;
+  }
+
+  const AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  return (pEntry != nullptr) ? pEntry->m_uAssetId : kInvalidAssetID;
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+AssetID CAssetManager::GetAssetId(AssetHandle<TAsset> _hAsset) const noexcept
+{
+  return GetAssetId<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TTag, typename TAsset>
+std::string_view CAssetManager::GetVirtualPath(core::containers::Handle<TTag> _hAsset) const noexcept
+{
+  const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return {};
+  }
+
+  const AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  return (pEntry != nullptr) ? std::string_view{pEntry->m_sVirtualPath} : std::string_view{};
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+std::string_view CAssetManager::GetVirtualPath(AssetHandle<TAsset> _hAsset) const noexcept
+{
+  return GetVirtualPath<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TTag, typename TAsset>
+bool CAssetManager::Unload(core::containers::Handle<TTag> _hAsset) noexcept
+{
+  TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return false;
+  }
+
+  AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  if (pEntry == nullptr)
+  {
+    return false;
+  }
+
+  const AssetID uAssetId = pEntry->m_uAssetId;
+  if (pEntry->m_pLoader != nullptr)
+  {
+    pEntry->m_pLoader->Unload(pEntry->m_oAsset);
+  }
+
+  m_dctIdToRecord.erase(uAssetId);
+  return pStorage->m_oPool.Destroy(_hAsset);
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+bool CAssetManager::Unload(AssetHandle<TAsset> _hAsset) noexcept
+{
+  return Unload<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset);
+}
+
+template <typename TAsset>
+uint32_t CAssetManager::LoadedCount() const noexcept
+{
+  const TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  return (pStorage != nullptr) ? pStorage->m_oPool.Size() : 0u;
+}
+
+} // namespace assets

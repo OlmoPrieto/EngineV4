@@ -47,6 +47,8 @@ set(CORE_SOURCES
   "${PROJECT_ROOT}/src/scene/SceneComponents.cpp"
   "${PROJECT_ROOT}/src/scene/Transform.cpp"
   "${PROJECT_ROOT}/src/audio/NullAudioBackend.cpp"
+  "${PROJECT_ROOT}/src/assets/AssetManager.cpp"
+  "${PROJECT_ROOT}/src/assets/AssetTypes.cpp"
 )
 
 set(RENDER_SOURCES

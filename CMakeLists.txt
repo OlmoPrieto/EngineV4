@@ -51,6 +51,8 @@ add_library(engine_core STATIC
   src/ecs/Entity.cpp
   src/ecs/Registry.cpp
   src/audio/NullAudioBackend.cpp
+  src/assets/AssetManager.cpp
+  src/assets/AssetTypes.cpp
   src/scene/SceneComponents.cpp
   src/scene/Transform.cpp
 )
@@ -154,6 +156,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_containers  core_containers_tests  tests/core/containers/test_containers.cpp)
   engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
   engine_add_test(test_scene       scene_tests            tests/scene/test_scene.cpp)
+  engine_add_test(test_assets      assets_tests           tests/assets/test_assets.cpp)
   engine_add_test(test_render_ring render_ring_tests
     tests/render/test_ring.cpp
     src/render/backends/headless/HeadlessDevice.cpp

@@ -172,6 +172,8 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\scene\SceneComponents.cpp" />
     <ClCompile Include="..\src\scene\Transform.cpp" />
     <ClCompile Include="..\src\audio\NullAudioBackend.cpp" />
+    <ClCompile Include="..\src\assets\AssetManager.cpp" />
+    <ClCompile Include="..\src\assets\AssetTypes.cpp" />
     <ClCompile Include="..\src\render\core\CubeOrbitDemo.cpp" />
     <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
     <ClCompile Include="..\src\render\core\RenderDevice.cpp" />

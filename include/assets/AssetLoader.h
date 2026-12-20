@@ -1,0 +1,49 @@
+#pragma once
+
+#include "assets/AssetTypes.h"
+
+#include <string_view>
+
+namespace assets
+{
+
+class CAssetManager;
+
+// Context passed to modular asset loaders during import.
+// m_pAssetManager allows composite loaders (e.g. ".mat" or ".gltf") to load dependent sub-assets.
+struct AssetLoadContext
+{
+  AssetID m_uAssetId = kInvalidAssetID;
+  std::string_view m_sVirtualPath;
+  std::string_view m_sResolvedPath;
+  std::string_view m_sExtension;
+  CAssetManager* m_pAssetManager = nullptr;
+};
+
+// Typed, RTTI-free, exception-free asset importer contract registered by file extension.
+template <typename TAsset>
+class IAssetLoader
+{
+public:
+  virtual ~IAssetLoader() noexcept = default;
+
+  IAssetLoader(const IAssetLoader&) = delete;
+  IAssetLoader& operator=(const IAssetLoader&) = delete;
+
+  // Populates _rOutAsset from _rContext. Returning false reports EAssetLoadStatus::LoadFailed
+  // without inserting anything into CAssetManager's handle cache.
+  [[nodiscard]] virtual bool Load(const AssetLoadContext& _rContext, TAsset& _rOutAsset) = 0;
+
+  // Optional deterministic cleanup hook invoked right before an asset is removed from its pool.
+  virtual void Unload(TAsset& _rAsset) noexcept
+  {
+    (void)_rAsset;
+  }
+
+protected:
+  IAssetLoader() noexcept = default;
+  IAssetLoader(IAssetLoader&&) noexcept = default;
+  IAssetLoader& operator=(IAssetLoader&&) noexcept = default;
+};
+
+} // namespace assets
