@@ -21,7 +21,7 @@
   - [x] **F1-04b**: Implementar importadores `.obj` (`tinyobjloader`) y `.gltf`/`.glb` (`fastgltf`) + test headless validando vértices, tangentes y AABB.
   - [x] **F1-04c** `[direct]`: Implementar importador `.fbx` (`ufbx`) normalizado a `MeshAsset` + test headless.
 - [ ] **F1-05 — Asset de Material Custom (`.mat`) y Texturas**: Definir el esquema JSON de `.mat` (albedo, metallic, roughness, normal, emissive, factores escalares, alpha mode), loader de texturas (`stb_image` + mipmaps) y subida a tabla Bindless. *DoD:* Malla cargada desde `.fbx` o `.obj` renderizada aplicando un archivo `.mat` custom.
-  - [ ] **F1-05a** `[direct]`: Definir el esquema JSON de `.mat` (albedo, metallic, roughness, normal, emissive, factores escalares, alpha mode) y su loader.
+  - [x] **F1-05a** `[direct]`: Definir el esquema JSON de `.mat` (albedo, metallic, roughness, normal, emissive, factores escalares, alpha mode) y su loader.
   - [ ] **F1-05b** `[direct]`: Implementar loader de texturas (`stb_image` + mipmaps), subida a tabla Bindless y validación renderizando una malla `.fbx` o `.obj` con un `.mat` custom.
 
 ## Fase 2: Iluminación PBR y Sombras (sobre Render Graph)

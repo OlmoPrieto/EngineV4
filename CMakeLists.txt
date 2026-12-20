@@ -91,6 +91,24 @@ endif()
 
 FetchContent_MakeAvailable(fastgltf ufbx tinyobjloader)
 
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+set(JSON_SystemInclude ON CACHE BOOL "" FORCE)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/json/CMakeLists.txt")
+  FetchContent_Declare(nlohmann_json
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/json"
+  )
+else()
+  FetchContent_Declare(nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG        v3.12.0
+    GIT_SHALLOW    TRUE
+  )
+endif()
+
+FetchContent_MakeAvailable(nlohmann_json)
+
 if(NOT TARGET ufbx)
   add_library(ufbx STATIC "${ufbx_SOURCE_DIR}/ufbx.c")
   target_include_directories(ufbx SYSTEM PUBLIC "${ufbx_SOURCE_DIR}")
@@ -120,6 +138,8 @@ add_library(engine_core STATIC
   src/assets/AssetTypes.cpp
   src/assets/FbxMeshImporter.cpp
   src/assets/GltfMeshImporter.cpp
+  src/assets/MaterialAsset.cpp
+  src/assets/MaterialLoader.cpp
   src/assets/MeshAsset.cpp
   src/assets/ObjMeshImporter.cpp
   src/scene/SceneComponents.cpp
@@ -136,6 +156,7 @@ target_link_libraries(engine_core
     fastgltf::fastgltf
     ufbx::ufbx
     tinyobjloader_c
+    nlohmann_json::nlohmann_json
 )
 
 # Clang targeting the Windows MSVC ABI omits compiler-rt builtins (e.g. __extendhfsf2
@@ -253,6 +274,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_assets      assets_tests           tests/assets/test_assets.cpp)
   engine_add_test(test_mesh_asset     mesh_asset_tests     tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers mesh_importers_tests tests/assets/test_mesh_importers.cpp)
+  engine_add_test(test_material_asset material_asset_tests tests/assets/test_material_asset.cpp)
   engine_add_test(test_render_ring render_ring_tests
     tests/render/test_ring.cpp
     src/render/backends/headless/HeadlessDevice.cpp
