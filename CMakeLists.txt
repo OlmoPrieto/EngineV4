@@ -118,6 +118,7 @@ add_library(engine_core STATIC
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
+  src/assets/FbxMeshImporter.cpp
   src/assets/GltfMeshImporter.cpp
   src/assets/MeshAsset.cpp
   src/assets/ObjMeshImporter.cpp

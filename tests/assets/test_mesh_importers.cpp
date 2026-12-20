@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "assets/AssetManager.h"
+#include "assets/FbxMeshImporter.h"
 #include "assets/GltfMeshImporter.h"
 #include "assets/MeshAsset.h"
 #include "assets/ObjMeshImporter.h"
@@ -609,7 +610,261 @@ TEST_CASE("CGltfMeshImporter imports binary .glb with hierarchical transforms, t
   VerifyTrianglesCcwConsistentWithNormals(oMesh);
 }
 
-TEST_CASE("CAssetManager loads, caches, and unloads .obj and .gltf/.glb meshes via scene::MeshHandle",
+TEST_CASE("CFbxMeshImporter imports ASCII .fbx with quads, triangles, centimeter-to-meter scaling, and material submeshes",
+          "[assets][mesh][fbx]")
+{
+  CTempDirGuard oTempDir("enginev4_test_fbx_importer");
+  const std::string sFbxPath = oTempDir.FilePath("quad_and_tri.fbx");
+
+  // FBX 7.4 ASCII in centimeters (UnitScaleFactor = 1.0 -> 1 unit = 0.01 m).
+  // Quad on XY plane (z = 0): (0,0,0), (200,0,0), (200,200,0), (0,200,0) cm -> [0..2, 0..2, 0] m, normal +Z.
+  // Triangle on XZ plane (y = 300): (0,300,0), (0,300,200), (300,300,0) cm -> [0..3, 3, 0..2] m, normal +Y.
+  // Two materials mapped ByPolygon: face 0 -> material 0, face 1 -> material 1.
+  constexpr std::string_view kFbxContent =
+      "; FBX 7.4.0 project file\n"
+      "FBXHeaderExtension:  {\n"
+      "  FBXHeaderVersion: 1003\n"
+      "  FBXVersion: 7400\n"
+      "}\n"
+      "GlobalSettings:  {\n"
+      "  Version: 1000\n"
+      "  Properties70:  {\n"
+      "    P: \"UpAxis\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UpAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"FrontAxis\", \"int\", \"Integer\", \"\",2\n"
+      "    P: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"CoordAxis\", \"int\", \"Integer\", \"\",0\n"
+      "    P: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UnitScaleFactor\", \"double\", \"Number\", \"\",1.0\n"
+      "  }\n"
+      "}\n"
+      "Objects:  {\n"
+      "  Geometry: 1000, \"Geometry::QuadAndTri\", \"Mesh\" {\n"
+      "    Vertices: *21 {\n"
+      "      a: 0,0,0, 200,0,0, 200,200,0, 0,200,0, 0,300,0, 0,300,200, 300,300,0\n"
+      "    }\n"
+      "    PolygonVertexIndex: *7 {\n"
+      "      a: 0,1,2,-4, 4,5,-7\n"
+      "    }\n"
+      "    GeometryVersion: 124\n"
+      "    LayerElementUV: 0 {\n"
+      "      Version: 101\n"
+      "      Name: \"UVMap\"\n"
+      "      MappingInformationType: \"ByPolygonVertex\"\n"
+      "      ReferenceInformationType: \"IndexToDirect\"\n"
+      "      UV: *8 {\n"
+      "        a: 0,0, 1,0, 1,1, 0,1\n"
+      "      }\n"
+      "      UVIndex: *7 {\n"
+      "        a: 0,1,2,3, 0,3,1\n"
+      "      }\n"
+      "    }\n"
+      "    LayerElementMaterial: 0 {\n"
+      "      Version: 101\n"
+      "      Name: \"\"\n"
+      "      MappingInformationType: \"ByPolygon\"\n"
+      "      ReferenceInformationType: \"IndexToDirect\"\n"
+      "      Materials: *2 {\n"
+      "        a: 0,1\n"
+      "      }\n"
+      "    }\n"
+      "    Layer: 0 {\n"
+      "      Version: 100\n"
+      "      LayerElement:  {\n"
+      "        Type: \"LayerElementUV\"\n"
+      "        TypedIndex: 0\n"
+      "      }\n"
+      "      LayerElement:  {\n"
+      "        Type: \"LayerElementMaterial\"\n"
+      "        TypedIndex: 0\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "  Model: 2000, \"Model::QuadAndTriNode\", \"Mesh\" {\n"
+      "    Version: 232\n"
+      "    Properties70:  {\n"
+      "    }\n"
+      "  }\n"
+      "  Material: 3000, \"Material::MatQuad\", \"\" {\n"
+      "    Version: 102\n"
+      "  }\n"
+      "  Material: 3001, \"Material::MatTri\", \"\" {\n"
+      "    Version: 102\n"
+      "  }\n"
+      "}\n"
+      "Connections:  {\n"
+      "  C: \"OO\",1000,2000\n"
+      "  C: \"OO\",2000,0\n"
+      "  C: \"OO\",3000,2000\n"
+      "  C: \"OO\",3001,2000\n"
+      "}\n";
+
+  REQUIRE(WriteTextFile(sFbxPath, kFbxContent));
+
+  assets::CFbxMeshImporter oImporter;
+  assets::MeshAsset oMesh;
+  REQUIRE(oImporter.ImportFile(sFbxPath, oMesh));
+
+  REQUIRE_FALSE(oMesh.IsEmpty());
+  CHECK(oMesh.VertexCount() == 7u);
+  CHECK(oMesh.IndexCount() == 9u);
+  CHECK(oMesh.TriangleCount() == 3u);
+  REQUIRE(oMesh.SubmeshCount() == 2u);
+
+  const assets::MeshSubmesh& rQuadSubmesh = oMesh.m_vctSubmeshes[0];
+  CHECK(rQuadSubmesh.m_uMaterialSlot == 0u);
+  CHECK(rQuadSubmesh.m_uFirstIndex == 0u);
+  CHECK(rQuadSubmesh.m_uIndexCount == 6u);
+  CHECK(rQuadSubmesh.m_uBaseVertex == 0u);
+  REQUIRE(rQuadSubmesh.m_oLocalBounds.IsValid());
+  CHECK(core::math::NearlyEqual(rQuadSubmesh.m_oLocalBounds.m_v3Min, core::math::Vec3(0.0f, 0.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(rQuadSubmesh.m_oLocalBounds.m_v3Max, core::math::Vec3(2.0f, 2.0f, 0.0f)));
+
+  const assets::MeshSubmesh& rTriSubmesh = oMesh.m_vctSubmeshes[1];
+  CHECK(rTriSubmesh.m_uMaterialSlot == 1u);
+  CHECK(rTriSubmesh.m_uFirstIndex == 6u);
+  CHECK(rTriSubmesh.m_uIndexCount == 3u);
+  CHECK(rTriSubmesh.m_uBaseVertex == 0u);
+  REQUIRE(rTriSubmesh.m_oLocalBounds.IsValid());
+  CHECK(core::math::NearlyEqual(rTriSubmesh.m_oLocalBounds.m_v3Min, core::math::Vec3(0.0f, 3.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(rTriSubmesh.m_oLocalBounds.m_v3Max, core::math::Vec3(3.0f, 3.0f, 2.0f)));
+
+  REQUIRE(oMesh.m_oLocalBounds.IsValid());
+  CHECK(core::math::NearlyEqual(oMesh.m_oLocalBounds.m_v3Min, core::math::Vec3(0.0f, 0.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(oMesh.m_oLocalBounds.m_v3Max, core::math::Vec3(3.0f, 3.0f, 2.0f)));
+
+  for (const assets::MeshVertex& rVertex : oMesh.m_vctVertices)
+  {
+    VerifyOrthonormalTangentFrame(rVertex);
+  }
+  VerifyTrianglesCcwConsistentWithNormals(oMesh);
+
+  for (uint32_t uIdx = 0u; uIdx < 4u; ++uIdx)
+  {
+    CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[uIdx].m_v3Normal, core::math::Vec3(0.0f, 0.0f, 1.0f)));
+    CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[uIdx].m_v4Tangent.XYZ(), core::math::Vec3(1.0f, 0.0f, 0.0f)));
+    CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[uIdx].m_v4Tangent.m_fW, 1.0f));
+  }
+  for (uint32_t uIdx = 4u; uIdx < 7u; ++uIdx)
+  {
+    CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[uIdx].m_v3Normal, core::math::Vec3(0.0f, 1.0f, 0.0f)));
+  }
+}
+
+TEST_CASE("CFbxMeshImporter preserves CCW winding and normals under negative-determinant reflection",
+          "[assets][mesh][fbx]")
+{
+  CTempDirGuard oTempDir("enginev4_test_fbx_reflection");
+  const std::string sFbxPath = oTempDir.FilePath("reflected_tri.fbx");
+
+  // UnitScaleFactor = 100.0 (1 FBX unit = 1 meter).
+  // Local triangle: (0,0,0), (2,0,0), (0,3,0), explicit normal (0,0,1), UV (0,0),(1,0),(0,1).
+  // Node transform: Lcl Translation = (5, 0, 0), Lcl Scaling = (-1, 1, 1) -> det = -1 (reflection).
+  // World positions: (5,0,0), (3,0,0), (5,3,0). Winding must be flipped so CCW normal stays +Z.
+  constexpr std::string_view kFbxContent =
+      "; FBX 7.4.0 project file\n"
+      "FBXHeaderExtension:  {\n"
+      "  FBXHeaderVersion: 1003\n"
+      "  FBXVersion: 7400\n"
+      "}\n"
+      "GlobalSettings:  {\n"
+      "  Version: 1000\n"
+      "  Properties70:  {\n"
+      "    P: \"UpAxis\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UpAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"FrontAxis\", \"int\", \"Integer\", \"\",2\n"
+      "    P: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"CoordAxis\", \"int\", \"Integer\", \"\",0\n"
+      "    P: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UnitScaleFactor\", \"double\", \"Number\", \"\",100.0\n"
+      "  }\n"
+      "}\n"
+      "Objects:  {\n"
+      "  Geometry: 1000, \"Geometry::ReflectedTri\", \"Mesh\" {\n"
+      "    Vertices: *9 {\n"
+      "      a: 0,0,0, 2,0,0, 0,3,0\n"
+      "    }\n"
+      "    PolygonVertexIndex: *3 {\n"
+      "      a: 0,1,-3\n"
+      "    }\n"
+      "    GeometryVersion: 124\n"
+      "    LayerElementNormal: 0 {\n"
+      "      Version: 101\n"
+      "      Name: \"\"\n"
+      "      MappingInformationType: \"ByPolygonVertex\"\n"
+      "      ReferenceInformationType: \"Direct\"\n"
+      "      Normals: *9 {\n"
+      "        a: 0,0,1, 0,0,1, 0,0,1\n"
+      "      }\n"
+      "    }\n"
+      "    LayerElementUV: 0 {\n"
+      "      Version: 101\n"
+      "      Name: \"UVMap\"\n"
+      "      MappingInformationType: \"ByPolygonVertex\"\n"
+      "      ReferenceInformationType: \"Direct\"\n"
+      "      UV: *6 {\n"
+      "        a: 0,0, 1,0, 0,1\n"
+      "      }\n"
+      "    }\n"
+      "    Layer: 0 {\n"
+      "      Version: 100\n"
+      "      LayerElement:  {\n"
+      "        Type: \"LayerElementNormal\"\n"
+      "        TypedIndex: 0\n"
+      "      }\n"
+      "      LayerElement:  {\n"
+      "        Type: \"LayerElementUV\"\n"
+      "        TypedIndex: 0\n"
+      "      }\n"
+      "    }\n"
+      "  }\n"
+      "  Model: 2000, \"Model::MirroredNode\", \"Mesh\" {\n"
+      "    Version: 232\n"
+      "    Properties70:  {\n"
+      "      P: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",5,0,0\n"
+      "      P: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",-1,1,1\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+      "Connections:  {\n"
+      "  C: \"OO\",1000,2000\n"
+      "  C: \"OO\",2000,0\n"
+      "}\n";
+
+  REQUIRE(WriteTextFile(sFbxPath, kFbxContent));
+
+  assets::CFbxMeshImporter oImporter;
+  assets::MeshAsset oMesh;
+  REQUIRE(oImporter.ImportFile(sFbxPath, oMesh));
+
+  REQUIRE_FALSE(oMesh.IsEmpty());
+  CHECK(oMesh.VertexCount() == 3u);
+  CHECK(oMesh.IndexCount() == 3u);
+  CHECK(oMesh.TriangleCount() == 1u);
+  REQUIRE(oMesh.SubmeshCount() == 1u);
+
+  CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[0].m_v3Position, core::math::Vec3(5.0f, 0.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[1].m_v3Position, core::math::Vec3(3.0f, 0.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(oMesh.m_vctVertices[2].m_v3Position, core::math::Vec3(5.0f, 3.0f, 0.0f)));
+
+  CHECK(oMesh.m_vctIndices[0] == 0u);
+  CHECK(oMesh.m_vctIndices[1] == 2u);
+  CHECK(oMesh.m_vctIndices[2] == 1u);
+
+  REQUIRE(oMesh.m_oLocalBounds.IsValid());
+  CHECK(core::math::NearlyEqual(oMesh.m_oLocalBounds.m_v3Min, core::math::Vec3(3.0f, 0.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(oMesh.m_oLocalBounds.m_v3Max, core::math::Vec3(5.0f, 3.0f, 0.0f)));
+  CHECK(core::math::NearlyEqual(oMesh.m_vctSubmeshes[0].m_oLocalBounds, oMesh.m_oLocalBounds));
+
+  for (const assets::MeshVertex& rVertex : oMesh.m_vctVertices)
+  {
+    CHECK(core::math::NearlyEqual(rVertex.m_v3Normal, core::math::Vec3(0.0f, 0.0f, 1.0f)));
+    VerifyOrthonormalTangentFrame(rVertex);
+  }
+  VerifyTrianglesCcwConsistentWithNormals(oMesh);
+}
+
+TEST_CASE("CAssetManager loads, caches, and unloads .obj, .gltf/.glb, and .fbx meshes via scene::MeshHandle",
           "[assets][mesh][manager]")
 {
   CTempDirGuard oTempDir("enginev4_test_asset_manager_meshes");
@@ -652,6 +907,46 @@ TEST_CASE("CAssetManager loads, caches, and unloads .obj and .gltf/.glb meshes v
       "}";
   REQUIRE(WriteBinaryFile(sGlbPath, BuildGlbBytes(sGlbJson, vctBin)));
 
+  // Create a minimal valid ASCII .fbx (UnitScaleFactor = 100.0 -> meters).
+  const std::string sFbxPath = oTempDir.FilePath("tri.fbx");
+  constexpr std::string_view kFbx =
+      "; FBX 7.4.0 project file\n"
+      "FBXHeaderExtension:  {\n"
+      "  FBXHeaderVersion: 1003\n"
+      "  FBXVersion: 7400\n"
+      "}\n"
+      "GlobalSettings:  {\n"
+      "  Version: 1000\n"
+      "  Properties70:  {\n"
+      "    P: \"UpAxis\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UpAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"FrontAxis\", \"int\", \"Integer\", \"\",2\n"
+      "    P: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"CoordAxis\", \"int\", \"Integer\", \"\",0\n"
+      "    P: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1\n"
+      "    P: \"UnitScaleFactor\", \"double\", \"Number\", \"\",100.0\n"
+      "  }\n"
+      "}\n"
+      "Objects:  {\n"
+      "  Geometry: 1000, \"Geometry::Tri\", \"Mesh\" {\n"
+      "    Vertices: *9 {\n"
+      "      a: 0,0,0, 3,0,0, 0,4,0\n"
+      "    }\n"
+      "    PolygonVertexIndex: *3 {\n"
+      "      a: 0,1,-3\n"
+      "    }\n"
+      "    GeometryVersion: 124\n"
+      "  }\n"
+      "  Model: 2000, \"Model::TriNode\", \"Mesh\" {\n"
+      "    Version: 232\n"
+      "  }\n"
+      "}\n"
+      "Connections:  {\n"
+      "  C: \"OO\",1000,2000\n"
+      "  C: \"OO\",2000,0\n"
+      "}\n";
+  REQUIRE(WriteTextFile(sFbxPath, kFbx));
+
   assets::CAssetManager oManager;
   oManager.SetAssetRoot(oTempDir.Path().string());
 
@@ -661,6 +956,9 @@ TEST_CASE("CAssetManager loads, caches, and unloads .obj and .gltf/.glb meshes v
   REQUIRE(oManager.RegisterLoader<assets::MeshAsset>(
       {assets::kExtGltf, assets::kExtGlb},
       std::make_unique<assets::CGltfMeshImporter>()));
+  REQUIRE(oManager.RegisterLoader<assets::MeshAsset>(
+      assets::kExtFbx,
+      std::make_unique<assets::CFbxMeshImporter>()));
 
   assets::EAssetLoadStatus eStatus = assets::EAssetLoadStatus::LoadFailed;
 
@@ -688,14 +986,29 @@ TEST_CASE("CAssetManager loads, caches, and unloads .obj and .gltf/.glb meshes v
   CHECK(pGlbMesh->TriangleCount() == 1u);
   CHECK(core::math::NearlyEqual(pGlbMesh->m_oLocalBounds.m_v3Max, core::math::Vec3(2.0f, 0.0f, 2.0f)));
 
+  const scene::MeshHandle hFbx = oManager.Load<assets::MeshAsset>("tri.fbx", &eStatus);
+  REQUIRE(eStatus == assets::EAssetLoadStatus::Success);
+  REQUIRE(hFbx.IsValid());
+  CHECK(oManager.LoadedCount<assets::MeshAsset>() == 3u);
+
+  const assets::MeshAsset* pFbxMesh = oManager.Get(hFbx);
+  REQUIRE(pFbxMesh != nullptr);
+  CHECK(pFbxMesh->TriangleCount() == 1u);
+  CHECK(core::math::NearlyEqual(pFbxMesh->m_oLocalBounds.m_v3Max, core::math::Vec3(3.0f, 4.0f, 0.0f)));
+
   // Unload invalidates handles cleanly.
   REQUIRE(oManager.Unload(hObj1));
   CHECK_FALSE(oManager.IsLoaded(hObj1));
   CHECK(oManager.Get(hObj1) == nullptr);
-  CHECK(oManager.LoadedCount<assets::MeshAsset>() == 1u);
+  CHECK(oManager.LoadedCount<assets::MeshAsset>() == 2u);
 
   REQUIRE(oManager.Unload(hGlb));
   CHECK_FALSE(oManager.IsLoaded(hGlb));
+  CHECK(oManager.LoadedCount<assets::MeshAsset>() == 1u);
+
+  REQUIRE(oManager.Unload(hFbx));
+  CHECK_FALSE(oManager.IsLoaded(hFbx));
+  CHECK(oManager.Get(hFbx) == nullptr);
   CHECK(oManager.LoadedCount<assets::MeshAsset>() == 0u);
 }
 
@@ -706,13 +1019,16 @@ TEST_CASE("Mesh importers fail safely on nonexistent or corrupt files", "[assets
   const std::string sCorruptObj = oTempDir.FilePath("corrupt.obj");
   const std::string sCorruptGltf = oTempDir.FilePath("corrupt.gltf");
   const std::string sCorruptGlb = oTempDir.FilePath("corrupt.glb");
+  const std::string sCorruptFbx = oTempDir.FilePath("corrupt.fbx");
 
   REQUIRE(WriteTextFile(sCorruptObj, "this is not valid obj geometry\nv 1 2 3\n"));
   REQUIRE(WriteTextFile(sCorruptGltf, "{ invalid json !!!"));
   REQUIRE(WriteBinaryFile(sCorruptGlb, {0x67u, 0x6Cu, 0x54u, 0x46u, 0x02u, 0x00u}));
+  REQUIRE(WriteTextFile(sCorruptFbx, "not a valid fbx file {{{"));
 
   assets::CObjMeshImporter oObjImporter;
   assets::CGltfMeshImporter oGltfImporter;
+  assets::CFbxMeshImporter oFbxImporter;
   assets::MeshAsset oMesh;
 
   CHECK_FALSE(oObjImporter.ImportFile("", oMesh));
@@ -734,5 +1050,14 @@ TEST_CASE("Mesh importers fail safely on nonexistent or corrupt files", "[assets
   CHECK(oMesh.IsEmpty());
 
   CHECK_FALSE(oGltfImporter.ImportFile(sCorruptGlb, oMesh));
+  CHECK(oMesh.IsEmpty());
+
+  CHECK_FALSE(oFbxImporter.ImportFile("", oMesh));
+  CHECK(oMesh.IsEmpty());
+
+  CHECK_FALSE(oFbxImporter.ImportFile(oTempDir.FilePath("does_not_exist.fbx"), oMesh));
+  CHECK(oMesh.IsEmpty());
+
+  CHECK_FALSE(oFbxImporter.ImportFile(sCorruptFbx, oMesh));
   CHECK(oMesh.IsEmpty());
 }
