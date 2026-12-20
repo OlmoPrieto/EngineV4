@@ -13,7 +13,7 @@ CPP_SOURCES=$(find "$PROJECT_DIR/src" -name "*.cpp" | sort)
 OBJCPP_SOURCES=$(find "$PROJECT_DIR/src" -name "*.mm" | sort)
 LIBS=$(find "$PROJECT_DIR/lib/macos" -type d 2>/dev/null | sed 's/^/-L /' | tr '\n' ' ')
 
-clang++ $CPP_SOURCES $OBJCPP_SOURCES -o "$OUTPUT" -std=c++17 \
+clang++ $CPP_SOURCES $OBJCPP_SOURCES -o "$OUTPUT" -std=c++20 \
   -I"$PROJECT_DIR/include" \
   $LIBS -lraylib \
   -framework Metal \

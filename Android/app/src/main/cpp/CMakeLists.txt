@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(EngineV4_android LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 99)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -29,9 +29,31 @@ set(ENET_SOURCES
   "${PROJECT_ROOT}/src/enet/unix.c"
 )
 
+set(CORE_SOURCES
+  "${PROJECT_ROOT}/src/core/containers/Containers.cpp"
+  "${PROJECT_ROOT}/src/core/math/AABB.cpp"
+  "${PROJECT_ROOT}/src/core/math/Frustum.cpp"
+  "${PROJECT_ROOT}/src/core/math/Mat4.cpp"
+  "${PROJECT_ROOT}/src/core/math/MathCommon.cpp"
+  "${PROJECT_ROOT}/src/core/math/Plane.cpp"
+  "${PROJECT_ROOT}/src/core/math/Quat.cpp"
+  "${PROJECT_ROOT}/src/core/math/Vec2.cpp"
+  "${PROJECT_ROOT}/src/core/math/Vec3.cpp"
+  "${PROJECT_ROOT}/src/core/math/Vec4.cpp"
+  "${PROJECT_ROOT}/src/ecs/CommandBuffer.cpp"
+  "${PROJECT_ROOT}/src/ecs/ComponentReflection.cpp"
+  "${PROJECT_ROOT}/src/ecs/Entity.cpp"
+  "${PROJECT_ROOT}/src/ecs/Registry.cpp"
+  "${PROJECT_ROOT}/src/scene/SceneComponents.cpp"
+  "${PROJECT_ROOT}/src/scene/Transform.cpp"
+  "${PROJECT_ROOT}/src/audio/NullAudioBackend.cpp"
+)
+
 set(RENDER_SOURCES
+  "${PROJECT_ROOT}/src/render/core/CubeOrbitDemo.cpp"
   "${PROJECT_ROOT}/src/render/core/RenderAPI.cpp"
   "${PROJECT_ROOT}/src/render/core/RenderDevice.cpp"
+  "${PROJECT_ROOT}/src/render/core/RenderGraph.cpp"
   "${PROJECT_ROOT}/src/render/core/Texture.cpp"
   "${PROJECT_ROOT}/src/render/backends/headless/HeadlessDevice.cpp"
   "${PROJECT_ROOT}/src/render/backends/metal/MetalDevice.cpp"
@@ -52,6 +74,7 @@ set(GAME_SOURCES
 )
 
 add_library(EngineV4 SHARED
+  ${CORE_SOURCES}
   ${GAME_SOURCES}
   ${RENDER_SOURCES}
   ${ENET_SOURCES}

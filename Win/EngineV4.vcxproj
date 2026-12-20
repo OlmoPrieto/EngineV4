@@ -63,7 +63,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_WINSOCK_DEPRECATED_NO_WARNINGS;WIN32_LEAN_AND_MEAN;_GLFW_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
@@ -103,7 +103,7 @@ if errorlevel 1 exit /b 1</Command>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_WIN32;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
@@ -155,6 +155,7 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\game\scene.cpp" />
     <ClCompile Include="..\src\input\input_manager.cpp" />
     <ClCompile Include="..\src\ui\UI.cpp" />
+    <ClCompile Include="..\src\core\containers\Containers.cpp" />
     <ClCompile Include="..\src\core\math\AABB.cpp" />
     <ClCompile Include="..\src\core\math\Frustum.cpp" />
     <ClCompile Include="..\src\core\math\Mat4.cpp" />
@@ -164,6 +165,13 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\core\math\Vec2.cpp" />
     <ClCompile Include="..\src\core\math\Vec3.cpp" />
     <ClCompile Include="..\src\core\math\Vec4.cpp" />
+    <ClCompile Include="..\src\ecs\CommandBuffer.cpp" />
+    <ClCompile Include="..\src\ecs\ComponentReflection.cpp" />
+    <ClCompile Include="..\src\ecs\Entity.cpp" />
+    <ClCompile Include="..\src\ecs\Registry.cpp" />
+    <ClCompile Include="..\src\scene\SceneComponents.cpp" />
+    <ClCompile Include="..\src\scene\Transform.cpp" />
+    <ClCompile Include="..\src\audio\NullAudioBackend.cpp" />
     <ClCompile Include="..\src\render\core\CubeOrbitDemo.cpp" />
     <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
     <ClCompile Include="..\src\render\core\RenderDevice.cpp" />
