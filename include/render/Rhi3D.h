@@ -80,6 +80,13 @@ namespace render
   // ring are aligned to max(requested alignment, kRingMinAlignment).
   inline constexpr std::uint32_t kRingMinAlignment = 256;
 
+  // ---- Bindless textures (F0-04) --------------------------------------------------------------
+  // Default global bindless texture table capacity. Backends may clamp to hardware limits.
+  // Shader binding contract:
+  //   Vulkan (GLSL): set = 1, binding = 0 -> uniform sampler2D uBindlessTextures[]
+  //   Metal  (MSL) : buffer(9)            -> const device BindlessTextureEntry * (texture + sampler)
+  inline constexpr std::uint32_t kMaxBindlessTextures = 4096;
+
   // Opaque handle to a GPU buffer or ring buffer. id == 0 is invalid. Owned by the backend until
   // DestroyBuffer or Shutdown.
   struct Buffer
@@ -172,5 +179,63 @@ namespace render
     std::uint32_t indexCount = 0;
     std::uint32_t instanceCount = 1;
     std::int32_t baseVertex = 0;
+  };
+
+  // ---- Render Graph RHI primitives (F0-05) ----------------------------------------------------
+  enum class EResourceState : std::uint8_t
+  {
+    Undefined,
+    ColorAttachment,
+    DepthAttachment,
+    ShaderRead,
+    TransferSrc,
+    TransferDst,
+    Present
+  };
+
+  enum class ELoadOp : std::uint8_t
+  {
+    Load,
+    Clear,
+    DontCare
+  };
+
+  enum class EStoreOp : std::uint8_t
+  {
+    Store,
+    DontCare
+  };
+
+  enum class ETextureFormat : std::uint8_t
+  {
+    RGBA8Unorm,
+    D32Float
+  };
+
+  // Describes a single resource state transition emitted by CRenderGraph before/after a pass.
+  struct RGBarrierDesc
+  {
+    Texture m_oTexture{};       // Invalid (id == 0) when targeting the swapchain backbuffer or default depth.
+    bool m_bIsDepth = false;
+    bool m_bIsBackbuffer = false;
+    EResourceState m_eBefore = EResourceState::Undefined;
+    EResourceState m_eAfter = EResourceState::Undefined;
+  };
+
+  // Describes a graphics pass begun by CRenderGraph (translated to VkRenderPass / MTLRenderPassDescriptor).
+  struct RGRenderPassDesc
+  {
+    bool m_bHasColor = true;
+    bool m_bUseBackbuffer = true;
+    RenderTexture m_oColorTarget{}; // Used when m_bHasColor && !m_bUseBackbuffer.
+    ELoadOp m_eColorLoadOp = ELoadOp::Clear;
+    EStoreOp m_eColorStoreOp = EStoreOp::Store;
+    Color m_oClearColor{0, 0, 0, 255};
+
+    bool m_bHasDepth = true;
+    Texture m_oDepthTarget{}; // Invalid (id == 0) uses the backend-managed D32Float depth attachment.
+    ELoadOp m_eDepthLoadOp = ELoadOp::Clear;
+    EStoreOp m_eDepthStoreOp = EStoreOp::DontCare;
+    float m_fClearDepth = kReverseZClearDepth;
   };
 } // namespace render

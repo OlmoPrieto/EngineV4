@@ -18,6 +18,7 @@
 #endif
 #include <vulkan/vulkan.h>
 
+#include "render/BindlessTable.h"
 #include "render/RenderDevice.h"
 #include "render/RingAllocator.h"
 #include "render/Texture.h"
@@ -127,6 +128,7 @@ namespace render
       int width = 0;
       int height = 0;
       bool renderTarget = false;
+      uint32_t bindlessIndex = kInvalidBindlessIndex;
     };
 
     struct ShaderResource
@@ -525,6 +527,7 @@ namespace render
           m_targetFlip = false;
           BeginPass(m_screenRenderPass, m_framebuffers[m_imageIndex], clear);
           m_recording = true;
+          m_b2DPassSuspended = false;
           m_batchTexture = m_whiteTexture.id;
           m_vertexCount = 0;
           m_bufferOffset = 0;
@@ -554,8 +557,12 @@ namespace render
         {
           if (m_scene3DActive)
             EndScene3D();
-          Flush();
-          vkCmdEndRenderPass(m_activeCommand);
+          if (!m_b2DPassSuspended)
+          {
+            Flush();
+            vkCmdEndRenderPass(m_activeCommand);
+          }
+          m_b2DPassSuspended = false;
           Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer");
           VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
           VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1018,9 +1025,10 @@ namespace render
           FreeDeviceMemory(stagingMemory);
           CreateSampler(resource, Filter::Linear);
           CreateDescriptor(resource);
+          RegisterBindlessTexture(resource);
           const uint64_t id = ++m_nextTexture;
           m_textures.emplace(id, resource);
-          return {id, image.width, image.height};
+          return {id, image.width, image.height, resource.bindlessIndex};
         }
         catch (const std::exception &e)
         {
@@ -1059,9 +1067,10 @@ namespace render
                 "vkCreateFramebuffer render texture");
           CreateSampler(resource, Filter::Linear);
           CreateDescriptor(resource);
+          RegisterBindlessTexture(resource);
           const uint64_t id = ++m_nextTexture;
           m_textures.emplace(id, resource);
-          return {id, {id, width, height}};
+          return {id, {id, width, height, resource.bindlessIndex}};
         }
         catch (const std::exception &e)
         {
@@ -1252,6 +1261,8 @@ namespace render
           it->second.sampler = updated.sampler;
           it->second.descriptor = updated.descriptor;
           it->second.descriptorPool = updated.descriptorPool;
+          if (m_bindlessReady && it->second.bindlessIndex != kInvalidBindlessIndex)
+            WriteBindlessTexture(it->second.bindlessIndex, it->second.view, it->second.sampler);
           EnqueueDeferredDelete(std::move(retired));
         }
         catch (const std::exception &e)
@@ -1490,6 +1501,9 @@ namespace render
           m_storageDirty = true;
           for (BufferRange &range : m_storageRanges)
             range = {};
+          if (m_bindlessReady && m_bindlessSet)
+            vkCmdBindDescriptorSets(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout3D, 1, 1,
+                                    &m_bindlessSet, 0, nullptr);
           return true;
         }
         catch (const std::exception &e)
@@ -1507,6 +1521,207 @@ namespace render
         m_boundPipeline3D = 0;
         // Resume the 2D pass on the same framebuffer, preserving what was drawn so far.
         BeginPass(m_resumePass, m_framebuffers[m_imageIndex], Transparent);
+        m_b2DPassSuspended = false;
+      }
+      void EmitRenderGraphBarriers(const RGBarrierDesc *pBarriers, std::uint32_t uCount) override
+      {
+        if (!m_recording || m_renderTargetRecording || m_scene3DActive || !pBarriers || uCount == 0)
+          return;
+        auto fnMapState = [](EResourceState eState, VkImageLayout &eLayout, VkPipelineStageFlags &uStage,
+                             VkAccessFlags &uAccess) {
+          switch (eState)
+          {
+          case EResourceState::ColorAttachment:
+            eLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            uAccess = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            break;
+          case EResourceState::DepthAttachment:
+            eLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            uAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            break;
+          case EResourceState::ShaderRead:
+            eLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            uAccess = VK_ACCESS_SHADER_READ_BIT;
+            break;
+          case EResourceState::TransferSrc:
+            eLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+            uAccess = VK_ACCESS_TRANSFER_READ_BIT;
+            break;
+          case EResourceState::TransferDst:
+            eLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+            uAccess = VK_ACCESS_TRANSFER_WRITE_BIT;
+            break;
+          case EResourceState::Present:
+            eLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            uStage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+            uAccess = 0;
+            break;
+          case EResourceState::Undefined:
+          default:
+            eLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            uStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+            uAccess = 0;
+            break;
+          }
+        };
+
+        std::vector<VkImageMemoryBarrier> vctVkBarriers;
+        vctVkBarriers.reserve(uCount);
+        VkPipelineStageFlags uSrcStageMask = 0;
+        VkPipelineStageFlags uDstStageMask = 0;
+
+        for (std::uint32_t uIdx = 0; uIdx < uCount; ++uIdx)
+        {
+          const RGBarrierDesc &oDesc = pBarriers[uIdx];
+          // Backbuffer transitions (PRESENT_SRC_KHR <-> COLOR_ATTACHMENT_OPTIMAL) are performed by VkRenderPass.
+          if (oDesc.m_bIsBackbuffer)
+            continue;
+          VkImage hImage = VK_NULL_HANDLE;
+          VkImageAspectFlags uAspect = oDesc.m_bIsDepth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+          if (oDesc.m_oTexture)
+          {
+            auto it = m_textures.find(oDesc.m_oTexture.id);
+            if (it == m_textures.end() || !it->second.image)
+              continue;
+            hImage = it->second.image;
+          }
+          else if (oDesc.m_bIsDepth)
+          {
+            // Default depth buffer initial transition from UNDEFINED is handled by m_scene3DPass.
+            if (oDesc.m_eBefore == EResourceState::Undefined && oDesc.m_eAfter == EResourceState::DepthAttachment)
+              continue;
+            EnsureDepth(m_frame);
+            hImage = m_depth[m_frame].image;
+          }
+          if (!hImage)
+            continue;
+
+          VkImageLayout eOldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+          VkImageLayout eNewLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+          VkPipelineStageFlags uSrcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+          VkPipelineStageFlags uDstStage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+          VkAccessFlags uSrcAccess = 0;
+          VkAccessFlags uDstAccess = 0;
+          fnMapState(oDesc.m_eBefore, eOldLayout, uSrcStage, uSrcAccess);
+          fnMapState(oDesc.m_eAfter, eNewLayout, uDstStage, uDstAccess);
+
+          VkImageMemoryBarrier oBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+          oBarrier.oldLayout = eOldLayout;
+          oBarrier.newLayout = eNewLayout;
+          oBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+          oBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+          oBarrier.image = hImage;
+          oBarrier.subresourceRange.aspectMask = uAspect;
+          oBarrier.subresourceRange.baseMipLevel = 0;
+          oBarrier.subresourceRange.levelCount = 1;
+          oBarrier.subresourceRange.baseArrayLayer = 0;
+          oBarrier.subresourceRange.layerCount = 1;
+          oBarrier.srcAccessMask = uSrcAccess;
+          oBarrier.dstAccessMask = uDstAccess;
+          vctVkBarriers.push_back(oBarrier);
+          uSrcStageMask |= uSrcStage;
+          uDstStageMask |= uDstStage;
+        }
+
+        if (vctVkBarriers.empty())
+          return;
+
+        if (!m_b2DPassSuspended)
+        {
+          Flush();
+          vkCmdEndRenderPass(m_activeCommand);
+          m_b2DPassSuspended = true;
+        }
+        vkCmdPipelineBarrier(m_activeCommand, uSrcStageMask ? uSrcStageMask : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             uDstStageMask ? uDstStageMask : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                             nullptr, static_cast<uint32_t>(vctVkBarriers.size()), vctVkBarriers.data());
+      }
+      bool BeginRenderGraphPass(const RGRenderPassDesc &oDesc) override
+      {
+        if (!m_3dReady || !m_recording || m_renderTargetRecording || m_scene3DActive)
+          return false;
+        try
+        {
+          if (!m_b2DPassSuspended)
+          {
+            Flush();
+            vkCmdEndRenderPass(m_activeCommand);
+            m_b2DPassSuspended = true;
+          }
+
+          if (oDesc.m_bHasColor && oDesc.m_bUseBackbuffer)
+          {
+            EnsureDepth(m_frame);
+            VkFramebuffer framebuffer = GetSceneFramebuffer(m_imageIndex, m_frame);
+            const bool bClearColor = (oDesc.m_eColorLoadOp == ELoadOp::Clear);
+            VkClearValue aClears[2]{};
+            aClears[0].color = {oDesc.m_oClearColor.r / 255.0f, oDesc.m_oClearColor.g / 255.0f,
+                                oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
+            aClears[1].depthStencil = {oDesc.m_fClearDepth, 0};
+            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            info.renderPass = m_scene3DPass[bClearColor ? 1 : 0];
+            info.framebuffer = framebuffer;
+            info.renderArea.extent = m_extent;
+            info.clearValueCount = 2;
+            info.pClearValues = aClears;
+            vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport viewport{0.0f, (float)m_extent.height, (float)m_extent.width, -(float)m_extent.height, 0.0f,
+                                1.0f};
+            vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
+            VkRect2D scissor{{0, 0}, m_extent};
+            vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
+          }
+          else if (oDesc.m_bHasColor && !oDesc.m_bUseBackbuffer && oDesc.m_oColorTarget)
+          {
+            auto it = m_textures.find(oDesc.m_oColorTarget.texture.id);
+            if (it == m_textures.end() || !it->second.framebuffer)
+              return false;
+            VkExtent2D oExtent{(uint32_t)it->second.width, (uint32_t)it->second.height};
+            VkClearValue oClear{};
+            oClear.color = {oDesc.m_oClearColor.r / 255.0f, oDesc.m_oClearColor.g / 255.0f,
+                            oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
+            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            info.renderPass = m_targetRenderPass;
+            info.framebuffer = it->second.framebuffer;
+            info.renderArea.extent = oExtent;
+            info.clearValueCount = 1;
+            info.pClearValues = &oClear;
+            vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport viewport{0.0f, (float)oExtent.height, (float)oExtent.width, -(float)oExtent.height, 0.0f, 1.0f};
+            vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
+            VkRect2D scissor{{0, 0}, oExtent};
+            vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
+          }
+          else
+          {
+            return false;
+          }
+
+          m_scene3DActive = true;
+          m_boundPipeline3D = 0;
+          m_storageSet = VK_NULL_HANDLE;
+          m_storageDirty = true;
+          for (BufferRange &range : m_storageRanges)
+            range = {};
+          if (m_bindlessReady && m_bindlessSet)
+            vkCmdBindDescriptorSets(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout3D, 1, 1, &m_bindlessSet,
+                                    0, nullptr);
+          return true;
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] BeginRenderGraphPass error: " << e.what() << '\n';
+          return false;
+        }
+      }
+      void EndRenderGraphPass() override
+      {
+        EndScene3D();
       }
       void BindPipeline3D(Pipeline3D pipeline) override
       {
@@ -1555,6 +1770,21 @@ namespace render
         vkCmdBindIndexBuffer(m_activeCommand, ii->second.buffer, desc.indices.offset,
                              desc.indexType == IndexType::U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(m_activeCommand, desc.indexCount, desc.instanceCount, 0, desc.baseVertex, 0);
+      }
+      bool SupportsBindless() const override
+      {
+        return m_bindlessReady;
+      }
+      std::uint32_t GetBindlessTextureCapacity() const override
+      {
+        return m_bindlessReady ? m_bindlessAllocator.Capacity() : 0u;
+      }
+      std::uint32_t GetBindlessTextureIndex(Texture texture) const override
+      {
+        if (!m_bindlessReady || !texture)
+          return kInvalidBindlessIndex;
+        auto it = m_textures.find(texture.id);
+        return it != m_textures.end() ? it->second.bindlessIndex : kInvalidBindlessIndex;
       }
 
     private:
@@ -1635,18 +1865,26 @@ namespace render
       unsigned int m_targetFps = 0;
       float m_frameTime = 1.0f / 60.0f;
 
-      // 3D RHI state (F0-03).
+      // 3D RHI state (F0-03) and bindless descriptor indexing (F0-04).
       static constexpr uint32_t kMaxStorageSlots = 4;
       static constexpr uint32_t kStorageSetsPerFrame = 256;
       static constexpr uint32_t kMaxPushConstantBytes = 128;
       static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+      uint32_t m_instanceApiVersion = VK_API_VERSION_1_0;
+      uint32_t m_deviceApiVersion = VK_API_VERSION_1_0;
       bool m_3dReady = false, m_negativeViewport = false, m_wireframeSupported = false;
-      bool m_scene3DActive = false, m_storageDirty = true;
+      bool m_bindlessSupported = false, m_bindlessReady = false;
+      uint32_t m_bindlessCapacity = 0;
+      bool m_scene3DActive = false, m_storageDirty = true, m_b2DPassSuspended = false;
       VkRenderPass m_scene3DPass[2]{}; // [0] keeps color (LOAD), [1] clears color.
       VkRenderPass m_resumePass = VK_NULL_HANDLE;
       DepthResource m_depth[kFrames]{};
       std::vector<VkFramebuffer> m_sceneFramebuffers; // imageCount * kFrames, created lazily.
       VkDescriptorSetLayout m_storageLayout = VK_NULL_HANDLE;
+      VkDescriptorSetLayout m_bindlessLayout = VK_NULL_HANDLE;
+      VkDescriptorPool m_bindlessPool = VK_NULL_HANDLE;
+      VkDescriptorSet m_bindlessSet = VK_NULL_HANDLE;
+      CBindlessSlotAllocator m_bindlessAllocator{};
       VkPipelineLayout m_layout3D = VK_NULL_HANDLE;
       VkDescriptorPool m_storagePools[kFrames]{};
       VkDescriptorSet m_storageSet = VK_NULL_HANDLE;
@@ -1827,12 +2065,14 @@ namespace render
           setLayout.pBindings = aBindings;
           Check(vkCreateDescriptorSetLayout(m_device, &setLayout, nullptr, &m_storageLayout),
                 "vkCreateDescriptorSetLayout storage");
+          CreateBindlessResources();
           VkPushConstantRange range{};
           range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
           range.size = kMaxPushConstantBytes;
+          VkDescriptorSetLayout aSetLayouts[2] = {m_storageLayout, m_bindlessLayout};
           VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-          layout.setLayoutCount = 1;
-          layout.pSetLayouts = &m_storageLayout;
+          layout.setLayoutCount = m_bindlessReady ? 2u : 1u;
+          layout.pSetLayouts = aSetLayouts;
           layout.pushConstantRangeCount = 1;
           layout.pPushConstantRanges = &range;
           Check(vkCreatePipelineLayout(m_device, &layout, nullptr, &m_layout3D), "vkCreatePipelineLayout 3D");
@@ -1859,6 +2099,111 @@ namespace render
           std::cerr << "[Vulkan] 3D RHI initialization failed: " << e.what() << '\n';
           Destroy3DResources();
         }
+      }
+      void CreateBindlessResources()
+      {
+        m_bindlessReady = false;
+        if (!m_bindlessSupported || m_bindlessCapacity == 0)
+          return;
+        try
+        {
+          VkDescriptorSetLayoutBinding oBinding{};
+          oBinding.binding = 0;
+          oBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+          oBinding.descriptorCount = m_bindlessCapacity;
+          oBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+          const VkDescriptorBindingFlags uFlags =
+              VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+          VkDescriptorSetLayoutBindingFlagsCreateInfo oBindingFlags{
+              VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+          oBindingFlags.bindingCount = 1;
+          oBindingFlags.pBindingFlags = &uFlags;
+
+          VkDescriptorSetLayoutCreateInfo oLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+          oLayoutInfo.pNext = &oBindingFlags;
+          oLayoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+          oLayoutInfo.bindingCount = 1;
+          oLayoutInfo.pBindings = &oBinding;
+          Check(vkCreateDescriptorSetLayout(m_device, &oLayoutInfo, nullptr, &m_bindlessLayout),
+                "vkCreateDescriptorSetLayout bindless");
+
+          VkDescriptorPoolSize oPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_bindlessCapacity};
+          VkDescriptorPoolCreateInfo oPoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+          oPoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+          oPoolInfo.maxSets = 1;
+          oPoolInfo.poolSizeCount = 1;
+          oPoolInfo.pPoolSizes = &oPoolSize;
+          Check(vkCreateDescriptorPool(m_device, &oPoolInfo, nullptr, &m_bindlessPool),
+                "vkCreateDescriptorPool bindless");
+
+          VkDescriptorSetAllocateInfo oAlloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+          oAlloc.descriptorPool = m_bindlessPool;
+          oAlloc.descriptorSetCount = 1;
+          oAlloc.pSetLayouts = &m_bindlessLayout;
+          Check(vkAllocateDescriptorSets(m_device, &oAlloc, &m_bindlessSet), "vkAllocateDescriptorSets bindless");
+
+          if (!m_bindlessAllocator.Initialize(m_bindlessCapacity))
+            throw std::runtime_error("CBindlessSlotAllocator::Initialize failed");
+          m_bindlessReady = true;
+
+          // Register any textures created earlier during initialization (e.g. white and default font textures).
+          for (auto &pair : m_textures)
+          {
+            RegisterBindlessTexture(pair.second);
+            if (pair.first == m_whiteTexture.id)
+              m_whiteTexture.bindlessIndex = pair.second.bindlessIndex;
+            else if (pair.first == m_fontTexture.id)
+              m_fontTexture.bindlessIndex = pair.second.bindlessIndex;
+          }
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] Bindless initialization failed: " << e.what() << '\n';
+          DestroyBindlessResources();
+        }
+      }
+      void DestroyBindlessResources()
+      {
+        m_bindlessReady = false;
+        m_bindlessSet = VK_NULL_HANDLE;
+        m_bindlessAllocator.Reset();
+        if (m_bindlessPool)
+          vkDestroyDescriptorPool(m_device, m_bindlessPool, nullptr);
+        m_bindlessPool = VK_NULL_HANDLE;
+        if (m_bindlessLayout)
+          vkDestroyDescriptorSetLayout(m_device, m_bindlessLayout, nullptr);
+        m_bindlessLayout = VK_NULL_HANDLE;
+      }
+      void WriteBindlessTexture(uint32_t uIndex, VkImageView view, VkSampler sampler)
+      {
+        if (!m_bindlessReady || !m_bindlessSet || uIndex >= m_bindlessAllocator.Capacity() || !view || !sampler)
+          return;
+        VkDescriptorImageInfo oImage{};
+        oImage.sampler = sampler;
+        oImage.imageView = view;
+        oImage.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet oWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        oWrite.dstSet = m_bindlessSet;
+        oWrite.dstBinding = 0;
+        oWrite.dstArrayElement = uIndex;
+        oWrite.descriptorCount = 1;
+        oWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        oWrite.pImageInfo = &oImage;
+        vkUpdateDescriptorSets(m_device, 1, &oWrite, 0, nullptr);
+      }
+      void RegisterBindlessTexture(TextureResource &r)
+      {
+        if (!m_bindlessReady || r.bindlessIndex != kInvalidBindlessIndex)
+          return;
+        const uint32_t uIndex = m_bindlessAllocator.Allocate();
+        if (uIndex == kInvalidBindlessIndex)
+        {
+          std::cerr << "[Vulkan] Bindless texture table is full (" << m_bindlessAllocator.Capacity() << ")\n";
+          return;
+        }
+        r.bindlessIndex = uIndex;
+        WriteBindlessTexture(uIndex, r.view, r.sampler);
       }
       void Destroy3DResources()
       {
@@ -1888,6 +2233,7 @@ namespace render
         if (m_storageLayout)
           vkDestroyDescriptorSetLayout(m_device, m_storageLayout, nullptr);
         m_storageLayout = VK_NULL_HANDLE;
+        DestroyBindlessResources();
       }
       // Depth images and scene framebuffers depend on the swapchain extent/images.
       void DestroySwapchainResources3D()
@@ -2400,6 +2746,11 @@ namespace render
       }
       void DestroyTextureResource(TextureResource &r)
       {
+        if (r.bindlessIndex != kInvalidBindlessIndex)
+        {
+          m_bindlessAllocator.Free(r.bindlessIndex);
+          r.bindlessIndex = kInvalidBindlessIndex;
+        }
         if (r.framebuffer)
           vkDestroyFramebuffer(m_device, r.framebuffer, nullptr);
         if (r.descriptor && r.descriptorPool)
@@ -2435,12 +2786,21 @@ namespace render
       }
       void CreateInstance()
       {
+        uint32_t uLoaderVersion = VK_API_VERSION_1_0;
+        if (auto pEnumerateVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+                vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion")))
+        {
+          pEnumerateVersion(&uLoaderVersion);
+        }
+        m_instanceApiVersion = uLoaderVersion >= VK_API_VERSION_1_2   ? VK_API_VERSION_1_2
+                               : uLoaderVersion >= VK_API_VERSION_1_1 ? VK_API_VERSION_1_1
+                                                                      : VK_API_VERSION_1_0;
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = m_windowDesc.title;
         app.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
         app.pEngineName = "EngineV4 Render";
         app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-        app.apiVersion = VK_API_VERSION_1_0;
+        app.apiVersion = m_instanceApiVersion;
         std::vector<const char *> extensions = GetRequiredInstanceExtensions();
         std::vector<const char *> layers;
         VkDebugUtilsMessengerCreateInfoEXT debugInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
@@ -2585,6 +2945,7 @@ namespace render
         if (!m_physical)
           throw std::runtime_error("No Vulkan device supports graphics, presentation, and swapchain");
         m_maxMemoryAllocations = bestProps.limits.maxMemoryAllocationCount;
+        m_deviceApiVersion = bestProps.apiVersion;
       }
       void CreateLogicalDevice()
       {
@@ -2599,18 +2960,67 @@ namespace render
           q.pQueuePriorities = &priority;
           queues.push_back(q);
         }
+        const uint32_t uEffectiveApiVersion = std::min(m_instanceApiVersion, m_deviceApiVersion);
         std::vector<const char *> ext = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-        // 3D RHI (F0-03): negative viewport height (Y flip) needs VK_KHR_maintenance1 (core in 1.1) because the
-        // instance is created as Vulkan 1.0. Without it the 3D path is disabled, 2D keeps working.
-        m_negativeViewport = SupportsDeviceExtension(m_physical, VK_KHR_MAINTENANCE1_EXTENSION_NAME);
-        if (m_negativeViewport)
-          ext.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+        // 3D RHI (F0-03): negative viewport height (Y flip) is core in Vulkan 1.1+ and via VK_KHR_maintenance1 on 1.0.
+        if (uEffectiveApiVersion >= VK_API_VERSION_1_1)
+        {
+          m_negativeViewport = true;
+        }
+        else
+        {
+          m_negativeViewport = SupportsDeviceExtension(m_physical, VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+          if (m_negativeViewport)
+            ext.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+        }
         VkPhysicalDeviceFeatures supported{};
         vkGetPhysicalDeviceFeatures(m_physical, &supported);
         m_wireframeSupported = supported.fillModeNonSolid == VK_TRUE;
         VkPhysicalDeviceFeatures features{};
         features.fillModeNonSolid = supported.fillModeNonSolid;
+
+        // Bindless textures (F0-04): Vulkan 1.2 Descriptor Indexing.
+        m_bindlessSupported = false;
+        m_bindlessCapacity = 0;
+        VkPhysicalDeviceDescriptorIndexingFeatures oEnabledIndexing{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+        if (uEffectiveApiVersion >= VK_API_VERSION_1_2)
+        {
+          VkPhysicalDeviceDescriptorIndexingFeatures oSupportedIndexing{
+              VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+          VkPhysicalDeviceFeatures2 oFeatures2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+          oFeatures2.pNext = &oSupportedIndexing;
+          vkGetPhysicalDeviceFeatures2(m_physical, &oFeatures2);
+
+          VkPhysicalDeviceDescriptorIndexingProperties oIndexingProps{
+              VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+          VkPhysicalDeviceProperties2 oProps2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+          oProps2.pNext = &oIndexingProps;
+          vkGetPhysicalDeviceProperties2(m_physical, &oProps2);
+
+          const bool bHasFeatures = oSupportedIndexing.shaderSampledImageArrayNonUniformIndexing == VK_TRUE &&
+                                    oSupportedIndexing.descriptorBindingPartiallyBound == VK_TRUE &&
+                                    oSupportedIndexing.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE &&
+                                    oSupportedIndexing.runtimeDescriptorArray == VK_TRUE;
+          const uint32_t uMaxSlots =
+              std::min({kMaxBindlessTextures, oIndexingProps.maxDescriptorSetUpdateAfterBindSampledImages,
+                        oIndexingProps.maxDescriptorSetUpdateAfterBindSamplers,
+                        oIndexingProps.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                        oIndexingProps.maxPerStageDescriptorUpdateAfterBindSamplers});
+          if (bHasFeatures && uMaxSlots > 0)
+          {
+            m_bindlessSupported = true;
+            m_bindlessCapacity = uMaxSlots;
+            oEnabledIndexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+            oEnabledIndexing.descriptorBindingPartiallyBound = VK_TRUE;
+            oEnabledIndexing.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+            oEnabledIndexing.runtimeDescriptorArray = VK_TRUE;
+          }
+        }
+
         VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        if (m_bindlessSupported)
+          info.pNext = &oEnabledIndexing;
         info.queueCreateInfoCount = (uint32_t)queues.size();
         info.pQueueCreateInfos = queues.data();
         info.pEnabledFeatures = &features;

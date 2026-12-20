@@ -10,6 +10,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include <dispatch/dispatch.h>
 
+#include "render/BindlessTable.h"
 #include "render/RenderDevice.h"
 #include "render/RingAllocator.h"
 #include "render/Texture.h"
@@ -272,6 +273,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       int iWidth = 0;
       int iHeight = 0;
       bool bRenderTarget = false;
+      uint32_t uBindlessIndex = kInvalidBindlessIndex;
     };
 
     struct ShaderResource
@@ -411,6 +413,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             CreateSync();
             CreateVertexBuffers();
             CreatePipelines();
+            CreateBindlessResources();
             CreateWhiteTexture();
             CreateDefaultFontTexture();
 
@@ -1178,10 +1181,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             oResource.iWidth = oImage.width;
             oResource.iHeight = oImage.height;
             oResource.bRenderTarget = false;
+            RegisterBindlessTexture(oResource);
 
             const uint64_t uId = ++m_uNextTexture;
             m_dctTextures.emplace(uId, oResource);
-            return {uId, oImage.width, oImage.height};
+            return {uId, oImage.width, oImage.height, oResource.uBindlessIndex};
           }
           catch (const std::exception &oError)
           {
@@ -1218,10 +1222,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             oResource.iWidth = iWidth;
             oResource.iHeight = iHeight;
             oResource.bRenderTarget = true;
+            RegisterBindlessTexture(oResource);
 
             const uint64_t uId = ++m_uNextTexture;
             m_dctTextures.emplace(uId, oResource);
-            return {uId, {uId, iWidth, iHeight}};
+            return {uId, {uId, iWidth, iHeight, oResource.uBindlessIndex}};
           }
           catch (const std::exception &oError)
           {
@@ -1454,6 +1459,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             DeferredDelete oRetired{};
             oRetired.oTexture.pSampler = it->second.pSampler;
             it->second.pSampler = pNewSampler;
+            if (m_bBindlessReady && it->second.uBindlessIndex != kInvalidBindlessIndex)
+              WriteBindlessTexture(it->second.uBindlessIndex, it->second.pTexture, it->second.pSampler);
             EnqueueDeferredDelete(std::move(oRetired));
           }
           catch (const std::exception &oError)
@@ -1790,6 +1797,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             const MTLScissorRect oScissor{0, 0, m_uTargetWidth, m_uTargetHeight};
             [m_pActiveEncoder setScissorRect:oScissor];
             [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+            BindBindlessTable();
             m_bScene3DActive = true;
             m_uBoundPipeline3D = 0;
             return true;
@@ -1824,6 +1832,114 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             std::cerr << "[Metal] EndScene3D error: " << oError.what() << '\n';
           }
         }
+      }
+
+      void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/) override
+      {
+        // Metal tracks resource hazards automatically across MTLRenderCommandEncoders for private textures.
+      }
+
+      bool BeginRenderGraphPass(const RGRenderPassDesc &oDesc) override
+      {
+        if (!m_bReady || !m_bRecording || m_bRenderTargetRecording || m_bScene3DActive || !m_pActiveCommandBuffer ||
+            !m_pCurrentDrawable)
+          return false;
+        @autoreleasepool
+        {
+          try
+          {
+            Flush();
+            auto fnToLoadAction = [](ELoadOp eOp) -> MTLLoadAction {
+              switch (eOp)
+              {
+              case ELoadOp::Clear:
+                return MTLLoadActionClear;
+              case ELoadOp::DontCare:
+                return MTLLoadActionDontCare;
+              case ELoadOp::Load:
+              default:
+                return MTLLoadActionLoad;
+              }
+            };
+            auto fnToStoreAction = [](EStoreOp eOp) -> MTLStoreAction {
+              return eOp == EStoreOp::DontCare ? MTLStoreActionDontCare : MTLStoreActionStore;
+            };
+
+            MTLRenderPassDescriptor *pPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+            NSUInteger uWidth = m_uTargetWidth;
+            NSUInteger uHeight = m_uTargetHeight;
+
+            if (oDesc.m_bHasColor)
+            {
+              id<MTLTexture> pColorTexture = nil;
+              if (oDesc.m_bUseBackbuffer)
+              {
+                pColorTexture = m_pCurrentDrawable.texture;
+              }
+              else if (oDesc.m_oColorTarget)
+              {
+                auto it = m_dctTextures.find(oDesc.m_oColorTarget.texture.id);
+                if (it == m_dctTextures.end() || !it->second.pTexture)
+                  return false;
+                pColorTexture = it->second.pTexture;
+                uWidth = pColorTexture.width;
+                uHeight = pColorTexture.height;
+              }
+              if (!pColorTexture)
+                return false;
+              pPassDesc.colorAttachments[0].texture = pColorTexture;
+              pPassDesc.colorAttachments[0].loadAction = fnToLoadAction(oDesc.m_eColorLoadOp);
+              pPassDesc.colorAttachments[0].storeAction = fnToStoreAction(oDesc.m_eColorStoreOp);
+              pPassDesc.colorAttachments[0].clearColor =
+                  MTLClearColorMake(oDesc.m_oClearColor.r / 255.0, oDesc.m_oClearColor.g / 255.0,
+                                    oDesc.m_oClearColor.b / 255.0, oDesc.m_oClearColor.a / 255.0);
+            }
+
+            if (oDesc.m_bHasDepth)
+            {
+              id<MTLTexture> pDepthTexture = nil;
+              if (oDesc.m_oDepthTarget)
+              {
+                auto it = m_dctTextures.find(oDesc.m_oDepthTarget.id);
+                if (it != m_dctTextures.end())
+                  pDepthTexture = it->second.pTexture;
+              }
+              else
+              {
+                EnsureDepthTexture(m_uFrame);
+                pDepthTexture = m_apDepthTextures[m_uFrame];
+              }
+              if (pDepthTexture)
+              {
+                pPassDesc.depthAttachment.texture = pDepthTexture;
+                pPassDesc.depthAttachment.loadAction = fnToLoadAction(oDesc.m_eDepthLoadOp);
+                pPassDesc.depthAttachment.storeAction = fnToStoreAction(oDesc.m_eDepthStoreOp);
+                pPassDesc.depthAttachment.clearDepth = oDesc.m_fClearDepth;
+              }
+            }
+
+            ReplaceActiveEncoder(pPassDesc);
+            const MTLViewport oViewport{0.0, 0.0, (double)uWidth, (double)uHeight, 0.0, 1.0};
+            [m_pActiveEncoder setViewport:oViewport];
+            const MTLScissorRect oScissor{0, 0, uWidth, uHeight};
+            [m_pActiveEncoder setScissorRect:oScissor];
+            [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+            BindBindlessTable();
+            m_bScene3DActive = true;
+            m_uBoundPipeline3D = 0;
+            return true;
+          }
+          catch (const std::exception &oError)
+          {
+            std::cerr << "[Metal] BeginRenderGraphPass error: " << oError.what() << '\n';
+            return false;
+          }
+        }
+      }
+
+      void EndRenderGraphPass() override
+      {
+        EndScene3D();
       }
 
       void BindPipeline3D(Pipeline3D oPipeline) override
@@ -1889,6 +2005,24 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                                   instanceCount:oDesc.instanceCount
                                      baseVertex:oDesc.baseVertex
                                    baseInstance:0];
+      }
+
+      bool SupportsBindless() const override
+      {
+        return m_bBindlessReady;
+      }
+
+      std::uint32_t GetBindlessTextureCapacity() const override
+      {
+        return m_bBindlessReady ? m_oBindlessAllocator.Capacity() : 0u;
+      }
+
+      std::uint32_t GetBindlessTextureIndex(Texture oTexture) const override
+      {
+        if (!m_bBindlessReady || !oTexture)
+          return kInvalidBindlessIndex;
+        auto it = m_dctTextures.find(oTexture.id);
+        return it != m_dctTextures.end() ? it->second.uBindlessIndex : kInvalidBindlessIndex;
       }
 
     private:
@@ -1970,13 +2104,20 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       bool m_bTargetFlip = false;
       bool m_bShouldClose = false;
 
-      // 3D RHI state (F0-03).
+      // 3D RHI state (F0-03) and bindless Argument Buffers (F0-04).
       static constexpr MTLPixelFormat kDepthPixelFormat = MTLPixelFormatDepth32Float;
       static constexpr uint32_t kMaxStorageSlots = 4;
       static constexpr uint32_t kStorageBufferBaseIndex = 1;
       static constexpr uint32_t kPushConstantIndex = 8;
+      static constexpr uint32_t kBindlessBufferIndex = 9;
       static constexpr uint32_t kMaxPushConstantBytes = 128;
       id<MTLTexture> m_apDepthTextures[kFrames]{};
+      id<MTLArgumentEncoder> m_pBindlessEncoder = nil;
+      id<MTLBuffer> m_pBindlessBuffer = nil;
+      NSUInteger m_uBindlessEntryStride = 0;
+      CBindlessSlotAllocator m_oBindlessAllocator{};
+      std::vector<id<MTLResource>> m_vctBindlessResidency;
+      bool m_bBindlessReady = false;
       std::unordered_map<uint64_t, BufferResource> m_dctBuffers;
       std::unordered_map<uint64_t, Pipeline3DResource> m_dctPipelines3D;
       uint64_t m_uNextBuffer = 0;
@@ -2076,6 +2217,122 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         m_pActiveEncoder = ENGINEV4_RETAIN(pEncoder);
       }
 
+      void CreateBindlessResources()
+      {
+        m_bBindlessReady = false;
+        if (@available(macOS 10.13, iOS 11.0, *))
+        {
+          if (m_pDevice.argumentBuffersSupport != MTLArgumentBuffersTier2)
+            return;
+          MTLArgumentDescriptor *pTexDesc = [MTLArgumentDescriptor argumentDescriptor];
+          pTexDesc.dataType = MTLDataTypeTexture;
+          pTexDesc.textureType = MTLTextureType2D;
+          pTexDesc.index = 0;
+          pTexDesc.access = MTLArgumentAccessReadOnly;
+
+          MTLArgumentDescriptor *pSmpDesc = [MTLArgumentDescriptor argumentDescriptor];
+          pSmpDesc.dataType = MTLDataTypeSampler;
+          pSmpDesc.index = 1;
+          pSmpDesc.access = MTLArgumentAccessReadOnly;
+
+          m_pBindlessEncoder = [m_pDevice newArgumentEncoderWithArguments:@[pTexDesc, pSmpDesc]];
+          if (!m_pBindlessEncoder)
+            return;
+          const NSUInteger uAlign = std::max<NSUInteger>(1u, [m_pBindlessEncoder alignment]);
+          m_uBindlessEntryStride = (([m_pBindlessEncoder encodedLength] + uAlign - 1u) / uAlign) * uAlign;
+          const NSUInteger uTotalBytes = m_uBindlessEntryStride * (NSUInteger)kMaxBindlessTextures;
+          m_pBindlessBuffer = [m_pDevice newBufferWithLength:uTotalBytes options:MTLResourceStorageModeShared];
+          if (!m_pBindlessBuffer)
+          {
+            ENGINEV4_RELEASE(m_pBindlessEncoder);
+            m_pBindlessEncoder = nil;
+            m_uBindlessEntryStride = 0;
+            return;
+          }
+          std::memset([m_pBindlessBuffer contents], 0, uTotalBytes);
+          if (!m_oBindlessAllocator.Initialize(kMaxBindlessTextures))
+          {
+            DestroyBindlessResources();
+            return;
+          }
+          m_bBindlessReady = true;
+        }
+      }
+
+      void DestroyBindlessResources()
+      {
+        m_bBindlessReady = false;
+        m_oBindlessAllocator.Reset();
+        m_vctBindlessResidency.clear();
+        m_uBindlessEntryStride = 0;
+        if (m_pBindlessBuffer)
+        {
+          ENGINEV4_RELEASE(m_pBindlessBuffer);
+          m_pBindlessBuffer = nil;
+        }
+        if (m_pBindlessEncoder)
+        {
+          ENGINEV4_RELEASE(m_pBindlessEncoder);
+          m_pBindlessEncoder = nil;
+        }
+      }
+
+      void WriteBindlessTexture(uint32_t uIndex, id<MTLTexture> pTexture, id<MTLSamplerState> pSampler)
+      {
+        if (!m_bBindlessReady || !m_pBindlessEncoder || !m_pBindlessBuffer ||
+            uIndex >= m_oBindlessAllocator.Capacity())
+          return;
+        [m_pBindlessEncoder setArgumentBuffer:m_pBindlessBuffer
+                                       offset:(NSUInteger)uIndex * m_uBindlessEntryStride];
+        [m_pBindlessEncoder setTexture:pTexture atIndex:0];
+        [m_pBindlessEncoder setSamplerState:pSampler atIndex:1];
+      }
+
+      void RegisterBindlessTexture(TextureResource &oResource)
+      {
+        if (!m_bBindlessReady || oResource.uBindlessIndex != kInvalidBindlessIndex)
+          return;
+        const uint32_t uIndex = m_oBindlessAllocator.Allocate();
+        if (uIndex == kInvalidBindlessIndex)
+        {
+          std::cerr << "[Metal] Bindless texture table is full (" << m_oBindlessAllocator.Capacity() << ")\n";
+          return;
+        }
+        oResource.uBindlessIndex = uIndex;
+        WriteBindlessTexture(uIndex, oResource.pTexture, oResource.pSampler);
+      }
+
+      void BindBindlessTable()
+      {
+        if (!m_bBindlessReady || !m_pBindlessBuffer || !m_pActiveEncoder)
+          return;
+        [m_pActiveEncoder setVertexBuffer:m_pBindlessBuffer offset:0 atIndex:kBindlessBufferIndex];
+        [m_pActiveEncoder setFragmentBuffer:m_pBindlessBuffer offset:0 atIndex:kBindlessBufferIndex];
+        m_vctBindlessResidency.clear();
+        m_vctBindlessResidency.reserve(m_dctTextures.size());
+        for (const auto &oPair : m_dctTextures)
+        {
+          if (oPair.second.uBindlessIndex != kInvalidBindlessIndex && oPair.second.pTexture)
+            m_vctBindlessResidency.push_back(oPair.second.pTexture);
+        }
+        if (!m_vctBindlessResidency.empty())
+        {
+          if (@available(macOS 10.15, iOS 13.0, *))
+          {
+            [m_pActiveEncoder useResources:m_vctBindlessResidency.data()
+                                     count:m_vctBindlessResidency.size()
+                                     usage:MTLResourceUsageRead
+                                    stages:MTLRenderStageVertex | MTLRenderStageFragment];
+          }
+          else
+          {
+            [m_pActiveEncoder useResources:m_vctBindlessResidency.data()
+                                     count:m_vctBindlessResidency.size()
+                                     usage:MTLResourceUsageRead];
+          }
+        }
+      }
+
       void Destroy3DResources()
       {
         m_bScene3DActive = false;
@@ -2098,6 +2355,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_apDepthTextures[uIndex] = nil;
           }
         }
+        DestroyBindlessResources();
       }
 
       static void UpdateAtomicMax(std::atomic<uint64_t> &oTarget, uint64_t uValue)
@@ -2325,6 +2583,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         pDesc.sAddressMode = MTLSamplerAddressModeClampToEdge;
         pDesc.tAddressMode = MTLSamplerAddressModeClampToEdge;
         pDesc.rAddressMode = MTLSamplerAddressModeClampToEdge;
+        if (@available(macOS 10.13, iOS 11.0, *))
+        {
+          if (m_pDevice.argumentBuffersSupport != MTLArgumentBuffersTier1 || m_bBindlessReady)
+            pDesc.supportArgumentBuffers = YES;
+        }
         id<MTLSamplerState> pSampler = [m_pDevice newSamplerStateWithDescriptor:pDesc];
         ENGINEV4_RELEASE(pDesc);
         if (!pSampler)
@@ -2346,6 +2609,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       void DestroyTextureResource(TextureResource &oResource)
       {
+        if (oResource.uBindlessIndex != kInvalidBindlessIndex)
+        {
+          WriteBindlessTexture(oResource.uBindlessIndex, nil, nil);
+          m_oBindlessAllocator.Free(oResource.uBindlessIndex);
+          oResource.uBindlessIndex = kInvalidBindlessIndex;
+        }
         if (oResource.pSampler)
           ENGINEV4_RELEASE(oResource.pSampler);
         if (oResource.pTexture)

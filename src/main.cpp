@@ -1,5 +1,7 @@
 #include "game/game_manager.h"
+#include "render/CubeOrbitDemo.h"
 #include "render/RenderAPI.h"
+#include "render/RenderDevice.h"
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -77,6 +79,46 @@ namespace
     render::Shutdown();
     return 0;
   }
+  int RunCubeOrbitDemo(render::Backend eBackend)
+  {
+#ifndef __ANDROID__
+    SetProjectWorkingDirectory();
+#endif
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - RenderGraph 3D Cube Demo (F0-05)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = true;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, eBackend))
+      return 1;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    render::CCubeOrbitDemo oDemo;
+    if (!oDemo.Initialize(oDevice, eBackend))
+    {
+      render::Shutdown();
+      return 1;
+    }
+
+    while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
+    {
+      oDevice.PollEvents();
+      if (oDevice.BeginFrame(render::Color{24, 28, 38, 255}))
+      {
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime());
+        oDevice.EndFrame();
+      }
+    }
+
+    oDemo.Shutdown(oDevice);
+    render::Shutdown();
+    return 0;
+  }
 #endif
 }
 
@@ -97,14 +139,41 @@ int main(int argc, char **argv)
 int main(int argc, char **argv)
 {
   render::Backend eBackend = render::Backend::Raylib;
-  if (argc > 1)
+  bool bBackendExplicit = false;
+  bool bCubeDemo = false;
+  for (int i = 1; i < argc; ++i)
   {
-    if (std::strcmp(argv[1], "--play-vulkan") == 0)
+    if (std::strcmp(argv[i], "--play-vulkan") == 0)
+    {
       eBackend = render::Backend::Vulkan;
-    else if (std::strcmp(argv[1], "--play-metal") == 0)
+      bBackendExplicit = true;
+    }
+    else if (std::strcmp(argv[i], "--play-metal") == 0)
+    {
       eBackend = render::Backend::Metal;
-    else if (std::strcmp(argv[1], "--play-raylib") == 0)
+      bBackendExplicit = true;
+    }
+    else if (std::strcmp(argv[i], "--play-raylib") == 0)
+    {
       eBackend = render::Backend::Raylib;
+      bBackendExplicit = true;
+    }
+    else if (std::strcmp(argv[i], "--demo-cube") == 0)
+    {
+      bCubeDemo = true;
+    }
+  }
+  if (bCubeDemo)
+  {
+    if (!bBackendExplicit)
+    {
+#ifdef __APPLE__
+      eBackend = render::Backend::Metal;
+#else
+      eBackend = render::Backend::Vulkan;
+#endif
+    }
+    return RunCubeOrbitDemo(eBackend);
   }
   render::SelectBackend(eBackend);
   return RunGame();

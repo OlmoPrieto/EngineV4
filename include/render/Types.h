@@ -54,11 +54,14 @@ namespace render
     bool released = false;
   };
 
+  inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
+
   struct Texture
   {
     std::uint64_t id = 0;
     int width = 0;
     int height = 0;
+    std::uint32_t bindlessIndex = kInvalidBindlessIndex;
     explicit operator bool() const
     {
       return id != 0;

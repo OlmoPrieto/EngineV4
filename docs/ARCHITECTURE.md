@@ -87,3 +87,23 @@
 - **Culling:** front-face siempre CCW; `CullMode::Back` por defecto. Vulkan compensa Y con viewport negativo, sin cambiar el winding.
 - **Buffers:** `Buffer` (handle opaco `id`) con `BufferUsage` Vertex/Index/Storage. `BufferDesc::ring` crea un ring persistentemente mapeado con `kMaxFramesInFlight = 2` regiones; `RingAllocate` sub-asigna con alineacion `max(req, kRingMinAlignment = 256)`, devuelve alloc invalida si se agota (sin crecimiento implicito) y la region se resetea en `BeginFrame`.
 - **Compatibilidad:** todo se anade a `IRenderDevice` como virtuales con default no-op, asi raylib/headless compilan sin cambios. `Rhi3D.h` no incluye tipos Vulkan/Metal.
+
+## Infraestructura Bindless (F0-04, `include/render/BindlessTable.h`)
+- **Contrato RHI:** `Texture::bindlessIndex` (`uint32_t`, `kInvalidBindlessIndex = 0xFFFFFFFFu` si no soportado) se asigna automáticamente en `CreateTexture` y `CreateRenderTexture`, y `IRenderDevice` expone `SupportsBindless()`, `GetBindlessTextureCapacity()` y `GetBindlessTextureIndex(Texture)` (con defaults seguros para backends sin soporte).
+- **Gestión de slots (`CBindlessSlotAllocator`):** Asignador fijo de índices `[0 .. capacity - 1]` (por defecto `kMaxBindlessTextures = 4096`, acotado a límites de hardware en Vulkan) con reciclaje $O(1)$ mediante *free-list* y protección contra doble liberación. Los slots solo se liberan en `DestroyTextureResource` tras el drenaje diferido (*DeferredDelete*) para evitar sobrescribir descriptores aún referenciados por frames en vuelo.
+- **Vulkan (Descriptor Indexing, Vulkan 1.2):** `set = 1, binding = 0` (`VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER`, `PARTIALLY_BOUND_BIT | UPDATE_AFTER_BIND_BIT`, `nonuniformEXT` y `runtimeDescriptorArray`). Enlazado una vez al inicio de `BeginScene3D` en el `m_layout3D` compartido (`set 0` = storage buffers, `set 1` = tabla global bindless).
+- **Metal (Argument Buffers Tier 2):** `buffer(9)` contiene un array contiguo de `BindlessTextureEntry` (`texture2d<float> [[id(0)]]`, `sampler [[id(1)]]`) codificado con `MTLArgumentEncoder` (`supportArgumentBuffers = YES`). En `BeginScene3D` se enlaza `buffer(9)` a vertex/fragment y se declara la residencia de las texturas activas mediante `useResources:count:usage:stages:`.
+- **Shaders base (`bindless.vert`/`bindless.frag` y `bindless.metal`):** Muestrean dos texturas distintas en el mismo *draw call* usando únicamente sus índices enteros (`texIndexA`, `texIndexB`) vía *push constants*.
+
+## Render Graph ligero (F0-05, `include/render/RenderGraph.h`)
+- **Contrato RHI (`include/render/Rhi3D.h` + `IRenderDevice`):**
+  - Estados de recurso (`EResourceState`: `Undefined`, `ColorAttachment`, `DepthAttachment`, `ShaderRead`, `TransferSrc`, `TransferDst`, `Present`), operaciones de carga/almacenamiento (`ELoadOp`, `EStoreOp`), `RGBarrierDesc` y `RGRenderPassDesc`.
+  - `IRenderDevice` expone `EmitRenderGraphBarriers`, `BeginRenderGraphPass` y `EndRenderGraphPass` con defaults no-op para backends sin soporte.
+- **Declaración y Compilación (`CRenderGraph`):**
+  - **Recursos:** externos (`ImportBackbuffer`, `ImportTexture`, `ImportDepthTexture`, `ImportBuffer`) y transitorios (`CreateTransientTexture`), con pool interno reutilizable entre frames tras `Reset()` y liberación explícita vía `ReleaseTransientResources`.
+  - **Pases y dependencias (`CRGPassBuilder`):** `Read`, `Write`, `WriteColor` y `WriteDepth`. `Compile()` construye aristas de dependencia WAW/RAW/WAR (soportando registro fuera de orden), ejecuta ordenamiento topológico determinista de Kahn con detección de ciclos, calcula ventanas de vida `[firstOrder, lastOrder]` y genera automáticamente barreras por pase y transiciones finales.
+- **Ejecución por Backend:**
+  - **Vulkan (`VulkanDevice.cpp`):** suspende el pase 2D si sigue activo para emitir `vkCmdPipelineBarrier` fuera de `VkRenderPass`, inicia el `VkRenderPass` (backbuffer + `D32_SFLOAT` Reverse-Z o `RenderTexture` offscreen) con viewport negativo y enlaza la tabla Bindless.
+  - **Metal (`MetalDevice.mm`):** construye `MTLRenderPassDescriptor` explícito a partir de `RGRenderPassDesc` (`MTLLoadAction` / `MTLStoreAction`, color y profundidad) y crea el `MTLRenderCommandEncoder`; las barreras son no-op aprovechando el hazard tracking del driver.
+  - **Headless (`HeadlessDevice.cpp`):** valida y registra pases/barreras para pruebas unitarias y ejecución sin ventana.
+- **Demo 3D (`include/render/CubeOrbitDemo.h`, CLI `--demo-cube`):** `COrbitCamera` (Right-Handed Y-Up + `PerspectiveReverseZ`) + `CCubeOrbitDemo` renderizan un cubo 3D con `mesh.vert`/`mesh.frag`/`mesh.metal` pasando por `CRenderGraph`.

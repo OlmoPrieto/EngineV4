@@ -1,3 +1,4 @@
+#include "render/BindlessTable.h"
 #include "render/RenderDevice.h"
 #include "render/RingAllocator.h"
 
@@ -13,13 +14,29 @@ namespace render
     class CHeadlessDevice final : public IRenderDevice
     {
     public:
-      bool Initialize(const WindowDesc &) override
+      bool Initialize(const WindowDesc &oDesc) override
       {
+        m_oBindlessAllocator.Initialize(kMaxBindlessTextures);
+        m_dctTextureBindless.clear();
+        m_iWidth = oDesc.width > 0 ? oDesc.width : 800;
+        m_iHeight = oDesc.height > 0 ? oDesc.height : 600;
         m_bReady = true;
         return true;
       }
+      int GetScreenWidth() const override
+      {
+        return m_iWidth;
+      }
+      int GetScreenHeight() const override
+      {
+        return m_iHeight;
+      }
       void Shutdown() override
       {
+        m_dctBuffers.clear();
+        m_dctTextureBindless.clear();
+        m_oBindlessAllocator.Reset();
+        m_bInFrame = false;
         m_bReady = false;
       }
       bool BeginFrame(Color) override
@@ -72,10 +89,50 @@ namespace render
       }
       Texture CreateTexture(const ImageData &oImage) override
       {
-        return {++m_uNextId, oImage.width, oImage.height};
+        if (!m_bReady || oImage.width <= 0 || oImage.height <= 0)
+          return {};
+        const std::uint32_t uBindlessIndex = m_oBindlessAllocator.Allocate();
+        const std::uint64_t uId = ++m_uNextId;
+        if (uBindlessIndex != kInvalidBindlessIndex)
+          m_dctTextureBindless.emplace(uId, uBindlessIndex);
+        return {uId, oImage.width, oImage.height, uBindlessIndex};
       }
-      void DestroyTexture(Texture) override
+      RenderTexture CreateRenderTexture(int iWidth, int iHeight) override
       {
+        if (!m_bReady || iWidth <= 0 || iHeight <= 0)
+          return {};
+        const std::uint32_t uBindlessIndex = m_oBindlessAllocator.Allocate();
+        const std::uint64_t uId = ++m_uNextId;
+        if (uBindlessIndex != kInvalidBindlessIndex)
+          m_dctTextureBindless.emplace(uId, uBindlessIndex);
+        return {uId, {uId, iWidth, iHeight, uBindlessIndex}};
+      }
+      void DestroyRenderTexture(RenderTexture oTarget) override
+      {
+        DestroyTexture(oTarget.texture);
+      }
+      void DestroyTexture(Texture oTexture) override
+      {
+        auto it = m_dctTextureBindless.find(oTexture.id);
+        if (it == m_dctTextureBindless.end())
+          return;
+        m_oBindlessAllocator.Free(it->second);
+        m_dctTextureBindless.erase(it);
+      }
+      bool SupportsBindless() const override
+      {
+        return m_bReady && m_oBindlessAllocator.Capacity() > 0;
+      }
+      std::uint32_t GetBindlessTextureCapacity() const override
+      {
+        return m_bReady ? m_oBindlessAllocator.Capacity() : 0u;
+      }
+      std::uint32_t GetBindlessTextureIndex(Texture oTexture) const override
+      {
+        if (!m_bReady || !oTexture)
+          return kInvalidBindlessIndex;
+        auto it = m_dctTextureBindless.find(oTexture.id);
+        return it != m_dctTextureBindless.end() ? it->second : kInvalidBindlessIndex;
       }
       void PushScissor(Rect) override
       {
@@ -130,6 +187,43 @@ namespace render
         oAllocation.pData = it->second.m_vctBytes.data() + uOffset;
         return oAllocation;
       }
+      Shader LoadShader(const std::string &sVertex, const std::string &sFragment) override
+      {
+        if (!m_bReady || sVertex.empty() || sFragment.empty())
+          return {};
+        return {++m_uNextId};
+      }
+      Pipeline3D CreatePipeline3D(const PipelineDesc3D &oDesc) override
+      {
+        if (!m_bReady || !oDesc.shader)
+          return {};
+        return {++m_uNextId};
+      }
+      bool BeginScene3D(Color) override
+      {
+        if (!m_bInFrame || m_bInRenderGraphPass)
+          return false;
+        m_bInRenderGraphPass = true;
+        return true;
+      }
+      void EndScene3D() override
+      {
+        m_bInRenderGraphPass = false;
+      }
+      void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/) override
+      {
+      }
+      bool BeginRenderGraphPass(const RGRenderPassDesc & /*oDesc*/) override
+      {
+        if (!m_bInFrame || m_bInRenderGraphPass)
+          return false;
+        m_bInRenderGraphPass = true;
+        return true;
+      }
+      void EndRenderGraphPass() override
+      {
+        m_bInRenderGraphPass = false;
+      }
       void *NativeWindow() const override
       {
         return nullptr;
@@ -143,8 +237,13 @@ namespace render
       };
 
       std::unordered_map<std::uint64_t, SBuffer> m_dctBuffers;
+      std::unordered_map<std::uint64_t, std::uint32_t> m_dctTextureBindless;
+      CBindlessSlotAllocator m_oBindlessAllocator{};
       std::uint32_t m_uFrame = 0;
+      int m_iWidth = 800;
+      int m_iHeight = 600;
       bool m_bInFrame = false;
+      bool m_bInRenderGraphPass = false;
       std::uint64_t m_uNextId = 0;
       bool m_bReady = false;
     };

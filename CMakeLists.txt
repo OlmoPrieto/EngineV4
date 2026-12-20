@@ -8,12 +8,28 @@ endif()
 project(EngineV4 VERSION 0.1.0 LANGUAGES C CXX)
 
 option(ENGINE_BUILD_TESTS "Build EngineV4 unit tests" ON)
+option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
 
 # Strip default MSVC exception flag from global flags so targets can choose
 # /EHs-c- (core) or /EHsc (third-party test runner) without D9025 warnings.
 if(MSVC)
   string(REGEX REPLACE "/EH[a-zA-Z-]*" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
   string(REGEX REPLACE "/GR-?" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
+# ------------------------------------------------------------------------------
+# AddressSanitizer (opcional, desactivado por defecto)
+# ------------------------------------------------------------------------------
+set(ASAN_DLL "")
+if(ENABLE_ASAN)
+  if(MSVC)
+    add_compile_options(/fsanitize=address /Zi)
+    get_filename_component(MSVC_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set(ASAN_DLL "${MSVC_BIN_DIR}/clang_rt.asan_dynamic-x86_64.dll")
+  else()
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address)
+  endif()
 endif()
 
 # ------------------------------------------------------------------------------
@@ -91,173 +107,65 @@ if(ENGINE_BUILD_TESTS)
     target_compile_options(Catch2WithMain PRIVATE -fno-exceptions -fno-rtti)
   endif()
 
-  add_executable(test_math
-    tests/core/math/test_math.cpp
-  )
+  function(engine_add_test TARGET_NAME TEST_NAME)
+    add_executable(${TARGET_NAME} ${ARGN})
 
-  target_link_libraries(test_math PRIVATE
-    engine_core
-    Catch2::Catch2WithMain
-  )
-
-  target_compile_features(test_math PRIVATE cxx_std_20)
-  set_target_properties(test_math PROPERTIES CXX_EXTENSIONS OFF)
-
-  if(MSVC)
-    target_compile_options(test_math PRIVATE
-      /W4
-      /permissive-
-      /EHs-c-
-      /GR-
+    target_link_libraries(${TARGET_NAME} PRIVATE
+      engine_core
+      Catch2::Catch2WithMain
     )
-    target_compile_definitions(test_math PRIVATE
-      _HAS_EXCEPTIONS=0
-    )
-  else()
-    target_compile_options(test_math PRIVATE
-      -Wall
-      -Wextra
-      -Wpedantic
-      -fno-exceptions
-      -fno-rtti
-    )
-  endif()
 
-  add_test(NAME core_math_tests COMMAND test_math)
+    target_compile_features(${TARGET_NAME} PRIVATE cxx_std_20)
+    set_target_properties(${TARGET_NAME} PROPERTIES CXX_EXTENSIONS OFF)
 
-  add_executable(test_containers
-    tests/core/containers/test_containers.cpp
-  )
+    if(MSVC)
+      target_compile_options(${TARGET_NAME} PRIVATE
+        /W4
+        /permissive-
+        /EHs-c-
+        /GR-
+      )
+      target_compile_definitions(${TARGET_NAME} PRIVATE
+        _HAS_EXCEPTIONS=0
+      )
+    else()
+      target_compile_options(${TARGET_NAME} PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -fno-exceptions
+        -fno-rtti
+      )
+    endif()
 
-  target_link_libraries(test_containers PRIVATE
-    engine_core
-    Catch2::Catch2WithMain
-  )
+    if(ENABLE_ASAN AND MSVC AND EXISTS "${ASAN_DLL}")
+      add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${ASAN_DLL}"
+          "$<TARGET_FILE_DIR:${TARGET_NAME}>"
+        COMMENT "Copiando clang_rt.asan_dynamic-x86_64.dll junto a ${TARGET_NAME}"
+      )
+    endif()
 
-  target_compile_features(test_containers PRIVATE cxx_std_20)
-  set_target_properties(test_containers PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME ${TEST_NAME} COMMAND ${TARGET_NAME})
+  endfunction()
 
-  if(MSVC)
-    target_compile_options(test_containers PRIVATE
-      /W4
-      /permissive-
-      /EHs-c-
-      /GR-
-    )
-    target_compile_definitions(test_containers PRIVATE
-      _HAS_EXCEPTIONS=0
-    )
-  else()
-    target_compile_options(test_containers PRIVATE
-      -Wall
-      -Wextra
-      -Wpedantic
-      -fno-exceptions
-      -fno-rtti
-    )
-  endif()
-
-  add_test(NAME core_containers_tests COMMAND test_containers)
-
-  add_executable(test_ecs
-    tests/ecs/test_ecs.cpp
-  )
-
-  target_link_libraries(test_ecs PRIVATE
-    engine_core
-    Catch2::Catch2WithMain
-  )
-
-  target_compile_features(test_ecs PRIVATE cxx_std_20)
-  set_target_properties(test_ecs PROPERTIES CXX_EXTENSIONS OFF)
-
-  if(MSVC)
-    target_compile_options(test_ecs PRIVATE
-      /W4
-      /permissive-
-      /EHs-c-
-      /GR-
-    )
-    target_compile_definitions(test_ecs PRIVATE
-      _HAS_EXCEPTIONS=0
-    )
-  else()
-    target_compile_options(test_ecs PRIVATE
-      -Wall
-      -Wextra
-      -Wpedantic
-      -fno-exceptions
-      -fno-rtti
-    )
-  endif()
-
-  add_test(NAME ecs_tests COMMAND test_ecs)
-
-  add_executable(test_scene
-    tests/scene/test_scene.cpp
-  )
-
-  target_link_libraries(test_scene PRIVATE
-    engine_core
-    Catch2::Catch2WithMain
-  )
-
-  target_compile_features(test_scene PRIVATE cxx_std_20)
-  set_target_properties(test_scene PROPERTIES CXX_EXTENSIONS OFF)
-
-  if(MSVC)
-    target_compile_options(test_scene PRIVATE
-      /W4
-      /permissive-
-      /EHs-c-
-      /GR-
-    )
-    target_compile_definitions(test_scene PRIVATE
-      _HAS_EXCEPTIONS=0
-    )
-  else()
-    target_compile_options(test_scene PRIVATE
-      -Wall
-      -Wextra
-      -Wpedantic
-      -fno-exceptions
-      -fno-rtti
-    )
-  endif()
-
-  add_test(NAME scene_tests COMMAND test_scene)
-  add_executable(test_render_ring
+  engine_add_test(test_math        core_math_tests        tests/core/math/test_math.cpp)
+  engine_add_test(test_containers  core_containers_tests  tests/core/containers/test_containers.cpp)
+  engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
+  engine_add_test(test_scene       scene_tests            tests/scene/test_scene.cpp)
+  engine_add_test(test_render_ring render_ring_tests
     tests/render/test_ring.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
-
-  target_link_libraries(test_render_ring PRIVATE
-    engine_core
-    Catch2::Catch2WithMain
+  engine_add_test(test_render_bindless render_bindless_tests
+    tests/render/test_bindless.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
   )
-
-  target_compile_features(test_render_ring PRIVATE cxx_std_20)
-  set_target_properties(test_render_ring PROPERTIES CXX_EXTENSIONS OFF)
-
-  if(MSVC)
-    target_compile_options(test_render_ring PRIVATE
-      /W4
-      /permissive-
-      /EHs-c-
-      /GR-
-    )
-    target_compile_definitions(test_render_ring PRIVATE
-      _HAS_EXCEPTIONS=0
-    )
-  else()
-    target_compile_options(test_render_ring PRIVATE
-      -Wall
-      -Wextra
-      -Wpedantic
-      -fno-exceptions
-      -fno-rtti
-    )
-  endif()
-
-  add_test(NAME render_ring_tests COMMAND test_render_ring)
+  engine_add_test(test_render_graph render_graph_tests
+    tests/render/test_render_graph.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
 endif()

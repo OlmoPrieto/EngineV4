@@ -207,6 +207,30 @@ namespace render
     virtual void DrawIndexed(const DrawIndexedDesc &)
     {
     }
+    // ---- Bindless textures (F0-04). Defaulted so unsupported backends return invalid/false. ----
+    virtual bool SupportsBindless() const
+    {
+      return false;
+    }
+    virtual std::uint32_t GetBindlessTextureCapacity() const
+    {
+      return 0;
+    }
+    virtual std::uint32_t GetBindlessTextureIndex(Texture) const
+    {
+      return kInvalidBindlessIndex;
+    }
+    // ---- Render Graph execution hooks (F0-05). Defaulted to no-op for unsupported backends. ----
+    virtual void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/)
+    {
+    }
+    virtual bool BeginRenderGraphPass(const RGRenderPassDesc & /*oDesc*/)
+    {
+      return false;
+    }
+    virtual void EndRenderGraphPass()
+    {
+    }
     virtual void *NativeWindow() const = 0;
   };
 

@@ -88,6 +88,10 @@ if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\mesh.vert" -o "$(OutDir)shaders\mesh.vert.spv"
 if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\mesh.frag" -o "$(OutDir)shaders\mesh.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\bindless.vert" -o "$(OutDir)shaders\bindless.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\bindless.frag" -o "$(OutDir)shaders\bindless.frag.spv"
 if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
@@ -126,6 +130,10 @@ if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\mesh.vert" -o "$(OutDir)shaders\mesh.vert.spv"
 if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\mesh.frag" -o "$(OutDir)shaders\mesh.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\bindless.vert" -o "$(OutDir)shaders\bindless.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\bindless.frag" -o "$(OutDir)shaders\bindless.frag.spv"
 if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
@@ -147,8 +155,19 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\game\scene.cpp" />
     <ClCompile Include="..\src\input\input_manager.cpp" />
     <ClCompile Include="..\src\ui\UI.cpp" />
+    <ClCompile Include="..\src\core\math\AABB.cpp" />
+    <ClCompile Include="..\src\core\math\Frustum.cpp" />
+    <ClCompile Include="..\src\core\math\Mat4.cpp" />
+    <ClCompile Include="..\src\core\math\MathCommon.cpp" />
+    <ClCompile Include="..\src\core\math\Plane.cpp" />
+    <ClCompile Include="..\src\core\math\Quat.cpp" />
+    <ClCompile Include="..\src\core\math\Vec2.cpp" />
+    <ClCompile Include="..\src\core\math\Vec3.cpp" />
+    <ClCompile Include="..\src\core\math\Vec4.cpp" />
+    <ClCompile Include="..\src\render\core\CubeOrbitDemo.cpp" />
     <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
     <ClCompile Include="..\src\render\core\RenderDevice.cpp" />
+    <ClCompile Include="..\src\render\core\RenderGraph.cpp" />
     <ClCompile Include="..\src\render\core\Texture.cpp" />
     <ClCompile Include="..\src\render\backends\vulkan\VulkanDevice.cpp" />
     <ClCompile Include="..\src\render\backends\raylib\RaylibDevice.cpp" />
