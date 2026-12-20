@@ -25,7 +25,7 @@ Preserve the existing architecture and coding style unless there is a specific r
 - Preserve existing behaviour unless the task explicitly requires changing it.
 - Do not delete or rewrite existing systems without a clear reason.
 - Prefer simple, explicit solutions over unnecessarily complex designs.
-- Use C++17.
+- Use C++20.
 - Prefer writing code comments in English.
 
 If a task is ambiguous and the ambiguity could significantly affect the architecture or public API, ask before making a major decision.
@@ -143,15 +143,13 @@ Also:
 
 ## 4. Build
 
-The project is built using Visual Studio / MSBuild, not CMake.
-
 When a build is required for verification:
 
-- Do not use CMake.
+- Use CMake only if it's available.
 - Use the Visual Studio developer command-line environment and MSBuild.
 - Build the existing Visual Studio solution/project configuration.
 - Prefer building only the affected project/configuration rather than the entire solution, when practical.
-- If MSBuild is unavailable in the current shell, do not spend time trying CMake as a fallback. Report that the build could not be run.
+- If MSBuild is unavailable in the current shell, do not spend time trying CMake as a fallback if CMake isn't available. Report that the build could not be run.
 
 ---
 
@@ -182,7 +180,7 @@ Verify changes whenever practical.
 
 At minimum, when applicable:
 
-- Compile the affected code using MSBuild, not CMake.
+- Compile the affected code using MSBuild first, not CMake (only as fallback and only if it exists).
 - Run relevant tests.
 - Inspect compiler warnings and errors.
 - Fix errors caused by the changes.
@@ -232,7 +230,11 @@ When a task is complete, provide a concise summary containing:
 
 ## 10. Subagent orchestration
 
-- When a task requires a specific role from `docs/PLAN.md` or complex multi-file work, read the corresponding `.md` file in `.agents/agents/` (`architect.md`, `cpp_dev.md`, `qa_agent.md`, `asset_agent.md`), register it with `define_subagent`, and launch it with `invoke_subagent` explicitly passing the `Model` value specified in that file's `model:` field.
+- Before starting a task from `docs/PLAN.md`, check its architecture tag:
+  - `[direct]`: Do NOT invoke `architect.md` or `architect_deep.md`. Go directly to `cpp_dev.md` and then `qa_agent.md`.
+  - `[arch: std]`: Invoke `architect.md` first to design the `.h` files, then `cpp_dev.md`, and finally `qa_agent.md`.
+  - `[arch: deep]`: Invoke `architect_deep.md` first (single turn, only `.h` files and `docs/ARCHITECTURE.md`), then `cpp_dev.md`, and finally `qa_agent.md`.
+- When a task requires a specific role, read the corresponding `.md` file in `.agents/agents/` (`architect.md`, `architect_deep.md`, `cpp_dev.md`, `qa_agent.md`, `asset_agent.md`), register it with `define_subagent`, and launch it with `invoke_subagent` explicitly passing the `Model` value specified in that file's `model:` field.
 - For trivial or single-line changes, resolve them directly in the main session without spawning subagents.
 - Always prioritize token quota efficiency: avoid launching redundant subagents or passing excessive context.
 - If the exact model specified in the `.md` file fails or is unavailable, fall back to `inherit` and notify the user.
