@@ -11,17 +11,22 @@ mkdir -p "$BUILD_DIR"
 
 CPP_SOURCES=$(find "$PROJECT_DIR/src" -name "*.cpp" | sort)
 OBJCPP_SOURCES=$(find "$PROJECT_DIR/src" -name "*.mm" | sort)
+IMGUI_CPP_SOURCES="$PROJECT_DIR/dependencies/imgui/imgui.cpp $PROJECT_DIR/dependencies/imgui/imgui_demo.cpp $PROJECT_DIR/dependencies/imgui/imgui_draw.cpp $PROJECT_DIR/dependencies/imgui/imgui_tables.cpp $PROJECT_DIR/dependencies/imgui/imgui_widgets.cpp"
+IMGUI_MM_SOURCES="$PROJECT_DIR/dependencies/imgui/backends/imgui_impl_metal.mm $PROJECT_DIR/dependencies/imgui/backends/imgui_impl_osx.mm"
 LIBS=$(find "$PROJECT_DIR/lib/macos" -type d 2>/dev/null | sed 's/^/-L /' | tr '\n' ' ')
 
-clang++ $CPP_SOURCES $OBJCPP_SOURCES -o "$OUTPUT" -std=c++20 \
+clang++ $CPP_SOURCES $OBJCPP_SOURCES $IMGUI_CPP_SOURCES $IMGUI_MM_SOURCES -o "$OUTPUT" -std=c++20 \
   -I"$PROJECT_DIR/include" \
+  -I"$PROJECT_DIR/dependencies/imgui" \
+  -I"$PROJECT_DIR/dependencies/imgui/backends" \
   $LIBS -lraylib \
   -framework Metal \
   -framework QuartzCore \
   -framework Cocoa \
   -framework CoreVideo \
   -framework IOKit \
-  -framework OpenGL
+  -framework OpenGL \
+  -framework GameController
 
 # Copy assets (including Metal shaders in assets/shaders/*.metal) beside the binary.
 rm -rf "$BUILD_DIR/assets"

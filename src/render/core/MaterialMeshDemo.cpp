@@ -1,5 +1,7 @@
 #include "render/MaterialMeshDemo.h"
 
+#include "render/ImGuiPass.h"
+
 #include "assets/FbxMeshImporter.h"
 #if !defined(ENGINE_DISABLE_GLTF_IMPORTER)
 #include "assets/GltfMeshImporter.h"
@@ -207,12 +209,14 @@ namespace render
     m_bInitialized = false;
   }
 
-  bool CMaterialMeshDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds)
+  bool CMaterialMeshDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass)
   {
     if (!m_bInitialized)
       return false;
 
-    m_oCamera.Update(fDeltaSeconds, oDevice);
+    const bool bUseImGui = (pImGuiPass != nullptr && pImGuiPass->IsInitialized());
+    if (!bUseImGui || !pImGuiPass->WantCaptureMouse())
+      m_oCamera.Update(fDeltaSeconds, oDevice);
 
     const int iWidth = oDevice.GetScreenWidth();
     const int iHeight = oDevice.GetScreenHeight();
@@ -266,9 +270,22 @@ namespace render
           ++m_uDrawCount;
         });
 
-    if (!m_oRenderGraph.Compile())
-      return false;
+    if (bUseImGui)
+    {
+      if (pImGuiPass->BeginFrame(oDevice, fDeltaSeconds))
+        pImGuiPass->AddToRenderGraph(m_oRenderGraph, hBackbuffer, "ImGuiPass");
+    }
 
-    return m_oRenderGraph.Execute(oDevice);
+    if (!m_oRenderGraph.Compile())
+    {
+      if (bUseImGui)
+        pImGuiPass->EndFrameIfUnused();
+      return false;
+    }
+
+    const bool bExecuted = m_oRenderGraph.Execute(oDevice);
+    if (bUseImGui)
+      pImGuiPass->EndFrameIfUnused();
+    return bExecuted;
   }
 } // namespace render

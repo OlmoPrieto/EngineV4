@@ -17,6 +17,12 @@
 #include "render/Window.h"
 #include "../../core/DefaultFont.h"
 
+#include "imgui.h"
+#include "imgui_impl_metal.h"
+#if !TARGET_OS_IPHONE
+#include "imgui_impl_osx.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -452,6 +458,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             ENGINEV4_RELEASE(m_pActiveEncoder);
             m_pActiveEncoder = nil;
           }
+          ShutdownImGuiBackend();
           if (m_pActiveCommandBuffer)
           {
             ENGINEV4_RELEASE(m_pActiveCommandBuffer);
@@ -2000,7 +2007,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             const MTLScissorRect oScissor{0, 0, uWidth, uHeight};
             [m_pActiveEncoder setScissorRect:oScissor];
             [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
-            BindBindlessTable();
+            if (oDesc.m_bHasDepth)
+              BindBindlessTable();
             m_bScene3DActive = true;
             m_uBoundPipeline3D = 0;
             return true;
@@ -2016,6 +2024,84 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       void EndRenderGraphPass() override
       {
         EndScene3D();
+      }
+
+      bool InitializeImGuiBackend() override
+      {
+        if (!m_bReady || !m_pDevice || ImGui::GetCurrentContext() == nullptr)
+          return false;
+        if (m_bImGuiInitialized)
+          ShutdownImGuiBackend();
+
+        @autoreleasepool
+        {
+          if (!ImGui_ImplMetal_Init(m_pDevice))
+            return false;
+#if !TARGET_OS_IPHONE
+          if (m_pMetalView)
+          {
+            if (!ImGui_ImplOSX_Init(m_pMetalView))
+            {
+              ImGui_ImplMetal_Shutdown();
+              return false;
+            }
+            m_bImGuiOsxInitialized = true;
+          }
+#endif
+          m_bImGuiInitialized = true;
+          return true;
+        }
+      }
+
+      void ShutdownImGuiBackend() override
+      {
+        if (!m_bImGuiInitialized)
+          return;
+        @autoreleasepool
+        {
+#if !TARGET_OS_IPHONE
+          if (m_bImGuiOsxInitialized)
+          {
+            ImGui_ImplOSX_Shutdown();
+            m_bImGuiOsxInitialized = false;
+          }
+#endif
+          ImGui_ImplMetal_Shutdown();
+          m_bImGuiInitialized = false;
+        }
+      }
+
+      void BeginImGuiBackendFrame() override
+      {
+        if (!m_bImGuiInitialized)
+          return;
+        @autoreleasepool
+        {
+          MTLRenderPassDescriptor *pImGuiPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+          if (m_pCurrentDrawable && m_pCurrentDrawable.texture)
+          {
+            pImGuiPassDesc.colorAttachments[0].texture = m_pCurrentDrawable.texture;
+            pImGuiPassDesc.colorAttachments[0].loadAction = MTLLoadActionLoad;
+            pImGuiPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+          }
+          ImGui_ImplMetal_NewFrame(pImGuiPassDesc);
+#if !TARGET_OS_IPHONE
+          if (m_bImGuiOsxInitialized && m_pMetalView)
+            ImGui_ImplOSX_NewFrame(m_pMetalView);
+#endif
+        }
+      }
+
+      void RenderImGuiDrawData(void *pDrawData) override
+      {
+        if (!m_bImGuiInitialized || !m_bRecording || !m_bScene3DActive || !m_pActiveCommandBuffer ||
+            !m_pActiveEncoder || !pDrawData)
+          return;
+        @autoreleasepool
+        {
+          ImGui_ImplMetal_RenderDrawData(static_cast<ImDrawData *>(pDrawData), m_pActiveCommandBuffer,
+                                         m_pActiveEncoder);
+        }
       }
 
       void BindPipeline3D(Pipeline3D oPipeline) override
@@ -2200,6 +2286,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       uint64_t m_uNextPipeline3D = 0;
       uint64_t m_uBoundPipeline3D = 0;
       bool m_bScene3DActive = false;
+      bool m_bImGuiInitialized = false;
+      bool m_bImGuiOsxInitialized = false;
 
       void DestroyPipeline3DResource(Pipeline3DResource &oResource)
       {

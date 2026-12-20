@@ -116,6 +116,29 @@ if(NOT TARGET ufbx)
 endif()
 
 # ------------------------------------------------------------------------------
+# Dear ImGui core static library (docking branch, no exceptions, no RTTI)
+# ------------------------------------------------------------------------------
+add_library(imgui_core STATIC
+  dependencies/imgui/imgui.cpp
+  dependencies/imgui/imgui_demo.cpp
+  dependencies/imgui/imgui_draw.cpp
+  dependencies/imgui/imgui_tables.cpp
+  dependencies/imgui/imgui_widgets.cpp
+)
+target_include_directories(imgui_core SYSTEM PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui
+  ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui/backends
+)
+target_compile_features(imgui_core PUBLIC cxx_std_20)
+set_target_properties(imgui_core PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+  target_compile_options(imgui_core PRIVATE /W0 /EHs-c- /GR-)
+  target_compile_definitions(imgui_core PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
+else()
+  target_compile_options(imgui_core PRIVATE -w -fno-exceptions -fno-rtti)
+endif()
+
+# ------------------------------------------------------------------------------
 # engine_core: Modular core static library (C++20, no exceptions, no RTTI)
 # ------------------------------------------------------------------------------
 add_library(engine_core STATIC
@@ -295,8 +318,21 @@ if(ENGINE_BUILD_TESTS)
     tests/assets/test_texture_and_material_bindless.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/ImGuiPass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/MaterialMeshDemo.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
+  target_link_libraries(test_texture_bindless PRIVATE imgui_core)
+
+  engine_add_test(test_imgui_pass imgui_pass_tests
+    tests/render/test_imgui_pass.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/MaterialMeshDemo.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_imgui_pass PRIVATE imgui_core)
 endif()

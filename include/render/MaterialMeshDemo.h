@@ -14,6 +14,8 @@
 
 namespace render
 {
+  class CImGuiPass;
+
   // End-to-end F1-05b validation renderer:
   // Loads a mesh (.obj / .fbx / .gltf / .glb) and a custom .mat file via CAssetManager,
   // decodes its textures with stb_image + CPU mipmaps, uploads them to the global Bindless table,
@@ -40,7 +42,8 @@ namespace render
     void Shutdown(IRenderDevice &oDevice);
 
     // Builds, compiles, and executes the RenderGraph for one frame (must be called inside BeginFrame/EndFrame).
-    bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds);
+    // When pImGuiPass is non-null and initialized, appends it as the final backbuffer color-load pass.
+    bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);
 
     [[nodiscard]] bool IsInitialized() const noexcept
     {

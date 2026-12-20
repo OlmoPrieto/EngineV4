@@ -248,6 +248,25 @@ namespace render
       {
         m_bInRenderGraphPass = false;
       }
+      bool InitializeImGuiBackend() override
+      {
+        if (!m_bReady)
+          return false;
+        m_bImGuiInitialized = true;
+        return true;
+      }
+      void ShutdownImGuiBackend() override
+      {
+        m_bImGuiInitialized = false;
+      }
+      void BeginImGuiBackendFrame() override
+      {
+      }
+      void RenderImGuiDrawData(void *pDrawData) override
+      {
+        if (m_bImGuiInitialized && m_bInRenderGraphPass && pDrawData != nullptr)
+          ++m_uImGuiDrawCount;
+      }
       void *NativeWindow() const override
       {
         return nullptr;
@@ -268,6 +287,8 @@ namespace render
       int m_iHeight = 600;
       bool m_bInFrame = false;
       bool m_bInRenderGraphPass = false;
+      bool m_bImGuiInitialized = false;
+      std::uint64_t m_uImGuiDrawCount = 0;
       std::uint64_t m_uNextId = 0;
       bool m_bReady = false;
     };

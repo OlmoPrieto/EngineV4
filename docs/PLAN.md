@@ -24,21 +24,21 @@
   - [x] **F1-05a** `[direct]`: Definir el esquema JSON de `.mat` (albedo, metallic, roughness, normal, emissive, factores escalares, alpha mode) y su loader.
   - [x] **F1-05b** `[direct]`: Implementar loader de texturas (`stb_image` + mipmaps), subida a tabla Bindless y validación renderizando una malla `.fbx` o `.obj` con un `.mat` custom.
 
-## Fase 2: Iluminación PBR y Sombras (sobre Render Graph)
-- [ ] **F2-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
-- [ ] **F2-02 — Sistema de Luces (Direccional + Puntuales)** `[direct]`: Componente `Light` en ECS sincronizado a un SSBO global por frame (1 direccional + hasta 64 puntuales). *DoD:* Escena con múltiples luces puntuales corriendo a 60+ FPS.
-- [ ] **F2-03 — Pase de Shadow Mapping**: Añadir pase de profundidad direccional al `RenderGraph` (las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` las resuelve el grafo) con PCF 3x3 y *normal offset bias*. *DoD:* Sombras limpias sin *shadow acne* ni errores de sincronización en Vulkan/Metal.
-  - [ ] **F2-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.
-  - [ ] **F2-03b** `[direct]`: Integrar el muestreo del shadow map en shaders (PCF 3x3 y *normal offset bias*) validando sombras sin *shadow acne*.
+## Fase 2: Editor Mínimo Viable (Dear ImGui + ImGuizmo)
+- [x] **F2-01 — Pase de Dear ImGui en el Render Graph** `[direct]`: Integrar Dear ImGui (docking) como pase final del `RenderGraph` sobre Vulkan y Metal. *DoD:* Ventana de demo renderizando sin interferir con el pase 3D.
+- [ ] **F2-02 — Viewport Offscreen** `[arch: std]`: Configurar el pase 3D del `RenderGraph` para escribir a una textura `Color + Depth` redimensionable e inyectarla en una ventana de ImGui. *DoD:* Redimensionar el viewport reconstruye targets y actualiza la cámara sin fugas ni crashes.
+- [ ] **F2-03 — Jerarquía, Inspector, Editor de `.mat` y Gizmos**: Paneles de Jerarquía, Inspector automático por reflexión de componentes (incluyendo selector de `.mat` y edición en vivo con guardado a disco) e **ImGuizmo** (Trasladar/Rotar/Escalar). *DoD:* Editar un `.mat` o mover un gizmo actualiza el render en tiempo real.
+  - [ ] **F2-03a** `[direct]`: Paneles de Jerarquía e Inspector automático por reflexión de componentes.
+  - [ ] **F2-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.
+  - [ ] **F2-03c** `[direct]`: Integración de **ImGuizmo** (Trasladar/Rotar/Escalar) actualizando el render en tiempo real.
+- [ ] **F2-04 — Raycast Picking y Serialización de Escenas** `[direct]`: Selección de entidades por rayo desde el viewport contra AABB + guardado/carga de escenas ECS en JSON (incluyendo referencias a `.mat`, `.psy` y stubs de audio). *DoD:* Test unitario serializa y deserializa una escena completa con igualdad exacta.
 
-## Fase 3: Editor Mínimo Viable (Dear ImGui + ImGuizmo)
-- [ ] **F3-01 — Pase de Dear ImGui en el Render Graph** `[direct]`: Integrar Dear ImGui (docking) como pase final del `RenderGraph` sobre Vulkan y Metal. *DoD:* Ventana de demo renderizando sin interferir con el pase 3D.
-- [ ] **F3-02 — Viewport Offscreen** `[arch: std]`: Configurar el pase 3D del `RenderGraph` para escribir a una textura `Color + Depth` redimensionable e inyectarla en una ventana de ImGui. *DoD:* Redimensionar el viewport reconstruye targets y actualiza la cámara sin fugas ni crashes.
-- [ ] **F3-03 — Jerarquía, Inspector, Editor de `.mat` y Gizmos**: Paneles de Jerarquía, Inspector automático por reflexión de componentes (incluyendo selector de `.mat` y edición en vivo con guardado a disco) e **ImGuizmo** (Trasladar/Rotar/Escalar). *DoD:* Editar un `.mat` o mover un gizmo actualiza el render en tiempo real.
-  - [ ] **F3-03a** `[direct]`: Paneles de Jerarquía e Inspector automático por reflexión de componentes.
-  - [ ] **F3-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.
-  - [ ] **F3-03c** `[direct]`: Integración de **ImGuizmo** (Trasladar/Rotar/Escalar) actualizando el render en tiempo real.
-- [ ] **F3-04 — Raycast Picking y Serialización de Escenas** `[direct]`: Selección de entidades por rayo desde el viewport contra AABB + guardado/carga de escenas ECS en JSON (incluyendo referencias a `.mat`, `.psy` y stubs de audio). *DoD:* Test unitario serializa y deserializa una escena completa con igualdad exacta.
+## Fase 3: Iluminación PBR y Sombras (sobre Render Graph)
+- [ ] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
+- [ ] **F3-02 — Sistema de Luces (Direccional + Puntuales)** `[direct]`: Componente `Light` en ECS sincronizado a un SSBO global por frame (1 direccional + hasta 64 puntuales). *DoD:* Escena con múltiples luces puntuales corriendo a 60+ FPS.
+- [ ] **F3-03 — Pase de Shadow Mapping**: Añadir pase de profundidad direccional al `RenderGraph` (las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` las resuelve el grafo) con PCF 3x3 y *normal offset bias*. *DoD:* Sombras limpias sin *shadow acne* ni errores de sincronización en Vulkan/Metal.
+  - [ ] **F3-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.
+  - [ ] **F3-03b** `[direct]`: Integrar el muestreo del shadow map en shaders (PCF 3x3 y *normal offset bias*) validando sombras sin *shadow acne*.
 
 ## Fase 4: Físicas y Colisiones Custom (DOD / Headless-first)
 - [ ] **F4-01 — Broadphase (Dynamic BVH en pool contiguo)** `[arch: std]`: BVH dinámico con *fat AABBs* usando índices enteros (sin punteros). *DoD:* Test headless con 1.000 AABBs coincide 100% con fuerza bruta $O(N^2)$.

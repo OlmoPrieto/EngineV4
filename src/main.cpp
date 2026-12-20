@@ -1,5 +1,6 @@
 #include "game/game_manager.h"
 #include "render/CubeOrbitDemo.h"
+#include "render/ImGuiPass.h"
 #include "render/MaterialMeshDemo.h"
 #include "render/RenderAPI.h"
 #include "render/RenderDevice.h"
@@ -120,7 +121,8 @@ namespace
     render::Shutdown();
     return 0;
   }
-  int RunMaterialMeshDemo(render::Backend eBackend, const char *pMeshPath, const char *pMaterialPath)
+  int RunMaterialMeshDemo(render::Backend eBackend, const char *pMeshPath, const char *pMaterialPath,
+                          bool bEnableImGui = false)
   {
 #ifndef __ANDROID__
     SetProjectWorkingDirectory();
@@ -128,7 +130,8 @@ namespace
     render::WindowDesc oWindowDesc{};
     oWindowDesc.width = 1280;
     oWindowDesc.height = 720;
-    oWindowDesc.title = "EngineV4 - Custom Material & Bindless Mesh Demo (F1-05b)";
+    oWindowDesc.title = bEnableImGui ? "EngineV4 - RenderGraph 3D + Dear ImGui Demo (F2-01)"
+                                     : "EngineV4 - Custom Material & Bindless Mesh Demo (F1-05b)";
     oWindowDesc.resizable = true;
     oWindowDesc.validation = true;
     oWindowDesc.vsync = true;
@@ -146,16 +149,32 @@ namespace
       return 1;
     }
 
+    render::CImGuiPass oImGuiPass;
+    if (bEnableImGui)
+    {
+      render::SImGuiPassConfig oImGuiConfig{};
+      oImGuiConfig.m_bEnableDocking = true;
+      oImGuiConfig.m_bShowDemoWindow = true;
+      if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
+      {
+        oDemo.Shutdown(oDevice);
+        render::Shutdown();
+        return 1;
+      }
+    }
+
     while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
     {
       oDevice.PollEvents();
       if (oDevice.BeginFrame(render::Color{20, 24, 32, 255}))
       {
-        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime());
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), bEnableImGui ? &oImGuiPass : nullptr);
         oDevice.EndFrame();
       }
     }
 
+    if (bEnableImGui)
+      oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
     render::Shutdown();
     return 0;
@@ -183,6 +202,7 @@ int main(int argc, char **argv)
   bool bBackendExplicit = false;
   bool bCubeDemo = false;
   bool bMaterialDemo = false;
+  bool bImGuiDemo = false;
   const char *pDemoMesh = "meshes/cube.obj";
   const char *pDemoMaterial = "materials/default.mat";
   for (int i = 1; i < argc; ++i)
@@ -206,6 +226,15 @@ int main(int argc, char **argv)
     {
       bCubeDemo = true;
     }
+    else if (std::strcmp(argv[i], "--demo-imgui") == 0)
+    {
+      bMaterialDemo = true;
+      bImGuiDemo = true;
+    }
+    else if (std::strcmp(argv[i], "--imgui") == 0)
+    {
+      bImGuiDemo = true;
+    }
     else if (std::strcmp(argv[i], "--demo-material") == 0)
     {
       bMaterialDemo = true;
@@ -227,7 +256,8 @@ int main(int argc, char **argv)
       eBackend = render::Backend::Vulkan;
 #endif
     }
-    return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial) : RunCubeOrbitDemo(eBackend);
+    return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial, bImGuiDemo)
+                         : RunCubeOrbitDemo(eBackend);
   }
   render::SelectBackend(eBackend);
   return RunGame();

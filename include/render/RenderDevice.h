@@ -250,6 +250,20 @@ namespace render
     virtual void EndRenderGraphPass()
     {
     }
+    // ---- Dear ImGui backend hooks (F2-01). Defaulted to no-op/false for unsupported backends. ----
+    virtual bool InitializeImGuiBackend()
+    {
+      return false;
+    }
+    virtual void ShutdownImGuiBackend()
+    {
+    }
+    virtual void BeginImGuiBackendFrame()
+    {
+    }
+    virtual void RenderImGuiDrawData(void * /*pDrawData*/)
+    {
+    }
     virtual void *NativeWindow() const = 0;
   };
 

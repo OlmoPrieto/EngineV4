@@ -18,6 +18,12 @@
 #endif
 #include <vulkan/vulkan.h>
 
+#include "imgui.h"
+#include "imgui_impl_vulkan.h"
+#ifdef _WIN32
+#include "imgui_impl_glfw.h"
+#endif
+
 #include "render/BindlessTable.h"
 #include "render/RenderDevice.h"
 #include "render/RingAllocator.h"
@@ -287,6 +293,7 @@ namespace render
         m_charQueue.clear();
         if (m_device)
           vkDeviceWaitIdle(m_device);
+        ShutdownImGuiBackend();
         if (m_device)
         {
           FlushAllDeferredDeletes();
@@ -1752,7 +1759,7 @@ namespace render
             m_b2DPassSuspended = true;
           }
 
-          if (oDesc.m_bHasColor && oDesc.m_bUseBackbuffer)
+          if (oDesc.m_bHasColor && oDesc.m_bUseBackbuffer && oDesc.m_bHasDepth)
           {
             EnsureDepth(m_frame);
             VkFramebuffer framebuffer = GetSceneFramebuffer(m_imageIndex, m_frame);
@@ -1770,6 +1777,25 @@ namespace render
             vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
             VkViewport viewport{0.0f, (float)m_extent.height, (float)m_extent.width, -(float)m_extent.height, 0.0f,
                                 1.0f};
+            vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
+            VkRect2D scissor{{0, 0}, m_extent};
+            vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
+          }
+          else if (oDesc.m_bHasColor && oDesc.m_bUseBackbuffer && !oDesc.m_bHasDepth)
+          {
+            // Color-only pass over the swapchain backbuffer (e.g. final Dear ImGui pass with ELoadOp::Load).
+            const bool bClearColor = (oDesc.m_eColorLoadOp == ELoadOp::Clear);
+            VkClearValue oClear{};
+            oClear.color = {oDesc.m_oClearColor.r / 255.0f, oDesc.m_oClearColor.g / 255.0f,
+                            oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
+            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            info.renderPass = bClearColor ? m_screenRenderPass : m_resumePass;
+            info.framebuffer = m_framebuffers[m_imageIndex];
+            info.renderArea.extent = m_extent;
+            info.clearValueCount = bClearColor ? 1u : 0u;
+            info.pClearValues = bClearColor ? &oClear : nullptr;
+            vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport viewport{0.0f, 0.0f, (float)m_extent.width, (float)m_extent.height, 0.0f, 1.0f};
             vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
             VkRect2D scissor{{0, 0}, m_extent};
             vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
@@ -1806,7 +1832,7 @@ namespace render
           m_storageDirty = true;
           for (BufferRange &range : m_storageRanges)
             range = {};
-          if (m_bindlessReady && m_bindlessSet)
+          if (oDesc.m_bHasDepth && m_bindlessReady && m_bindlessSet)
             vkCmdBindDescriptorSets(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout3D, 1, 1, &m_bindlessSet,
                                     0, nullptr);
           return true;
@@ -1820,6 +1846,111 @@ namespace render
       void EndRenderGraphPass() override
       {
         EndScene3D();
+      }
+      bool InitializeImGuiBackend() override
+      {
+        if (!m_ready || !m_device || !m_resumePass || ImGui::GetCurrentContext() == nullptr)
+          return false;
+        if (m_bImGuiInitialized)
+          ShutdownImGuiBackend();
+
+        const VkDescriptorPoolSize aPoolSizes[] = {
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64},
+            {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 64},
+            {VK_DESCRIPTOR_TYPE_SAMPLER, 16},
+        };
+        VkDescriptorPoolCreateInfo oPoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        oPoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        oPoolInfo.maxSets = 128;
+        oPoolInfo.poolSizeCount = static_cast<uint32_t>(std::size(aPoolSizes));
+        oPoolInfo.pPoolSizes = aPoolSizes;
+        if (vkCreateDescriptorPool(m_device, &oPoolInfo, nullptr, &m_imguiDescriptorPool) != VK_SUCCESS)
+        {
+          m_imguiDescriptorPool = VK_NULL_HANDLE;
+          return false;
+        }
+
+#ifdef _WIN32
+        if (m_window)
+        {
+          if (!ImGui_ImplGlfw_InitForVulkan(m_window, true))
+          {
+            vkDestroyDescriptorPool(m_device, m_imguiDescriptorPool, nullptr);
+            m_imguiDescriptorPool = VK_NULL_HANDLE;
+            return false;
+          }
+          m_bImGuiGlfwInitialized = true;
+        }
+#endif
+
+        const uint32_t uImageCount = std::max<uint32_t>(2u, static_cast<uint32_t>(m_images.size()));
+        ImGui_ImplVulkan_InitInfo oInitInfo{};
+        oInitInfo.ApiVersion = m_instanceApiVersion;
+        oInitInfo.Instance = m_instance;
+        oInitInfo.PhysicalDevice = m_physical;
+        oInitInfo.Device = m_device;
+        oInitInfo.QueueFamily = m_families.graphics;
+        oInitInfo.Queue = m_graphicsQueue;
+        oInitInfo.DescriptorPool = m_imguiDescriptorPool;
+        oInitInfo.MinImageCount = uImageCount;
+        oInitInfo.ImageCount = uImageCount;
+        oInitInfo.PipelineInfoMain.RenderPass = m_resumePass;
+        oInitInfo.PipelineInfoMain.Subpass = 0;
+        oInitInfo.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+
+        if (!ImGui_ImplVulkan_Init(&oInitInfo))
+        {
+#ifdef _WIN32
+          if (m_bImGuiGlfwInitialized)
+          {
+            ImGui_ImplGlfw_Shutdown();
+            m_bImGuiGlfwInitialized = false;
+          }
+#endif
+          vkDestroyDescriptorPool(m_device, m_imguiDescriptorPool, nullptr);
+          m_imguiDescriptorPool = VK_NULL_HANDLE;
+          return false;
+        }
+
+        m_bImGuiInitialized = true;
+        return true;
+      }
+      void ShutdownImGuiBackend() override
+      {
+        if (!m_bImGuiInitialized)
+          return;
+        if (m_device)
+          vkDeviceWaitIdle(m_device);
+        ImGui_ImplVulkan_Shutdown();
+#ifdef _WIN32
+        if (m_bImGuiGlfwInitialized)
+        {
+          ImGui_ImplGlfw_Shutdown();
+          m_bImGuiGlfwInitialized = false;
+        }
+#endif
+        if (m_device && m_imguiDescriptorPool)
+        {
+          vkDestroyDescriptorPool(m_device, m_imguiDescriptorPool, nullptr);
+          m_imguiDescriptorPool = VK_NULL_HANDLE;
+        }
+        m_bImGuiInitialized = false;
+      }
+      void BeginImGuiBackendFrame() override
+      {
+        if (!m_bImGuiInitialized)
+          return;
+        ImGui_ImplVulkan_NewFrame();
+#ifdef _WIN32
+        if (m_bImGuiGlfwInitialized)
+          ImGui_ImplGlfw_NewFrame();
+#endif
+      }
+      void RenderImGuiDrawData(void *pDrawData) override
+      {
+        if (!m_bImGuiInitialized || !m_recording || !m_scene3DActive || !m_activeCommand || !pDrawData)
+          return;
+        ImGui_ImplVulkan_RenderDrawData(static_cast<ImDrawData *>(pDrawData), m_activeCommand);
       }
       void BindPipeline3D(Pipeline3D pipeline) override
       {
@@ -1921,6 +2052,9 @@ namespace render
       VkRenderPass m_screenRenderPass = VK_NULL_HANDLE, m_targetRenderPass = VK_NULL_HANDLE;
       VkDescriptorSetLayout m_descriptorLayout = VK_NULL_HANDLE;
       std::vector<VkDescriptorPool> m_descriptorPools;
+      VkDescriptorPool m_imguiDescriptorPool = VK_NULL_HANDLE;
+      bool m_bImGuiInitialized = false;
+      bool m_bImGuiGlfwInitialized = false;
       VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE, m_triangleLayout = VK_NULL_HANDLE;
       std::array<VkPipeline, 3> m_pipelines{};
       std::array<VkPipeline, 3> m_targetPipelines{};
@@ -4092,6 +4226,19 @@ namespace render
           }
         }
         CreateFramebuffers();
+        if (m_bImGuiInitialized)
+        {
+          const uint32_t uImageCount = std::max<uint32_t>(2u, static_cast<uint32_t>(m_images.size()));
+          ImGui_ImplVulkan_SetMinImageCount(uImageCount);
+          if (m_format != oldFormat && m_resumePass)
+          {
+            ImGui_ImplVulkan_PipelineInfo oPipeInfo{};
+            oPipeInfo.RenderPass = m_resumePass;
+            oPipeInfo.Subpass = 0;
+            oPipeInfo.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+            ImGui_ImplVulkan_CreateMainPipeline(&oPipeInfo);
+          }
+        }
         return true;
       }
       void ResetFrameClock()
