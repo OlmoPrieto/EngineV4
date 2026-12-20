@@ -19,6 +19,7 @@
 #include <vulkan/vulkan.h>
 
 #include "render/RenderDevice.h"
+#include "render/RingAllocator.h"
 #include "render/Texture.h"
 #include "render/Window.h"
 #include "../../core/DefaultFont.h"
@@ -144,12 +145,41 @@ namespace render
     };
     static_assert(sizeof(PushData) <= 128, "PushData exceeds the Vulkan guaranteed minimum 128-byte push constant limit");
 
+    // 3D RHI (F0-03). Buffers are host-visible/coherent and persistently mapped (rings) or filled once (static).
+    struct BufferResource
+    {
+      VkBuffer buffer = VK_NULL_HANDLE;
+      VkDeviceMemory memory = VK_NULL_HANDLE;
+      void *mapped = nullptr;
+      uint32_t size = 0;
+      BufferUsage usage = BufferUsage::Vertex;
+      bool ring = false;
+      CRingAllocator allocator{};
+    };
+
+    struct Pipeline3DResource
+    {
+      VkPipeline pipeline = VK_NULL_HANDLE;
+      PipelineDesc3D desc{};
+      std::string vertexPath;
+      std::string fragmentPath;
+    };
+
+    struct DepthResource
+    {
+      VkImage image = VK_NULL_HANDLE;
+      VkDeviceMemory memory = VK_NULL_HANDLE;
+      VkImageView view = VK_NULL_HANDLE;
+    };
+
     struct DeferredDelete
     {
       uint64_t screenSerial = 0;
       uint64_t rtSerial = 0;
       TextureResource texture{};
       ShaderResource shader{};
+      BufferResource buffer{};
+      VkPipeline pipeline3d = VK_NULL_HANDLE;
     };
 
     class CVulkanDevice final : public IRenderDevice
@@ -218,6 +248,7 @@ namespace render
           CreateSync();
           CreateWhiteTexture();
           CreateDefaultFontTexture();
+          Create3DResources();
           m_ready = true;
           return true;
         }
@@ -256,6 +287,7 @@ namespace render
         if (m_device)
         {
           FlushAllDeferredDeletes();
+          Destroy3DResources();
           for (auto &pair : m_shaders)
             DestroyShaderResource(pair.second);
           m_shaders.clear();
@@ -473,6 +505,7 @@ namespace render
           Check(acquire, "vkWaitForFences");
           m_completedScreenSerial = std::max(m_completedScreenSerial, m_slotSerial[m_frame]);
           CollectDeferredDeletes();
+          BeginFrame3D();
           VkResult result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_imageAvailable[m_frame],
                                                   VK_NULL_HANDLE, &m_imageIndex);
           if (result == VK_ERROR_OUT_OF_DATE_KHR)
@@ -519,6 +552,8 @@ namespace render
           return;
         try
         {
+          if (m_scene3DActive)
+            EndScene3D();
           Flush();
           vkCmdEndRenderPass(m_activeCommand);
           Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer");
@@ -563,7 +598,7 @@ namespace render
 
       void DrawTriangle() override
       {
-        if (!m_recording)
+        if (!m_recording || m_scene3DActive)
           return;
         Flush();
         SetViewportAndScissor();
@@ -1232,13 +1267,21 @@ namespace render
         shader.fragmentPath = fragmentSpirv;
         try
         {
-          for (int i = 0; i < 3; ++i)
+          // Only validate the SPIR-V here. The 2D batcher pipelines are built lazily in UseShader so a shader
+          // that is only meant for the 3D RHI (different vertex/descriptor layout) never needs them.
+          VkShaderModule vs = CreateShaderModule(vertexSpirv);
+          VkShaderModule fs = VK_NULL_HANDLE;
+          try
           {
-            shader.pipelines[i] = CreateGraphicsPipeline(vertexSpirv, fragmentSpirv, m_screenRenderPass,
-                                                         m_pipelineLayout, true, (BlendMode)i);
-            shader.targetPipelines[i] = CreateGraphicsPipeline(vertexSpirv, fragmentSpirv, m_targetRenderPass,
-                                                               m_pipelineLayout, true, (BlendMode)i);
+            fs = CreateShaderModule(fragmentSpirv);
           }
+          catch (...)
+          {
+            vkDestroyShaderModule(m_device, vs, nullptr);
+            throw;
+          }
+          vkDestroyShaderModule(m_device, vs, nullptr);
+          vkDestroyShaderModule(m_device, fs, nullptr);
           uint64_t id = ++m_nextShader;
           m_shaders.emplace(id, std::move(shader));
           return {id};
@@ -1254,6 +1297,8 @@ namespace render
       {
         Flush();
         m_activeShader = m_shaders.count(shader.id) ? shader.id : 0;
+        if (m_activeShader && !EnsureShaderPipelines(m_shaders[m_activeShader]))
+          m_activeShader = 0;
       }
       void SetUniform(Shader shader, const char *name, float value) override
       {
@@ -1290,6 +1335,226 @@ namespace render
         {
           std::cerr << "[Vulkan] DestroyShader error: " << e.what() << '\n';
         }
+      }
+
+      // ---- 3D RHI (F0-03) -------------------------------------------------------------------------
+      Buffer CreateBuffer(const BufferDesc &desc) override
+      {
+        if (!m_3dReady || desc.size == 0)
+          return {};
+        BufferResource resource{};
+        try
+        {
+          resource.usage = desc.usage;
+          resource.ring = desc.ring;
+          if (desc.ring)
+          {
+            if (!resource.allocator.Initialize(desc.size, kFrames))
+              return {};
+            resource.allocator.BeginFrame(m_frame);
+            resource.size = resource.allocator.TotalSize();
+          }
+          else
+            resource.size = desc.size;
+          VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+          if (desc.usage == BufferUsage::Index)
+            usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+          else if (desc.usage == BufferUsage::Storage)
+            usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+          CreateBuffer(resource.size, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       resource.buffer, resource.memory);
+          if (desc.ring || desc.initialData)
+          {
+            Check(vkMapMemory(m_device, resource.memory, 0, resource.size, 0, &resource.mapped),
+                  "vkMapMemory 3D buffer");
+            if (!desc.ring && desc.initialData)
+            {
+              std::memcpy(resource.mapped, desc.initialData, desc.size);
+              // Static buffers do not keep a persistent mapping; coherent memory needs no flush.
+              vkUnmapMemory(m_device, resource.memory);
+              resource.mapped = nullptr;
+            }
+          }
+          const uint64_t id = ++m_nextBuffer;
+          Buffer handle{};
+          handle.id = id;
+          handle.size = resource.size;
+          handle.usage = desc.usage;
+          handle.ring = desc.ring;
+          m_buffers.emplace(id, std::move(resource));
+          return handle;
+        }
+        catch (const std::exception &e)
+        {
+          DestroyBufferResource(resource);
+          std::cerr << "[Vulkan] CreateBuffer error: " << e.what() << '\n';
+          return {};
+        }
+      }
+      void DestroyBuffer(Buffer buffer) override
+      {
+        auto it = m_buffers.find(buffer.id);
+        if (it == m_buffers.end())
+          return;
+        DeferredDelete retired{};
+        retired.buffer = std::move(it->second);
+        m_buffers.erase(it);
+        // Any storage binding that still references the buffer falls back to the dummy buffer at draw time.
+        EnqueueDeferredDelete(std::move(retired));
+      }
+      RingAllocation RingAllocate(Buffer buffer, std::uint32_t uSize, std::uint32_t uAlignment) override
+      {
+        // The current frame region is only safe to write after BeginFrame waited for this slot's fence.
+        if (!m_recording || m_renderTargetRecording)
+          return {};
+        auto it = m_buffers.find(buffer.id);
+        if (it == m_buffers.end() || !it->second.ring)
+          return {};
+        const std::uint32_t uOffset = it->second.allocator.Allocate(uSize, uAlignment);
+        if (uOffset == CRingAllocator::kInvalidOffset)
+          return {};
+        RingAllocation allocation{};
+        allocation.buffer = buffer;
+        allocation.offset = uOffset;
+        allocation.size = uSize;
+        allocation.pData = static_cast<char *>(it->second.mapped) + uOffset;
+        return allocation;
+      }
+      Pipeline3D CreatePipeline3D(const PipelineDesc3D &desc) override
+      {
+        if (!m_3dReady || desc.vertexStride == 0 || desc.attributeCount > kMaxVertexAttributes)
+          return {};
+        auto si = m_shaders.find(desc.shader.id);
+        if (si == m_shaders.end())
+          return {};
+        Pipeline3DResource resource{};
+        resource.desc = desc;
+        resource.vertexPath = si->second.vertexPath;
+        resource.fragmentPath = si->second.fragmentPath;
+        try
+        {
+          resource.pipeline = CreatePipeline3DObject(resource);
+          const uint64_t id = ++m_nextPipeline3D;
+          m_pipelines3D.emplace(id, std::move(resource));
+          return {id};
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] CreatePipeline3D error: " << e.what() << '\n';
+          return {};
+        }
+      }
+      void DestroyPipeline3D(Pipeline3D pipeline) override
+      {
+        auto it = m_pipelines3D.find(pipeline.id);
+        if (it == m_pipelines3D.end())
+          return;
+        DeferredDelete retired{};
+        retired.pipeline3d = it->second.pipeline;
+        m_pipelines3D.erase(it);
+        if (m_boundPipeline3D == pipeline.id)
+          m_boundPipeline3D = 0;
+        EnqueueDeferredDelete(std::move(retired));
+      }
+      bool BeginScene3D(Color clear) override
+      {
+        if (!m_3dReady || !m_recording || m_renderTargetRecording || m_scene3DActive)
+          return false;
+        try
+        {
+          Flush();
+          // Create everything that can fail before the 2D render pass is ended.
+          EnsureDepth(m_frame);
+          VkFramebuffer framebuffer = GetSceneFramebuffer(m_imageIndex, m_frame);
+          // alpha == 0 keeps the 2D content already drawn this frame; otherwise the color is cleared.
+          const bool bClear = clear.a != 0;
+          vkCmdEndRenderPass(m_activeCommand);
+          VkClearValue aClears[2]{};
+          aClears[0].color = {clear.r / 255.0f, clear.g / 255.0f, clear.b / 255.0f, clear.a / 255.0f};
+          aClears[1].depthStencil = {kReverseZClearDepth, 0};
+          VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+          info.renderPass = m_scene3DPass[bClear ? 1 : 0];
+          info.framebuffer = framebuffer;
+          info.renderArea.extent = m_extent;
+          info.clearValueCount = 2;
+          info.pClearValues = aClears;
+          vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
+          // Negative height flips Y so shaders and projections stay GL style (+Y up) and CCW stays front-facing.
+          VkViewport viewport{0.0f, (float)m_extent.height, (float)m_extent.width, -(float)m_extent.height, 0.0f, 1.0f};
+          vkCmdSetViewport(m_activeCommand, 0, 1, &viewport);
+          VkRect2D scissor{{0, 0}, m_extent};
+          vkCmdSetScissor(m_activeCommand, 0, 1, &scissor);
+          m_scene3DActive = true;
+          m_boundPipeline3D = 0;
+          m_storageSet = VK_NULL_HANDLE;
+          m_storageDirty = true;
+          for (BufferRange &range : m_storageRanges)
+            range = {};
+          return true;
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] BeginScene3D error: " << e.what() << '\n';
+          return false;
+        }
+      }
+      void EndScene3D() override
+      {
+        if (!m_scene3DActive)
+          return;
+        vkCmdEndRenderPass(m_activeCommand);
+        m_scene3DActive = false;
+        m_boundPipeline3D = 0;
+        // Resume the 2D pass on the same framebuffer, preserving what was drawn so far.
+        BeginPass(m_resumePass, m_framebuffers[m_imageIndex], Transparent);
+      }
+      void BindPipeline3D(Pipeline3D pipeline) override
+      {
+        if (!m_scene3DActive)
+          return;
+        auto it = m_pipelines3D.find(pipeline.id);
+        if (it == m_pipelines3D.end())
+          return;
+        vkCmdBindPipeline(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, it->second.pipeline);
+        m_boundPipeline3D = pipeline.id;
+      }
+      void BindStorageBuffer(std::uint32_t uSlot, const BufferRange &range) override
+      {
+        if (!m_scene3DActive || uSlot >= kMaxStorageSlots)
+          return;
+        m_storageRanges[uSlot] = range;
+        m_storageDirty = true;
+      }
+      void SetPushConstants(const void *pData, std::uint32_t uSize) override
+      {
+        if (!m_scene3DActive || !pData || uSize == 0 || uSize > kMaxPushConstantBytes || (uSize & 3u) != 0)
+          return;
+        vkCmdPushConstants(m_activeCommand, m_layout3D, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           uSize, pData);
+      }
+      void DrawIndexed(const DrawIndexedDesc &desc) override
+      {
+        if (!m_scene3DActive || !m_boundPipeline3D || desc.indexCount == 0 || desc.instanceCount == 0)
+          return;
+        auto vi = m_buffers.find(desc.vertices.buffer.id);
+        auto ii = m_buffers.find(desc.indices.buffer.id);
+        if (vi == m_buffers.end() || ii == m_buffers.end() || vi->second.usage != BufferUsage::Vertex ||
+            ii->second.usage != BufferUsage::Index || desc.vertices.offset >= vi->second.size ||
+            desc.indices.offset >= ii->second.size)
+          return;
+        const uint32_t uIndexBytes = desc.indexType == IndexType::U16 ? 2u : 4u;
+        if ((uint64_t)desc.indices.offset + (uint64_t)desc.indexCount * uIndexBytes > ii->second.size)
+        {
+          std::cerr << "[Vulkan] DrawIndexed index range exceeds the index buffer\n";
+          return;
+        }
+        if (!PrepareStorageSet())
+          return;
+        VkDeviceSize vertexOffset = desc.vertices.offset;
+        vkCmdBindVertexBuffers(m_activeCommand, 0, 1, &vi->second.buffer, &vertexOffset);
+        vkCmdBindIndexBuffer(m_activeCommand, ii->second.buffer, desc.indices.offset,
+                             desc.indexType == IndexType::U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(m_activeCommand, desc.indexCount, desc.instanceCount, 0, desc.baseVertex, 0);
       }
 
     private:
@@ -1369,6 +1634,543 @@ namespace render
       std::chrono::steady_clock::time_point m_started{}, m_lastFrame{};
       unsigned int m_targetFps = 0;
       float m_frameTime = 1.0f / 60.0f;
+
+      // 3D RHI state (F0-03).
+      static constexpr uint32_t kMaxStorageSlots = 4;
+      static constexpr uint32_t kStorageSetsPerFrame = 256;
+      static constexpr uint32_t kMaxPushConstantBytes = 128;
+      static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+      bool m_3dReady = false, m_negativeViewport = false, m_wireframeSupported = false;
+      bool m_scene3DActive = false, m_storageDirty = true;
+      VkRenderPass m_scene3DPass[2]{}; // [0] keeps color (LOAD), [1] clears color.
+      VkRenderPass m_resumePass = VK_NULL_HANDLE;
+      DepthResource m_depth[kFrames]{};
+      std::vector<VkFramebuffer> m_sceneFramebuffers; // imageCount * kFrames, created lazily.
+      VkDescriptorSetLayout m_storageLayout = VK_NULL_HANDLE;
+      VkPipelineLayout m_layout3D = VK_NULL_HANDLE;
+      VkDescriptorPool m_storagePools[kFrames]{};
+      VkDescriptorSet m_storageSet = VK_NULL_HANDLE;
+      BufferResource m_dummyStorage{};
+      BufferRange m_storageRanges[kMaxStorageSlots]{};
+      std::unordered_map<uint64_t, BufferResource> m_buffers;
+      std::unordered_map<uint64_t, Pipeline3DResource> m_pipelines3D;
+      uint64_t m_nextBuffer = 0, m_nextPipeline3D = 0, m_boundPipeline3D = 0;
+
+      bool SupportsDeviceExtension(VkPhysicalDevice device, const char *name) const
+      {
+        uint32_t extCount = 0;
+        if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, nullptr) != VK_SUCCESS || extCount == 0)
+          return false;
+        std::vector<VkExtensionProperties> extensions(extCount);
+        if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, extensions.data()) != VK_SUCCESS)
+          return false;
+        return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties &ext)
+        {
+          return std::strcmp(ext.extensionName, name) == 0;
+        });
+      }
+      void DestroyBufferResource(BufferResource &r)
+      {
+        if (r.buffer)
+          vkDestroyBuffer(m_device, r.buffer, nullptr);
+        if (r.mapped)
+          vkUnmapMemory(m_device, r.memory);
+        FreeDeviceMemory(r.memory);
+        r = BufferResource{};
+      }
+      void DestroyDeferred(DeferredDelete &entry)
+      {
+        DestroyShaderResource(entry.shader);
+        DestroyTextureResource(entry.texture);
+        DestroyBufferResource(entry.buffer);
+        if (entry.pipeline3d)
+          vkDestroyPipeline(m_device, entry.pipeline3d, nullptr);
+        entry.pipeline3d = VK_NULL_HANDLE;
+      }
+      // Builds (or lazily rebuilds) the 2D batcher pipelines of a user shader.
+      bool EnsureShaderPipelines(ShaderResource &shader)
+      {
+        if (shader.pipelines[0])
+          return true;
+        try
+        {
+          for (int i = 0; i < 3; ++i)
+          {
+            shader.pipelines[i] = CreateGraphicsPipeline(shader.vertexPath, shader.fragmentPath, m_screenRenderPass,
+                                                         m_pipelineLayout, true, (BlendMode)i);
+            shader.targetPipelines[i] = CreateGraphicsPipeline(shader.vertexPath, shader.fragmentPath,
+                                                               m_targetRenderPass, m_pipelineLayout, true, (BlendMode)i);
+          }
+          return true;
+        }
+        catch (const std::exception &e)
+        {
+          for (auto &p : shader.pipelines)
+          {
+            if (p)
+              vkDestroyPipeline(m_device, p, nullptr);
+            p = VK_NULL_HANDLE;
+          }
+          for (auto &p : shader.targetPipelines)
+          {
+            if (p)
+              vkDestroyPipeline(m_device, p, nullptr);
+            p = VK_NULL_HANDLE;
+          }
+          std::cerr << "Shader pipeline: " << e.what() << '\n';
+          return false;
+        }
+      }
+      VkRenderPass CreateScene3DPass(bool bClearColor)
+      {
+        VkAttachmentDescription aAttachments[2]{};
+        aAttachments[0].format = m_format;
+        aAttachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+        aAttachments[0].loadOp = bClearColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        aAttachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        aAttachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        aAttachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        // The screen pass always ends in PRESENT_SRC_KHR, so the 3D pass continues from that layout.
+        aAttachments[0].initialLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        aAttachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        aAttachments[1].format = kDepthFormat;
+        aAttachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+        aAttachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        aAttachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        aAttachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        aAttachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        aAttachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        aAttachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription sub{};
+        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sub.colorAttachmentCount = 1;
+        sub.pColorAttachments = &colorRef;
+        sub.pDepthStencilAttachment = &depthRef;
+        const VkPipelineStageFlags attachmentStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                                      VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                                      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        VkSubpassDependency aDependencies[2]{};
+        aDependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        aDependencies[0].dstSubpass = 0;
+        aDependencies[0].srcStageMask = attachmentStages;
+        aDependencies[0].dstStageMask = attachmentStages;
+        aDependencies[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        aDependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        aDependencies[1].srcSubpass = 0;
+        aDependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        aDependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        aDependencies[1].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        aDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        aDependencies[1].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        info.attachmentCount = 2;
+        info.pAttachments = aAttachments;
+        info.subpassCount = 1;
+        info.pSubpasses = &sub;
+        info.dependencyCount = 2;
+        info.pDependencies = aDependencies;
+        VkRenderPass pass = VK_NULL_HANDLE;
+        Check(vkCreateRenderPass(m_device, &info, nullptr, &pass), "vkCreateRenderPass scene3D");
+        return pass;
+      }
+      void Create3DPasses()
+      {
+        m_scene3DPass[0] = CreateScene3DPass(false);
+        m_scene3DPass[1] = CreateScene3DPass(true);
+        // 2D resume pass after a 3D scene: compatible with m_screenRenderPass (same format/samples), keeps contents.
+        m_resumePass = CreateRenderPass(m_format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                                        VK_ATTACHMENT_LOAD_OP_LOAD);
+      }
+      void Destroy3DPasses()
+      {
+        for (VkRenderPass &pass : m_scene3DPass)
+        {
+          if (pass)
+            vkDestroyRenderPass(m_device, pass, nullptr);
+          pass = VK_NULL_HANDLE;
+        }
+        if (m_resumePass)
+          vkDestroyRenderPass(m_device, m_resumePass, nullptr);
+        m_resumePass = VK_NULL_HANDLE;
+      }
+      void Create3DResources()
+      {
+        m_3dReady = false;
+        if (!m_negativeViewport)
+        {
+          std::cerr << "[Vulkan] VK_KHR_maintenance1 unavailable; 3D RHI disabled\n";
+          return;
+        }
+        VkFormatProperties depthProps{};
+        vkGetPhysicalDeviceFormatProperties(m_physical, kDepthFormat, &depthProps);
+        if (!(depthProps.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
+        {
+          std::cerr << "[Vulkan] D32_SFLOAT depth attachments unsupported; 3D RHI disabled\n";
+          return;
+        }
+        try
+        {
+          VkDescriptorSetLayoutBinding aBindings[kMaxStorageSlots]{};
+          for (uint32_t i = 0; i < kMaxStorageSlots; ++i)
+          {
+            aBindings[i].binding = i;
+            aBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            aBindings[i].descriptorCount = 1;
+            aBindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+          }
+          VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+          setLayout.bindingCount = kMaxStorageSlots;
+          setLayout.pBindings = aBindings;
+          Check(vkCreateDescriptorSetLayout(m_device, &setLayout, nullptr, &m_storageLayout),
+                "vkCreateDescriptorSetLayout storage");
+          VkPushConstantRange range{};
+          range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+          range.size = kMaxPushConstantBytes;
+          VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+          layout.setLayoutCount = 1;
+          layout.pSetLayouts = &m_storageLayout;
+          layout.pushConstantRangeCount = 1;
+          layout.pPushConstantRanges = &range;
+          Check(vkCreatePipelineLayout(m_device, &layout, nullptr, &m_layout3D), "vkCreatePipelineLayout 3D");
+          VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kStorageSetsPerFrame * kMaxStorageSlots};
+          VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+          pool.maxSets = kStorageSetsPerFrame;
+          pool.poolSizeCount = 1;
+          pool.pPoolSizes = &poolSize;
+          for (uint32_t i = 0; i < kFrames; ++i)
+            Check(vkCreateDescriptorPool(m_device, &pool, nullptr, &m_storagePools[i]), "vkCreateDescriptorPool storage");
+          // Unbound storage slots point at this zeroed buffer so every descriptor in the set is always valid.
+          m_dummyStorage.size = kRingMinAlignment;
+          CreateBuffer(m_dummyStorage.size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                       m_dummyStorage.buffer, m_dummyStorage.memory);
+          Check(vkMapMemory(m_device, m_dummyStorage.memory, 0, m_dummyStorage.size, 0, &m_dummyStorage.mapped),
+                "vkMapMemory dummy storage");
+          std::memset(m_dummyStorage.mapped, 0, m_dummyStorage.size);
+          Create3DPasses();
+          m_3dReady = true;
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] 3D RHI initialization failed: " << e.what() << '\n';
+          Destroy3DResources();
+        }
+      }
+      void Destroy3DResources()
+      {
+        m_3dReady = false;
+        m_scene3DActive = false;
+        m_boundPipeline3D = 0;
+        m_storageSet = VK_NULL_HANDLE;
+        for (auto &pair : m_pipelines3D)
+          if (pair.second.pipeline)
+            vkDestroyPipeline(m_device, pair.second.pipeline, nullptr);
+        m_pipelines3D.clear();
+        for (auto &pair : m_buffers)
+          DestroyBufferResource(pair.second);
+        m_buffers.clear();
+        DestroyBufferResource(m_dummyStorage);
+        DestroySwapchainResources3D();
+        Destroy3DPasses();
+        for (VkDescriptorPool &pool : m_storagePools)
+        {
+          if (pool)
+            vkDestroyDescriptorPool(m_device, pool, nullptr);
+          pool = VK_NULL_HANDLE;
+        }
+        if (m_layout3D)
+          vkDestroyPipelineLayout(m_device, m_layout3D, nullptr);
+        m_layout3D = VK_NULL_HANDLE;
+        if (m_storageLayout)
+          vkDestroyDescriptorSetLayout(m_device, m_storageLayout, nullptr);
+        m_storageLayout = VK_NULL_HANDLE;
+      }
+      // Depth images and scene framebuffers depend on the swapchain extent/images.
+      void DestroySwapchainResources3D()
+      {
+        for (VkFramebuffer &fb : m_sceneFramebuffers)
+          if (fb)
+            vkDestroyFramebuffer(m_device, fb, nullptr);
+        m_sceneFramebuffers.clear();
+        for (DepthResource &depth : m_depth)
+        {
+          if (depth.view)
+            vkDestroyImageView(m_device, depth.view, nullptr);
+          if (depth.image)
+            vkDestroyImage(m_device, depth.image, nullptr);
+          FreeDeviceMemory(depth.memory);
+          depth = DepthResource{};
+        }
+      }
+      // Called after a swapchain format change (device is idle): rebuild format dependent 3D objects.
+      void Rebuild3DForFormat()
+      {
+        try
+        {
+          Destroy3DPasses();
+          Create3DPasses();
+          for (auto &pair : m_pipelines3D)
+          {
+            if (pair.second.pipeline)
+              vkDestroyPipeline(m_device, pair.second.pipeline, nullptr);
+            pair.second.pipeline = CreatePipeline3DObject(pair.second);
+          }
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] Rebuilding 3D resources failed: " << e.what() << '\n';
+          m_3dReady = false;
+        }
+      }
+      void BeginFrame3D()
+      {
+        m_scene3DActive = false;
+        m_boundPipeline3D = 0;
+        m_storageSet = VK_NULL_HANDLE;
+        m_storageDirty = true;
+        if (!m_3dReady)
+          return;
+        // The slot fence has been waited on: its descriptor pool and ring regions are free again.
+        vkResetDescriptorPool(m_device, m_storagePools[m_frame], 0);
+        for (auto &pair : m_buffers)
+          if (pair.second.ring)
+            pair.second.allocator.BeginFrame(m_frame);
+      }
+      void EnsureDepth(uint32_t uFrame)
+      {
+        DepthResource &depth = m_depth[uFrame];
+        if (depth.image)
+          return;
+        try
+        {
+          VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+          image.imageType = VK_IMAGE_TYPE_2D;
+          image.extent = {m_extent.width, m_extent.height, 1};
+          image.mipLevels = 1;
+          image.arrayLayers = 1;
+          image.format = kDepthFormat;
+          image.tiling = VK_IMAGE_TILING_OPTIMAL;
+          image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+          image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+          image.samples = VK_SAMPLE_COUNT_1_BIT;
+          image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+          Check(vkCreateImage(m_device, &image, nullptr, &depth.image), "vkCreateImage depth");
+          VkMemoryRequirements req{};
+          vkGetImageMemoryRequirements(m_device, depth.image, &req);
+          VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+          alloc.allocationSize = req.size;
+          alloc.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+          AllocateDeviceMemory(alloc, depth.memory, "vkAllocateMemory depth");
+          Check(vkBindImageMemory(m_device, depth.image, depth.memory, 0), "vkBindImageMemory depth");
+          VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+          view.image = depth.image;
+          view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+          view.format = kDepthFormat;
+          view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+          view.subresourceRange.levelCount = 1;
+          view.subresourceRange.layerCount = 1;
+          Check(vkCreateImageView(m_device, &view, nullptr, &depth.view), "vkCreateImageView depth");
+        }
+        catch (...)
+        {
+          if (depth.view)
+            vkDestroyImageView(m_device, depth.view, nullptr);
+          if (depth.image)
+            vkDestroyImage(m_device, depth.image, nullptr);
+          FreeDeviceMemory(depth.memory);
+          depth = DepthResource{};
+          throw;
+        }
+      }
+      VkFramebuffer GetSceneFramebuffer(uint32_t uImage, uint32_t uFrame)
+      {
+        if (m_sceneFramebuffers.size() != m_imageViews.size() * kFrames)
+        {
+          for (VkFramebuffer &fb : m_sceneFramebuffers)
+            if (fb)
+              vkDestroyFramebuffer(m_device, fb, nullptr);
+          m_sceneFramebuffers.assign(m_imageViews.size() * kFrames, VK_NULL_HANDLE);
+        }
+        VkFramebuffer &framebuffer = m_sceneFramebuffers[uImage * kFrames + uFrame];
+        if (!framebuffer)
+        {
+          VkImageView aViews[2] = {m_imageViews[uImage], m_depth[uFrame].view};
+          VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+          fb.renderPass = m_scene3DPass[0];
+          fb.attachmentCount = 2;
+          fb.pAttachments = aViews;
+          fb.width = m_extent.width;
+          fb.height = m_extent.height;
+          fb.layers = 1;
+          Check(vkCreateFramebuffer(m_device, &fb, nullptr, &framebuffer), "vkCreateFramebuffer scene3D");
+        }
+        return framebuffer;
+      }
+      // Allocates (when bindings changed) and binds the storage descriptor set. Unbound or stale slots use the dummy buffer.
+      bool PrepareStorageSet()
+      {
+        if (!m_storageDirty && m_storageSet)
+          return true;
+        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        alloc.descriptorPool = m_storagePools[m_frame];
+        alloc.descriptorSetCount = 1;
+        alloc.pSetLayouts = &m_storageLayout;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        if (vkAllocateDescriptorSets(m_device, &alloc, &set) != VK_SUCCESS)
+        {
+          std::cerr << "[Vulkan] Storage descriptor pool exhausted for this frame; skipping draw\n";
+          return false;
+        }
+        VkDescriptorBufferInfo aInfos[kMaxStorageSlots]{};
+        VkWriteDescriptorSet aWrites[kMaxStorageSlots]{};
+        for (uint32_t i = 0; i < kMaxStorageSlots; ++i)
+        {
+          aInfos[i].buffer = m_dummyStorage.buffer;
+          aInfos[i].offset = 0;
+          aInfos[i].range = m_dummyStorage.size;
+          const BufferRange &range = m_storageRanges[i];
+          auto it = m_buffers.find(range.buffer.id);
+          if (it != m_buffers.end() && it->second.usage == BufferUsage::Storage && range.offset < it->second.size)
+          {
+            aInfos[i].buffer = it->second.buffer;
+            aInfos[i].offset = range.offset;
+            aInfos[i].range = range.size ? std::min<VkDeviceSize>(range.size, it->second.size - range.offset)
+                                         : VK_WHOLE_SIZE;
+          }
+          aWrites[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+          aWrites[i].dstSet = set;
+          aWrites[i].dstBinding = i;
+          aWrites[i].descriptorCount = 1;
+          aWrites[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+          aWrites[i].pBufferInfo = &aInfos[i];
+        }
+        vkUpdateDescriptorSets(m_device, kMaxStorageSlots, aWrites, 0, nullptr);
+        vkCmdBindDescriptorSets(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout3D, 0, 1, &set, 0, nullptr);
+        m_storageSet = set;
+        m_storageDirty = false;
+        return true;
+      }
+      VkPipeline CreatePipeline3DObject(const Pipeline3DResource &resource)
+      {
+        const PipelineDesc3D &desc = resource.desc;
+        VkShaderModule vs = CreateShaderModule(resource.vertexPath), fs = VK_NULL_HANDLE;
+        try
+        {
+          fs = CreateShaderModule(resource.fragmentPath);
+        }
+        catch (...)
+        {
+          vkDestroyShaderModule(m_device, vs, nullptr);
+          throw;
+        }
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vs;
+        stages[0].pName = "main";
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fs;
+        stages[1].pName = "main";
+        VkVertexInputBindingDescription binding{0, desc.vertexStride, VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription aAttrs[kMaxVertexAttributes]{};
+        for (uint32_t i = 0; i < desc.attributeCount; ++i)
+        {
+          aAttrs[i].location = desc.attributes[i].location;
+          aAttrs[i].binding = 0;
+          aAttrs[i].offset = desc.attributes[i].offset;
+          switch (desc.attributes[i].format)
+          {
+          case VertexFormat::Float1:
+            aAttrs[i].format = VK_FORMAT_R32_SFLOAT;
+            break;
+          case VertexFormat::Float2:
+            aAttrs[i].format = VK_FORMAT_R32G32_SFLOAT;
+            break;
+          case VertexFormat::Float3:
+            aAttrs[i].format = VK_FORMAT_R32G32B32_SFLOAT;
+            break;
+          case VertexFormat::Float4:
+            aAttrs[i].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+            break;
+          case VertexFormat::UByte4Norm:
+            aAttrs[i].format = VK_FORMAT_R8G8B8A8_UNORM;
+            break;
+          }
+        }
+        VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        vi.vertexBindingDescriptionCount = 1;
+        vi.pVertexBindingDescriptions = &binding;
+        vi.vertexAttributeDescriptionCount = desc.attributeCount;
+        vi.pVertexAttributeDescriptions = aAttrs;
+        VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        vp.viewportCount = 1;
+        vp.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rs.polygonMode = (desc.raster.wireframe && m_wireframeSupported) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+        rs.lineWidth = 1.0f;
+        rs.cullMode = desc.raster.cull == CullMode::Back    ? VK_CULL_MODE_BACK_BIT
+                      : desc.raster.cull == CullMode::Front ? VK_CULL_MODE_FRONT_BIT
+                                                            : VK_CULL_MODE_NONE;
+        // CCW stays the front face because the negative viewport height already compensates the Y flip.
+        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        const bool bDepth = desc.depth.format != DepthFormat::None;
+        VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        ds.depthTestEnable = (bDepth && desc.depth.test) ? VK_TRUE : VK_FALSE;
+        ds.depthWriteEnable = (bDepth && desc.depth.write) ? VK_TRUE : VK_FALSE;
+        static const VkCompareOp aCompare[] = {VK_COMPARE_OP_NEVER,          VK_COMPARE_OP_LESS,
+                                               VK_COMPARE_OP_EQUAL,          VK_COMPARE_OP_LESS_OR_EQUAL,
+                                               VK_COMPARE_OP_GREATER,        VK_COMPARE_OP_NOT_EQUAL,
+                                               VK_COMPARE_OP_GREATER_OR_EQUAL, VK_COMPARE_OP_ALWAYS};
+        ds.depthCompareOp = aCompare[(size_t)desc.depth.compare];
+        VkPipelineColorBlendAttachmentState blend{};
+        blend.colorWriteMask = 0xf;
+        if (desc.raster.blend != BlendMode::Opaque)
+        {
+          blend.blendEnable = VK_TRUE;
+          blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+          blend.dstColorBlendFactor =
+              desc.raster.blend == BlendMode::Additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+          blend.colorBlendOp = VK_BLEND_OP_ADD;
+          blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+          blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+          blend.alphaBlendOp = VK_BLEND_OP_ADD;
+        }
+        VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        cb.attachmentCount = 1;
+        cb.pAttachments = &blend;
+        VkDynamicState aDynamic[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dyn.dynamicStateCount = 2;
+        dyn.pDynamicStates = aDynamic;
+        VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        info.stageCount = 2;
+        info.pStages = stages;
+        info.pVertexInputState = &vi;
+        info.pInputAssemblyState = &ia;
+        info.pViewportState = &vp;
+        info.pRasterizationState = &rs;
+        info.pMultisampleState = &ms;
+        info.pDepthStencilState = &ds;
+        info.pColorBlendState = &cb;
+        info.pDynamicState = &dyn;
+        info.layout = m_layout3D;
+        info.renderPass = m_scene3DPass[0];
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkResult result = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+        vkDestroyShaderModule(m_device, vs, nullptr);
+        vkDestroyShaderModule(m_device, fs, nullptr);
+        Check(result, "vkCreateGraphicsPipelines 3D");
+        return pipeline;
+      }
 
       VkCommandBuffer AllocateCommand()
       {
@@ -1797,14 +2599,23 @@ namespace render
           q.pQueuePriorities = &priority;
           queues.push_back(q);
         }
-        const char *ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        std::vector<const char *> ext = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        // 3D RHI (F0-03): negative viewport height (Y flip) needs VK_KHR_maintenance1 (core in 1.1) because the
+        // instance is created as Vulkan 1.0. Without it the 3D path is disabled, 2D keeps working.
+        m_negativeViewport = SupportsDeviceExtension(m_physical, VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+        if (m_negativeViewport)
+          ext.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
+        VkPhysicalDeviceFeatures supported{};
+        vkGetPhysicalDeviceFeatures(m_physical, &supported);
+        m_wireframeSupported = supported.fillModeNonSolid == VK_TRUE;
         VkPhysicalDeviceFeatures features{};
+        features.fillModeNonSolid = supported.fillModeNonSolid;
         VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         info.queueCreateInfoCount = (uint32_t)queues.size();
         info.pQueueCreateInfos = queues.data();
         info.pEnabledFeatures = &features;
-        info.enabledExtensionCount = 1;
-        info.ppEnabledExtensionNames = ext;
+        info.enabledExtensionCount = (uint32_t)ext.size();
+        info.ppEnabledExtensionNames = ext.data();
         Check(vkCreateDevice(m_physical, &info, nullptr, &m_device), "vkCreateDevice");
         vkGetDeviceQueue(m_device, m_families.graphics, 0, &m_graphicsQueue);
         vkGetDeviceQueue(m_device, m_families.present, 0, &m_presentQueue);
@@ -1919,16 +2730,18 @@ namespace render
           Check(vkCreateImageView(m_device, &view, nullptr, &m_imageViews[i]), "vkCreateImageView swapchain");
         }
       }
-      VkRenderPass CreateRenderPass(VkFormat format, VkImageLayout finalLayout)
+      VkRenderPass CreateRenderPass(VkFormat format, VkImageLayout finalLayout,
+                                    VkImageLayout initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                    VkAttachmentLoadOp loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR)
       {
         VkAttachmentDescription color{};
         color.format = format;
         color.samples = VK_SAMPLE_COUNT_1_BIT;
-        color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        color.loadOp = loadOp;
         color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        color.initialLayout = initialLayout;
         color.finalLayout = finalLayout;
         VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
         VkSubpassDescription sub{};
@@ -1942,7 +2755,7 @@ namespace render
                                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         aDependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         aDependencies[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-        aDependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        aDependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         aDependencies[1].srcSubpass = 0;
         aDependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
         aDependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -2246,7 +3059,7 @@ namespace render
                                                        : m_pipelines[(int)m_blendMode];
         VkPipelineLayout layout = m_pipelineLayout;
         auto si = m_shaders.find(m_activeShader);
-        if (m_activeShader && si != m_shaders.end())
+        if (m_activeShader && si != m_shaders.end() && si->second.pipelines[0])
         {
           pipeline = m_renderTargetRecording ? si->second.targetPipelines[(int)m_blendMode]
                                              : si->second.pipelines[(int)m_blendMode];
@@ -2272,7 +3085,7 @@ namespace render
       }
       void Flush()
       {
-        if (!m_recording || m_vertices.empty())
+        if (!m_recording || m_scene3DActive || m_vertices.empty())
           return;
         if (m_vertexCount != m_vertices.size())
           m_vertexCount = m_vertices.size();
@@ -2399,8 +3212,7 @@ namespace render
         const uint64_t retireRt = m_renderTargetRecording ? m_rtSubmitSerial + 1 : m_rtSubmitSerial;
         if (retireScreen <= m_completedScreenSerial && retireRt <= m_completedRtSerial)
         {
-          DestroyShaderResource(entry.shader);
-          DestroyTextureResource(entry.texture);
+          DestroyDeferred(entry);
           return;
         }
         entry.screenSerial = retireScreen;
@@ -2422,18 +3234,14 @@ namespace render
           DeferredDelete &front = m_deferredDeletes.front();
           if (front.screenSerial > m_completedScreenSerial || front.rtSerial > m_completedRtSerial)
             break;
-          DestroyShaderResource(front.shader);
-          DestroyTextureResource(front.texture);
+          DestroyDeferred(front);
           m_deferredDeletes.pop_front();
         }
       }
       void FlushAllDeferredDeletes()
       {
         for (DeferredDelete &entry : m_deferredDeletes)
-        {
-          DestroyShaderResource(entry.shader);
-          DestroyTextureResource(entry.texture);
-        }
+          DestroyDeferred(entry);
         m_deferredDeletes.clear();
       }
 #ifdef __ANDROID__
@@ -2661,6 +3469,7 @@ namespace render
 #endif
       void DestroySwapchainResources()
       {
+        DestroySwapchainResources3D();
         for (auto fb : m_framebuffers)
           vkDestroyFramebuffer(m_device, fb, nullptr);
         m_framebuffers.clear();
@@ -2751,16 +3560,20 @@ namespace render
           }
           m_screenRenderPass = CreateRenderPass(m_format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
           CreateScreenPipelines();
+          if (m_3dReady)
+            Rebuild3DForFormat();
           for (auto &pair : m_shaders)
           {
+            const bool bHad2DPipelines = pair.second.pipelines[0] != VK_NULL_HANDLE;
             for (auto &p : pair.second.pipelines)
             {
               if (p)
                 vkDestroyPipeline(m_device, p, nullptr);
               p = VK_NULL_HANDLE;
             }
-            for (int i = 0; i < 3; ++i)
-              pair.second.pipelines[i] =
+            if (bHad2DPipelines)
+              for (int i = 0; i < 3; ++i)
+                pair.second.pipelines[i] =
                   CreateGraphicsPipeline(pair.second.vertexPath, pair.second.fragmentPath, m_screenRenderPass,
                                          m_pipelineLayout, true, (BlendMode)i);
           }

@@ -226,4 +226,38 @@ if(ENGINE_BUILD_TESTS)
   endif()
 
   add_test(NAME scene_tests COMMAND test_scene)
+  add_executable(test_render_ring
+    tests/render/test_ring.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+
+  target_link_libraries(test_render_ring PRIVATE
+    engine_core
+    Catch2::Catch2WithMain
+  )
+
+  target_compile_features(test_render_ring PRIVATE cxx_std_20)
+  set_target_properties(test_render_ring PROPERTIES CXX_EXTENSIONS OFF)
+
+  if(MSVC)
+    target_compile_options(test_render_ring PRIVATE
+      /W4
+      /permissive-
+      /EHs-c-
+      /GR-
+    )
+    target_compile_definitions(test_render_ring PRIVATE
+      _HAS_EXCEPTIONS=0
+    )
+  else()
+    target_compile_options(test_render_ring PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+      -fno-exceptions
+      -fno-rtti
+    )
+  endif()
+
+  add_test(NAME render_ring_tests COMMAND test_render_ring)
 endif()

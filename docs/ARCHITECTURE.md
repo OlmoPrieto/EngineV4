@@ -81,3 +81,9 @@
 - **Materiales (`.mat`):** Asset propio en JSON con parámetros PBR, índices de textura y estado de render.
 - **Partículas (`.psy`):** Extensión reservada y registrada en el `AssetManager` para el futuro sistema de partículas GPU/CPU.
 - **Audio (Reservado):** Interfaz `IAudioBackend` (NullBackend por defecto), `AudioClipHandle` y componentes `AudioSource`/`AudioListener` contemplados en el registro de tipos del ECS para futura implementación sin refactorizar escenas.
+
+## RHI 3D (F0-03, contrato en `include/render/Rhi3D.h`)
+- **Depth:** `DepthFormat::D32Float`, `CompareOp::GreaterOrEqual` por defecto, clear a `kReverseZClearDepth = 0.0f`. `BeginScene3D` crea/limpia el depth attachment; el estado de depth y raster se hornea en `Pipeline3D` (`PipelineDesc3D`).
+- **Culling:** front-face siempre CCW; `CullMode::Back` por defecto. Vulkan compensa Y con viewport negativo, sin cambiar el winding.
+- **Buffers:** `Buffer` (handle opaco `id`) con `BufferUsage` Vertex/Index/Storage. `BufferDesc::ring` crea un ring persistentemente mapeado con `kMaxFramesInFlight = 2` regiones; `RingAllocate` sub-asigna con alineacion `max(req, kRingMinAlignment = 256)`, devuelve alloc invalida si se agota (sin crecimiento implicito) y la region se resetea en `BeginFrame`.
+- **Compatibilidad:** todo se anade a `IRenderDevice` como virtuales con default no-op, asi raylib/headless compilan sin cambios. `Rhi3D.h` no incluye tipos Vulkan/Metal.

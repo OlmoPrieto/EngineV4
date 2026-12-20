@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Rhi3D.h"
 #include "render/Shader.h"
 #include "render/Texture.h"
 #include "render/Types.h"
@@ -158,6 +159,52 @@ namespace render
     {
     }
     virtual void DestroyShader(Shader)
+    {
+    }
+    // ---- 3D (F0-03). All defaulted so raylib/headless backends keep compiling (no-op / invalid). ----
+    // Buffers: BufferDesc::ring creates a persistently mapped ring with kMaxFramesInFlight regions.
+    virtual Buffer CreateBuffer(const BufferDesc &)
+    {
+      return {};
+    }
+    virtual void DestroyBuffer(Buffer)
+    {
+    }
+    // Sub-allocates from the current frame region (offset aligned to max(uAlignment, kRingMinAlignment)).
+    // The region is reset automatically in BeginFrame once the GPU has finished that frame slot.
+    virtual RingAllocation RingAllocate(Buffer, std::uint32_t /*uSize*/, std::uint32_t /*uAlignment*/ = 16)
+    {
+      return {};
+    }
+    // Pipelines bake DepthState + RasterState; CreatePipeline3D returns an invalid handle if unsupported.
+    virtual Pipeline3D CreatePipeline3D(const PipelineDesc3D &)
+    {
+      return {};
+    }
+    virtual void DestroyPipeline3D(Pipeline3D)
+    {
+    }
+    // Starts 3D rendering into the current target with a D32Float depth attachment cleared to
+    // kReverseZClearDepth. Must be paired with EndScene3D inside BeginFrame/EndFrame.
+    virtual bool BeginScene3D(Color)
+    {
+      return false;
+    }
+    virtual void EndScene3D()
+    {
+    }
+    virtual void BindPipeline3D(Pipeline3D)
+    {
+    }
+    // Storage buffer slot bound for the next draws (set index/binding chosen by the backend, slot is 0-based).
+    virtual void BindStorageBuffer(std::uint32_t /*uSlot*/, const BufferRange &)
+    {
+    }
+    // Small per-draw constants (<= 128 bytes): push constants (Vulkan) / setBytes (Metal).
+    virtual void SetPushConstants(const void *, std::uint32_t /*uSize*/)
+    {
+    }
+    virtual void DrawIndexed(const DrawIndexedDesc &)
     {
     }
     virtual void *NativeWindow() const = 0;

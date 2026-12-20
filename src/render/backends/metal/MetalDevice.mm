@@ -11,6 +11,7 @@
 #include <dispatch/dispatch.h>
 
 #include "render/RenderDevice.h"
+#include "render/RingAllocator.h"
 #include "render/Texture.h"
 #include "render/Window.h"
 #include "../../core/DefaultFont.h"
@@ -275,9 +276,34 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
     struct ShaderResource
     {
+      // Entry points (and their libraries) are kept so 2D batcher pipelines (UseShader) and 3D pipelines
+      // (CreatePipeline3D) can both be built on demand from the same Shader handle.
+      id<MTLLibrary> pVertexLib = nil;
+      id<MTLLibrary> pFragmentLib = nil;
+      id<MTLFunction> pVertexFn = nil;
+      id<MTLFunction> pFragmentFn = nil;
       std::array<id<MTLRenderPipelineState>, 3> apPipelines{};
       std::array<id<MTLRenderPipelineState>, 3> apTargetPipelines{};
       std::array<float, 28> afUniforms{};
+    };
+
+    // 3D RHI (F0-03). Buffers use shared storage (persistently mapped for rings).
+    struct BufferResource
+    {
+      id<MTLBuffer> pBuffer = nil;
+      void *pMapped = nullptr;
+      uint32_t uSize = 0;
+      BufferUsage eUsage = BufferUsage::Vertex;
+      bool bRing = false;
+      CRingAllocator oAllocator{};
+    };
+
+    struct Pipeline3DResource
+    {
+      id<MTLRenderPipelineState> pPipeline = nil;
+      id<MTLDepthStencilState> pDepthState = nil;
+      MTLCullMode eCull = MTLCullModeBack;
+      bool bWireframe = false;
     };
 
     struct PushData
@@ -469,6 +495,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           }
 
           FlushAllDeferredDeletes();
+          Destroy3DResources();
 
           for (auto &oPair : m_dctShaders)
             DestroyShaderResource(oPair.second);
@@ -617,6 +644,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             bAcquiredSemaphore = true;
             m_bFrameSemaphoreHeld = true;
             CollectDeferredDeletes();
+            BeginFrame3D();
 
             id<CAMetalDrawable> pDrawable = [m_pMetalLayer nextDrawable];
             if (!pDrawable)
@@ -681,6 +709,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           bool bCommitted = false;
           try
           {
+            if (m_bScene3DActive)
+              EndScene3D();
             Flush();
             [m_pActiveEncoder endEncoding];
             [m_pActiveCommandBuffer presentDrawable:m_pCurrentDrawable];
@@ -732,7 +762,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       void DrawTriangle() override
       {
-        if (!m_bRecording || m_bRenderTargetRecording || !m_pTrianglePipeline)
+        if (!m_bRecording || m_bRenderTargetRecording || m_bScene3DActive || !m_pTrianglePipeline)
           return;
         Flush();
         SetViewportAndScissor();
@@ -1455,18 +1485,16 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             pFragmentFn = FindShaderFunction(pFragmentLib, MTLFunctionTypeFragment,
                                              {"SpriteFragmentMain", "FragmentMain", "fragmentMain", "main0"});
 
-            for (int iBlend = 0; iBlend < 3; ++iBlend)
-            {
-              oShader.apPipelines[iBlend] = CreateGraphicsPipeline(pVertexFn, pFragmentFn, kScreenPixelFormat, true,
-                                                                   (BlendMode)iBlend);
-              oShader.apTargetPipelines[iBlend] = CreateGraphicsPipeline(pVertexFn, pFragmentFn, kTargetPixelFormat,
-                                                                         true, (BlendMode)iBlend);
-            }
-
-            ENGINEV4_RELEASE(pVertexFn);
-            ENGINEV4_RELEASE(pFragmentFn);
-            ENGINEV4_RELEASE(pVertexLib);
-            ENGINEV4_RELEASE(pFragmentLib);
+            // Ownership of the entry points and libraries moves into the resource. The 2D batcher pipelines are
+            // built lazily in UseShader so shaders meant for the 3D RHI never need the sprite vertex layout.
+            oShader.pVertexLib = pVertexLib;
+            oShader.pFragmentLib = pFragmentLib;
+            oShader.pVertexFn = pVertexFn;
+            oShader.pFragmentFn = pFragmentFn;
+            pVertexLib = nil;
+            pFragmentLib = nil;
+            pVertexFn = nil;
+            pFragmentFn = nil;
 
             const uint64_t uId = ++m_uNextShader;
             m_dctShaders.emplace(uId, std::move(oShader));
@@ -1493,6 +1521,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         Flush();
         m_uActiveShader = m_dctShaders.count(oShader.id) ? oShader.id : 0;
+        if (m_uActiveShader && !EnsureShaderPipelines(m_dctShaders[m_uActiveShader]))
+          m_uActiveShader = 0;
       }
 
       void SetUniform(Shader oShader, const char *pName, float fValue) override
@@ -1532,6 +1562,333 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         {
           std::cerr << "[Metal] DestroyShader error: " << oError.what() << '\n';
         }
+      }
+
+      // ---- 3D RHI (F0-03) -------------------------------------------------------------------------
+      // MSL binding contract (see assets/shaders/mesh.metal): buffer(0) vertex stream, buffer(1 + slot)
+      // storage buffers, buffer(8) push constants.
+      Buffer CreateBuffer(const BufferDesc &oDesc) override
+      {
+        if (!m_bReady || oDesc.size == 0)
+          return {};
+        @autoreleasepool
+        {
+          BufferResource oResource{};
+          oResource.eUsage = oDesc.usage;
+          oResource.bRing = oDesc.ring;
+          if (oDesc.ring)
+          {
+            if (!oResource.oAllocator.Initialize(oDesc.size, kFrames))
+              return {};
+            oResource.oAllocator.BeginFrame(m_uFrame);
+            oResource.uSize = oResource.oAllocator.TotalSize();
+            // Rings are CPU write-only, so write-combined memory is the fastest choice.
+            oResource.pBuffer = [m_pDevice newBufferWithLength:oResource.uSize
+                                                       options:MTLResourceStorageModeShared |
+                                                               MTLResourceCPUCacheModeWriteCombined];
+          }
+          else
+          {
+            oResource.uSize = oDesc.size;
+            oResource.pBuffer = oDesc.initialData
+                                    ? [m_pDevice newBufferWithBytes:oDesc.initialData
+                                                             length:oDesc.size
+                                                            options:MTLResourceStorageModeShared]
+                                    : [m_pDevice newBufferWithLength:oDesc.size options:MTLResourceStorageModeShared];
+          }
+          if (!oResource.pBuffer)
+          {
+            std::cerr << "[Metal] CreateBuffer failed to allocate " << oResource.uSize << " bytes\n";
+            return {};
+          }
+          oResource.pMapped = [oResource.pBuffer contents];
+          Buffer oHandle{};
+          oHandle.id = ++m_uNextBuffer;
+          oHandle.size = oResource.uSize;
+          oHandle.usage = oDesc.usage;
+          oHandle.ring = oDesc.ring;
+          m_dctBuffers.emplace(oHandle.id, std::move(oResource));
+          return oHandle;
+        }
+      }
+
+      void DestroyBuffer(Buffer oBuffer) override
+      {
+        auto it = m_dctBuffers.find(oBuffer.id);
+        if (it == m_dctBuffers.end())
+          return;
+        // Command buffers retain the resources they reference, so releasing here is safe for in-flight work.
+        if (it->second.pBuffer)
+          ENGINEV4_RELEASE(it->second.pBuffer);
+        m_dctBuffers.erase(it);
+      }
+
+      RingAllocation RingAllocate(Buffer oBuffer, std::uint32_t uSize, std::uint32_t uAlignment) override
+      {
+        // The frame region is only writable once BeginFrame waited for this slot's semaphore.
+        if (!m_bRecording || m_bRenderTargetRecording)
+          return {};
+        auto it = m_dctBuffers.find(oBuffer.id);
+        if (it == m_dctBuffers.end() || !it->second.bRing)
+          return {};
+        const std::uint32_t uOffset = it->second.oAllocator.Allocate(uSize, uAlignment);
+        if (uOffset == CRingAllocator::kInvalidOffset)
+          return {};
+        RingAllocation oAllocation{};
+        oAllocation.buffer = oBuffer;
+        oAllocation.offset = uOffset;
+        oAllocation.size = uSize;
+        oAllocation.pData = static_cast<char *>(it->second.pMapped) + uOffset;
+        return oAllocation;
+      }
+
+      Pipeline3D CreatePipeline3D(const PipelineDesc3D &oDesc) override
+      {
+        if (!m_bReady || oDesc.vertexStride == 0 || oDesc.attributeCount > kMaxVertexAttributes)
+          return {};
+        auto oShaderIt = m_dctShaders.find(oDesc.shader.id);
+        if (oShaderIt == m_dctShaders.end() || !oShaderIt->second.pVertexFn || !oShaderIt->second.pFragmentFn)
+          return {};
+        @autoreleasepool
+        {
+          Pipeline3DResource oResource{};
+          try
+          {
+            MTLRenderPipelineDescriptor *pDesc = [[MTLRenderPipelineDescriptor alloc] init];
+            pDesc.vertexFunction = oShaderIt->second.pVertexFn;
+            pDesc.fragmentFunction = oShaderIt->second.pFragmentFn;
+
+            MTLVertexDescriptor *pVertexDesc = [MTLVertexDescriptor vertexDescriptor];
+            for (uint32_t uIndex = 0; uIndex < oDesc.attributeCount; ++uIndex)
+            {
+              const VertexAttribute &oAttr = oDesc.attributes[uIndex];
+              MTLVertexFormat eFormat = MTLVertexFormatFloat3;
+              switch (oAttr.format)
+              {
+              case VertexFormat::Float1:
+                eFormat = MTLVertexFormatFloat;
+                break;
+              case VertexFormat::Float2:
+                eFormat = MTLVertexFormatFloat2;
+                break;
+              case VertexFormat::Float3:
+                eFormat = MTLVertexFormatFloat3;
+                break;
+              case VertexFormat::Float4:
+                eFormat = MTLVertexFormatFloat4;
+                break;
+              case VertexFormat::UByte4Norm:
+                eFormat = MTLVertexFormatUChar4Normalized;
+                break;
+              }
+              pVertexDesc.attributes[oAttr.location].format = eFormat;
+              pVertexDesc.attributes[oAttr.location].offset = oAttr.offset;
+              pVertexDesc.attributes[oAttr.location].bufferIndex = 0;
+            }
+            pVertexDesc.layouts[0].stride = oDesc.vertexStride;
+            pVertexDesc.layouts[0].stepRate = 1;
+            pVertexDesc.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
+            pDesc.vertexDescriptor = pVertexDesc;
+
+            MTLRenderPipelineColorAttachmentDescriptor *pColor = pDesc.colorAttachments[0];
+            pColor.pixelFormat = kScreenPixelFormat;
+            pColor.writeMask = MTLColorWriteMaskAll;
+            if (oDesc.raster.blend != BlendMode::Opaque)
+            {
+              pColor.blendingEnabled = YES;
+              pColor.rgbBlendOperation = MTLBlendOperationAdd;
+              pColor.alphaBlendOperation = MTLBlendOperationAdd;
+              pColor.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+              pColor.destinationRGBBlendFactor = oDesc.raster.blend == BlendMode::Additive
+                                                     ? MTLBlendFactorOne
+                                                     : MTLBlendFactorOneMinusSourceAlpha;
+              pColor.sourceAlphaBlendFactor = MTLBlendFactorOne;
+              pColor.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+            }
+            // The 3D pass always has a Depth32Float attachment, so every 3D pipeline declares it.
+            pDesc.depthAttachmentPixelFormat = kDepthPixelFormat;
+
+            NSError *pError = nil;
+            oResource.pPipeline = [m_pDevice newRenderPipelineStateWithDescriptor:pDesc error:&pError];
+            ENGINEV4_RELEASE(pDesc);
+            if (!oResource.pPipeline)
+            {
+              const char *pReason = pError ? [[pError localizedDescription] UTF8String] : "pipeline creation failed";
+              throw std::runtime_error(std::string("Failed to create Metal 3D pipeline: ") + pReason);
+            }
+
+            static const MTLCompareFunction aeCompare[] = {
+                MTLCompareFunctionNever,        MTLCompareFunctionLess,         MTLCompareFunctionEqual,
+                MTLCompareFunctionLessEqual,    MTLCompareFunctionGreater,      MTLCompareFunctionNotEqual,
+                MTLCompareFunctionGreaterEqual, MTLCompareFunctionAlways};
+            const bool bDepth = oDesc.depth.format != DepthFormat::None;
+            MTLDepthStencilDescriptor *pDepthDesc = [[MTLDepthStencilDescriptor alloc] init];
+            pDepthDesc.depthCompareFunction =
+                (bDepth && oDesc.depth.test) ? aeCompare[(size_t)oDesc.depth.compare] : MTLCompareFunctionAlways;
+            pDepthDesc.depthWriteEnabled = (bDepth && oDesc.depth.write) ? YES : NO;
+            oResource.pDepthState = [m_pDevice newDepthStencilStateWithDescriptor:pDepthDesc];
+            ENGINEV4_RELEASE(pDepthDesc);
+            if (!oResource.pDepthState)
+              throw std::runtime_error("Failed to create Metal depth-stencil state");
+
+            oResource.eCull = oDesc.raster.cull == CullMode::Back    ? MTLCullModeBack
+                              : oDesc.raster.cull == CullMode::Front ? MTLCullModeFront
+                                                                      : MTLCullModeNone;
+            oResource.bWireframe = oDesc.raster.wireframe;
+            const uint64_t uId = ++m_uNextPipeline3D;
+            m_dctPipelines3D.emplace(uId, std::move(oResource));
+            return {uId};
+          }
+          catch (const std::exception &oError)
+          {
+            DestroyPipeline3DResource(oResource);
+            std::cerr << "[Metal] CreatePipeline3D error: " << oError.what() << '\n';
+            return {};
+          }
+        }
+      }
+
+      void DestroyPipeline3D(Pipeline3D oPipeline) override
+      {
+        auto it = m_dctPipelines3D.find(oPipeline.id);
+        if (it == m_dctPipelines3D.end())
+          return;
+        if (m_uBoundPipeline3D == oPipeline.id)
+          m_uBoundPipeline3D = 0;
+        DestroyPipeline3DResource(it->second);
+        m_dctPipelines3D.erase(it);
+      }
+
+      bool BeginScene3D(Color oClear) override
+      {
+        if (!m_bReady || !m_bRecording || m_bRenderTargetRecording || m_bScene3DActive || !m_pActiveCommandBuffer ||
+            !m_pCurrentDrawable)
+          return false;
+        @autoreleasepool
+        {
+          try
+          {
+            Flush();
+            EnsureDepthTexture(m_uFrame);
+            // alpha == 0 keeps the 2D content already drawn this frame; otherwise the color is cleared.
+            const bool bClearColor = oClear.a != 0;
+            MTLRenderPassDescriptor *pPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+            pPassDesc.colorAttachments[0].texture = m_pCurrentDrawable.texture;
+            pPassDesc.colorAttachments[0].loadAction = bClearColor ? MTLLoadActionClear : MTLLoadActionLoad;
+            pPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+            pPassDesc.colorAttachments[0].clearColor =
+                MTLClearColorMake(oClear.r / 255.0, oClear.g / 255.0, oClear.b / 255.0, oClear.a / 255.0);
+            pPassDesc.depthAttachment.texture = m_apDepthTextures[m_uFrame];
+            pPassDesc.depthAttachment.loadAction = MTLLoadActionClear;
+            pPassDesc.depthAttachment.storeAction = MTLStoreActionDontCare;
+            pPassDesc.depthAttachment.clearDepth = kReverseZClearDepth;
+            ReplaceActiveEncoder(pPassDesc);
+
+            // Metal NDC already has +Y up and z in [0, 1]; CCW front faces match the Vulkan path.
+            const MTLViewport oViewport{0.0, 0.0, (double)m_uTargetWidth, (double)m_uTargetHeight, 0.0, 1.0};
+            [m_pActiveEncoder setViewport:oViewport];
+            const MTLScissorRect oScissor{0, 0, m_uTargetWidth, m_uTargetHeight};
+            [m_pActiveEncoder setScissorRect:oScissor];
+            [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+            m_bScene3DActive = true;
+            m_uBoundPipeline3D = 0;
+            return true;
+          }
+          catch (const std::exception &oError)
+          {
+            std::cerr << "[Metal] BeginScene3D error: " << oError.what() << '\n';
+            return false;
+          }
+        }
+      }
+
+      void EndScene3D() override
+      {
+        if (!m_bScene3DActive)
+          return;
+        @autoreleasepool
+        {
+          m_bScene3DActive = false;
+          m_uBoundPipeline3D = 0;
+          // Resume the 2D pass on the same drawable, preserving what was drawn so far.
+          MTLRenderPassDescriptor *pPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+          pPassDesc.colorAttachments[0].texture = m_pCurrentDrawable.texture;
+          pPassDesc.colorAttachments[0].loadAction = MTLLoadActionLoad;
+          pPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+          try
+          {
+            ReplaceActiveEncoder(pPassDesc);
+          }
+          catch (const std::exception &oError)
+          {
+            std::cerr << "[Metal] EndScene3D error: " << oError.what() << '\n';
+          }
+        }
+      }
+
+      void BindPipeline3D(Pipeline3D oPipeline) override
+      {
+        if (!m_bScene3DActive)
+          return;
+        auto it = m_dctPipelines3D.find(oPipeline.id);
+        if (it == m_dctPipelines3D.end())
+          return;
+        [m_pActiveEncoder setRenderPipelineState:it->second.pPipeline];
+        [m_pActiveEncoder setDepthStencilState:it->second.pDepthState];
+        [m_pActiveEncoder setCullMode:it->second.eCull];
+        [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+        [m_pActiveEncoder setTriangleFillMode:it->second.bWireframe ? MTLTriangleFillModeLines
+                                                                    : MTLTriangleFillModeFill];
+        m_uBoundPipeline3D = oPipeline.id;
+      }
+
+      void BindStorageBuffer(std::uint32_t uSlot, const BufferRange &oRange) override
+      {
+        if (!m_bScene3DActive || uSlot >= kMaxStorageSlots)
+          return;
+        auto it = m_dctBuffers.find(oRange.buffer.id);
+        if (it == m_dctBuffers.end() || it->second.eUsage != BufferUsage::Storage || oRange.offset >= it->second.uSize)
+          return;
+        [m_pActiveEncoder setVertexBuffer:it->second.pBuffer offset:oRange.offset atIndex:kStorageBufferBaseIndex + uSlot];
+        [m_pActiveEncoder setFragmentBuffer:it->second.pBuffer
+                                     offset:oRange.offset
+                                    atIndex:kStorageBufferBaseIndex + uSlot];
+      }
+
+      void SetPushConstants(const void *pData, std::uint32_t uSize) override
+      {
+        if (!m_bScene3DActive || !pData || uSize == 0 || uSize > kMaxPushConstantBytes || (uSize & 3u) != 0)
+          return;
+        [m_pActiveEncoder setVertexBytes:pData length:uSize atIndex:kPushConstantIndex];
+        [m_pActiveEncoder setFragmentBytes:pData length:uSize atIndex:kPushConstantIndex];
+      }
+
+      void DrawIndexed(const DrawIndexedDesc &oDesc) override
+      {
+        if (!m_bScene3DActive || !m_uBoundPipeline3D || oDesc.indexCount == 0 || oDesc.instanceCount == 0)
+          return;
+        auto oVertexIt = m_dctBuffers.find(oDesc.vertices.buffer.id);
+        auto oIndexIt = m_dctBuffers.find(oDesc.indices.buffer.id);
+        if (oVertexIt == m_dctBuffers.end() || oIndexIt == m_dctBuffers.end() ||
+            oVertexIt->second.eUsage != BufferUsage::Vertex || oIndexIt->second.eUsage != BufferUsage::Index ||
+            oDesc.vertices.offset >= oVertexIt->second.uSize || oDesc.indices.offset >= oIndexIt->second.uSize)
+          return;
+        const uint32_t uIndexBytes = oDesc.indexType == IndexType::U16 ? 2u : 4u;
+        if ((uint64_t)oDesc.indices.offset + (uint64_t)oDesc.indexCount * uIndexBytes > oIndexIt->second.uSize)
+        {
+          std::cerr << "[Metal] DrawIndexed index range exceeds the index buffer\n";
+          return;
+        }
+        [m_pActiveEncoder setVertexBuffer:oVertexIt->second.pBuffer offset:oDesc.vertices.offset atIndex:0];
+        [m_pActiveEncoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                                     indexCount:oDesc.indexCount
+                                      indexType:oDesc.indexType == IndexType::U16 ? MTLIndexTypeUInt16
+                                                                                  : MTLIndexTypeUInt32
+                                    indexBuffer:oIndexIt->second.pBuffer
+                              indexBufferOffset:oDesc.indices.offset
+                                  instanceCount:oDesc.instanceCount
+                                     baseVertex:oDesc.baseVertex
+                                   baseInstance:0];
       }
 
     private:
@@ -1612,6 +1969,136 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       bool m_bRtSemaphoreHeld = false;
       bool m_bTargetFlip = false;
       bool m_bShouldClose = false;
+
+      // 3D RHI state (F0-03).
+      static constexpr MTLPixelFormat kDepthPixelFormat = MTLPixelFormatDepth32Float;
+      static constexpr uint32_t kMaxStorageSlots = 4;
+      static constexpr uint32_t kStorageBufferBaseIndex = 1;
+      static constexpr uint32_t kPushConstantIndex = 8;
+      static constexpr uint32_t kMaxPushConstantBytes = 128;
+      id<MTLTexture> m_apDepthTextures[kFrames]{};
+      std::unordered_map<uint64_t, BufferResource> m_dctBuffers;
+      std::unordered_map<uint64_t, Pipeline3DResource> m_dctPipelines3D;
+      uint64_t m_uNextBuffer = 0;
+      uint64_t m_uNextPipeline3D = 0;
+      uint64_t m_uBoundPipeline3D = 0;
+      bool m_bScene3DActive = false;
+
+      void DestroyPipeline3DResource(Pipeline3DResource &oResource)
+      {
+        if (oResource.pPipeline)
+          ENGINEV4_RELEASE(oResource.pPipeline);
+        if (oResource.pDepthState)
+          ENGINEV4_RELEASE(oResource.pDepthState);
+        oResource = {};
+      }
+
+      // Builds (once) the 2D batcher pipelines of a user shader.
+      bool EnsureShaderPipelines(ShaderResource &oShader)
+      {
+        if (oShader.apPipelines[0])
+          return true;
+        if (!oShader.pVertexFn || !oShader.pFragmentFn)
+          return false;
+        try
+        {
+          for (int iBlend = 0; iBlend < 3; ++iBlend)
+          {
+            oShader.apPipelines[iBlend] = CreateGraphicsPipeline(oShader.pVertexFn, oShader.pFragmentFn,
+                                                                 kScreenPixelFormat, true, (BlendMode)iBlend);
+            oShader.apTargetPipelines[iBlend] = CreateGraphicsPipeline(oShader.pVertexFn, oShader.pFragmentFn,
+                                                                       kTargetPixelFormat, true, (BlendMode)iBlend);
+          }
+          return true;
+        }
+        catch (const std::exception &oError)
+        {
+          for (auto &pPipeline : oShader.apPipelines)
+          {
+            if (pPipeline)
+              ENGINEV4_RELEASE(pPipeline);
+            pPipeline = nil;
+          }
+          for (auto &pPipeline : oShader.apTargetPipelines)
+          {
+            if (pPipeline)
+              ENGINEV4_RELEASE(pPipeline);
+            pPipeline = nil;
+          }
+          std::cerr << "[Metal] Shader pipeline error: " << oError.what() << '\n';
+          return false;
+        }
+      }
+
+      void BeginFrame3D()
+      {
+        m_bScene3DActive = false;
+        m_uBoundPipeline3D = 0;
+        // The frame semaphore was acquired: this slot's ring regions are no longer read by the GPU.
+        for (auto &oPair : m_dctBuffers)
+          if (oPair.second.bRing)
+            oPair.second.oAllocator.BeginFrame(m_uFrame);
+      }
+
+      void EnsureDepthTexture(uint32_t uFrame)
+      {
+        if (m_apDepthTextures[uFrame] && m_apDepthTextures[uFrame].width == m_uTargetWidth &&
+            m_apDepthTextures[uFrame].height == m_uTargetHeight)
+          return;
+        if (m_apDepthTextures[uFrame])
+        {
+          ENGINEV4_RELEASE(m_apDepthTextures[uFrame]);
+          m_apDepthTextures[uFrame] = nil;
+        }
+        MTLTextureDescriptor *pDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kDepthPixelFormat
+                                                                                         width:m_uTargetWidth
+                                                                                        height:m_uTargetHeight
+                                                                                     mipmapped:NO];
+        pDesc.usage = MTLTextureUsageRenderTarget;
+        pDesc.storageMode = MTLStorageModePrivate;
+        m_apDepthTextures[uFrame] = [m_pDevice newTextureWithDescriptor:pDesc];
+        if (!m_apDepthTextures[uFrame])
+          throw std::runtime_error("Failed to allocate Metal depth texture");
+      }
+
+      // Ends the current encoder and starts a new one on the same command buffer.
+      void ReplaceActiveEncoder(MTLRenderPassDescriptor *pPassDesc)
+      {
+        if (m_pActiveEncoder)
+        {
+          [m_pActiveEncoder endEncoding];
+          ENGINEV4_RELEASE(m_pActiveEncoder);
+          m_pActiveEncoder = nil;
+        }
+        id<MTLRenderCommandEncoder> pEncoder = [m_pActiveCommandBuffer renderCommandEncoderWithDescriptor:pPassDesc];
+        if (!pEncoder)
+          throw std::runtime_error("Failed to create MTLRenderCommandEncoder");
+        m_pActiveEncoder = ENGINEV4_RETAIN(pEncoder);
+      }
+
+      void Destroy3DResources()
+      {
+        m_bScene3DActive = false;
+        m_uBoundPipeline3D = 0;
+        for (auto &oPair : m_dctPipelines3D)
+          DestroyPipeline3DResource(oPair.second);
+        m_dctPipelines3D.clear();
+        for (auto &oPair : m_dctBuffers)
+        {
+          if (oPair.second.pBuffer)
+            ENGINEV4_RELEASE(oPair.second.pBuffer);
+          oPair.second.pBuffer = nil;
+        }
+        m_dctBuffers.clear();
+        for (uint32_t uIndex = 0; uIndex < kFrames; ++uIndex)
+        {
+          if (m_apDepthTextures[uIndex])
+          {
+            ENGINEV4_RELEASE(m_apDepthTextures[uIndex]);
+            m_apDepthTextures[uIndex] = nil;
+          }
+        }
+      }
 
       static void UpdateAtomicMax(std::atomic<uint64_t> &oTarget, uint64_t uValue)
       {
@@ -1874,6 +2361,14 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         for (auto &pPipeline : oResource.apTargetPipelines)
           if (pPipeline)
             ENGINEV4_RELEASE(pPipeline);
+        if (oResource.pVertexFn)
+          ENGINEV4_RELEASE(oResource.pVertexFn);
+        if (oResource.pFragmentFn)
+          ENGINEV4_RELEASE(oResource.pFragmentFn);
+        if (oResource.pVertexLib)
+          ENGINEV4_RELEASE(oResource.pVertexLib);
+        if (oResource.pFragmentLib)
+          ENGINEV4_RELEASE(oResource.pFragmentLib);
         oResource = {};
       }
 
@@ -1989,7 +2484,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         id<MTLRenderPipelineState> pPipeline =
             m_bRenderTargetRecording ? m_apTargetPipelines[(int)m_eBlendMode] : m_apScreenPipelines[(int)m_eBlendMode];
         auto oShaderIt = m_dctShaders.find(m_uActiveShader);
-        if (m_uActiveShader && oShaderIt != m_dctShaders.end())
+        if (m_uActiveShader && oShaderIt != m_dctShaders.end() && oShaderIt->second.apPipelines[0])
         {
           pPipeline = m_bRenderTargetRecording ? oShaderIt->second.apTargetPipelines[(int)m_eBlendMode]
                                                : oShaderIt->second.apPipelines[(int)m_eBlendMode];
@@ -2018,7 +2513,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       void Flush()
       {
-        if (!m_bRecording || m_vctVertices.empty())
+        if (!m_bRecording || m_bScene3DActive || m_vctVertices.empty())
           return;
         if (m_uVertexCount != m_vctVertices.size())
           m_uVertexCount = m_vctVertices.size();
