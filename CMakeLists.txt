@@ -33,6 +33,71 @@ if(ENABLE_ASAN)
 endif()
 
 # ------------------------------------------------------------------------------
+# Third-party mesh importers via CMake FetchContent (fastgltf, ufbx, tinyobjloader)
+# Uses local submodules under dependencies/ when present; falls back to Git fetch.
+# Kept PRIVATE to engine_core so third-party types never leak outside src/assets/.
+# ------------------------------------------------------------------------------
+include(FetchContent)
+
+set(FASTGLTF_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_DOCS OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_CPP_MODULES OFF CACHE BOOL "" FORCE)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf/CMakeLists.txt")
+  FetchContent_Declare(fastgltf
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf"
+  )
+else()
+  FetchContent_Declare(fastgltf
+    GIT_REPOSITORY https://github.com/spnda/fastgltf.git
+    GIT_TAG        main
+    GIT_SHALLOW    TRUE
+  )
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/ufbx/ufbx.c")
+  FetchContent_Declare(ufbx
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/ufbx"
+  )
+else()
+  FetchContent_Declare(ufbx
+    GIT_REPOSITORY https://github.com/ufbx/ufbx.git
+    GIT_TAG        master
+    GIT_SHALLOW    TRUE
+  )
+endif()
+
+set(TINYOBJLOADER_C_ENABLE_FILE_IO ON CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_C_ENABLE_MMAP OFF CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_C_ENABLE_SIMD OFF CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_C_ENABLE_MULTITHREADING OFF CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_BUILD_PHYS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_BUILD_REFINE_LIBRARY OFF CACHE BOOL "" FORCE)
+set(TINYOBJLOADER_C_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/tinyobjloader/CMakeLists.txt")
+  FetchContent_Declare(tinyobjloader
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/tinyobjloader"
+  )
+else()
+  FetchContent_Declare(tinyobjloader
+    GIT_REPOSITORY https://github.com/tinyobjloader/tinyobjloader.git
+    GIT_TAG        release
+    GIT_SHALLOW    TRUE
+  )
+endif()
+
+FetchContent_MakeAvailable(fastgltf ufbx tinyobjloader)
+
+if(NOT TARGET ufbx)
+  add_library(ufbx STATIC "${ufbx_SOURCE_DIR}/ufbx.c")
+  target_include_directories(ufbx SYSTEM PUBLIC "${ufbx_SOURCE_DIR}")
+  add_library(ufbx::ufbx ALIAS ufbx)
+endif()
+
+# ------------------------------------------------------------------------------
 # engine_core: Modular core static library (C++20, no exceptions, no RTTI)
 # ------------------------------------------------------------------------------
 add_library(engine_core STATIC
@@ -53,6 +118,9 @@ add_library(engine_core STATIC
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
+  src/assets/GltfMeshImporter.cpp
+  src/assets/MeshAsset.cpp
+  src/assets/ObjMeshImporter.cpp
   src/scene/SceneComponents.cpp
   src/scene/Transform.cpp
 )
@@ -61,6 +129,31 @@ target_include_directories(engine_core
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+
+target_link_libraries(engine_core
+  PRIVATE
+    fastgltf::fastgltf
+    ufbx::ufbx
+    tinyobjloader_c
+)
+
+# Clang targeting the Windows MSVC ABI omits compiler-rt builtins (e.g. __extendhfsf2
+# required by fastgltf's _Float16 conversions) when CMake links with -nostdlib.
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  execute_process(
+    COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
+    OUTPUT_VARIABLE CLANG_RESOURCE_DIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  find_library(CLANG_RT_BUILTINS
+    NAMES clang_rt.builtins-x86_64 clang_rt.builtins
+    PATHS "${CLANG_RESOURCE_DIR}/lib/windows"
+    NO_DEFAULT_PATH
+  )
+  if(CLANG_RT_BUILTINS)
+    target_link_libraries(engine_core PRIVATE "${CLANG_RT_BUILTINS}")
+  endif()
+endif()
 
 target_compile_features(engine_core PUBLIC cxx_std_20)
 set_target_properties(engine_core PROPERTIES
@@ -157,6 +250,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
   engine_add_test(test_scene       scene_tests            tests/scene/test_scene.cpp)
   engine_add_test(test_assets      assets_tests           tests/assets/test_assets.cpp)
+  engine_add_test(test_mesh_asset     mesh_asset_tests     tests/assets/test_mesh_asset.cpp)
+  engine_add_test(test_mesh_importers mesh_importers_tests tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_render_ring render_ring_tests
     tests/render/test_ring.cpp
     src/render/backends/headless/HeadlessDevice.cpp
