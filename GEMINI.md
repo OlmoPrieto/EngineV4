@@ -186,7 +186,11 @@ Verify changes whenever practical.
 At minimum, when applicable:
 
 - Compile the affected code using MSBuild first, not CMake (only as fallback and only if it exists).
-- Run relevant tests.
+- Run tests efficiently to save time and tokens:
+  - During implementation (`cpp_dev`), run ONLY the tests relevant to the current task using `-R` and quiet mode:
+    `ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
+  - During final verification (`qa_agent`), run the full suite in quiet mode:
+    `ctest --preset debug -Q --output-on-failure` (and `ctest --preset debug-asan -Q --output-on-failure` only if the task has the `[asan]` tag in `docs/PLAN.md`).
 - Inspect compiler warnings and errors.
 - Fix errors caused by the changes.
 - Inspect the Git diff.
