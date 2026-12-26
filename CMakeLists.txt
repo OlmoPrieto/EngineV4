@@ -203,6 +203,7 @@ add_library(engine_core STATIC
   src/assets/ObjMeshImporter.cpp
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
+  src/physics/DynamicBVH.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
@@ -506,5 +507,9 @@ if(ENGINE_BUILD_TESTS)
     src/render/core/PbrPass.cpp
     src/render/core/ShadowPass.cpp
     src/render/backends/headless/HeadlessDevice.cpp
+  )
+
+  engine_add_test(test_dynamic_bvh physics_dynamic_bvh_tests
+    tests/physics/test_dynamic_bvh.cpp
   )
 endif()
