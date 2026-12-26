@@ -542,6 +542,7 @@ namespace render
           m_vertexCount = 0;
           m_bufferOffset = 0;
           m_scissors.clear();
+          m_cpuFrameStart = std::chrono::steady_clock::now();
           return true;
         }
         catch (const std::exception &e)
@@ -598,6 +599,8 @@ namespace render
             RecreateSwapchain();
           else
             Check(result, "vkQueuePresentKHR");
+          m_cpuFrameTimeMs =
+              std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_cpuFrameStart).count();
           m_frame = (m_frame + 1) % kFrames;
           ThrottleFrame();
         }
@@ -691,6 +694,10 @@ namespace render
       float GetFrameTime() const override
       {
         return m_frameTime;
+      }
+      float GetCpuFrameTimeMs() const override
+      {
+        return m_cpuFrameTimeMs;
       }
       double GetTime() const override
       {
@@ -2290,7 +2297,8 @@ namespace render
       std::array<bool, (size_t)Key::Count> m_keyDown{}, m_keyPrevious{};
       std::array<bool, (size_t)MouseButton::Count> m_mouseDown{}, m_mousePrevious{};
       std::deque<int> m_charQueue;
-      std::chrono::steady_clock::time_point m_started{}, m_lastFrame{};
+      std::chrono::steady_clock::time_point m_started{}, m_lastFrame{}, m_cpuFrameStart{};
+      float m_cpuFrameTimeMs = 0.0f;
       unsigned int m_targetFps = 0;
       float m_frameTime = 1.0f / 60.0f;
 

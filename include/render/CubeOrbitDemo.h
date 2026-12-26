@@ -214,6 +214,10 @@ namespace render
     bool m_bViewportClickPending = false;
     float m_fViewportClickStartX = 0.0f;
     float m_fViewportClickStartY = 0.0f;
+    float m_fSmoothedFps = 0.0f;
+    float m_fSmoothedCpuMs = 0.0f;
+    float m_fSmoothedGpuMs = 0.0f;
+    float m_fLastRenderCpuMs = 0.0f;
     char m_acScenePath[256] = "assets/scenes/demo.scene";
     std::string m_sSceneStatus;
     bool m_bSceneStatusError = false;

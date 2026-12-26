@@ -33,6 +33,14 @@ namespace render
     {
       return 0.0f;
     }
+    virtual float GetCpuFrameTimeMs() const
+    {
+      return 0.0f;
+    }
+    virtual float GetGpuFrameTimeMs() const
+    {
+      return 0.0f;
+    }
     virtual double GetTime() const
     {
       return 0.0;

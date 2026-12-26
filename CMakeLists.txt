@@ -204,6 +204,7 @@ add_library(engine_core STATIC
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
   src/physics/CollisionShapes.cpp
+  src/physics/ContactSolver.cpp
   src/physics/ConvexHull.cpp
   src/physics/DynamicBVH.cpp
   src/physics/EPA.cpp

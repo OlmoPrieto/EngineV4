@@ -5,6 +5,7 @@
 #include "core/math/Vec3.h"
 #include "ecs/Entity.h"
 #include "physics/CollisionLayer.h"
+#include "physics/ContactSolver.h"
 #include "physics/ConvexHull.h"
 #include "physics/DynamicBVH.h"
 #include "physics/PhysicsBody.h"
@@ -48,6 +49,12 @@ struct SPhysicsWorldConfig
   uint32_t m_uPositionSolverIterations = 3u;
   float m_fBaumgarteBeta = 0.2f;
   float m_fPenetrationSlop = 0.005f;
+  float m_fRestitutionVelocityThreshold = kDefaultRestitutionVelocityThreshold;
+  float m_fMaxDepenetrationVelocity = kDefaultMaxDepenetrationVelocity;
+  float m_fPositionSteeringFactor = kDefaultPositionSteeringFactor;
+  float m_fMaxPositionCorrection = kDefaultMaxPositionCorrection;
+  float m_fWarmStartFactor = kDefaultWarmStartFactor;
+  bool m_bEnableWarmStarting = true;
 };
 
 using PhysicsWorldConfig = SPhysicsWorldConfig;
@@ -59,6 +66,10 @@ struct SPhysicsStepStats
   uint32_t m_uActiveBodyCount = 0u;
   uint32_t m_uDynamicBodyCount = 0u;
   uint32_t m_uBroadphasePairCount = 0u;
+  uint32_t m_uContactManifoldCount = 0u;
+  uint32_t m_uContactPointCount = 0u;
+  uint32_t m_uWarmStartedPointCount = 0u;
+  float m_fMaxPenetration = 0.0f;
   float m_fInterpolationAlpha = 0.0f;
 };
 
@@ -213,10 +224,16 @@ public:
 
   // Executes a single deterministic fixed simulation substep of duration _fFixedDt (> 0):
   // 1. Snapshots previous poses for interpolation & predictive BVH displacement.
-  // 2. Integrates gravity, accumulated forces/torques, and damping into velocities.
-  // 3. Integrates positions & normalized quaternions (semi-implicit Euler).
-  // 4. Updates moved proxies in CDynamicBVH and gathers broadphase overlap pairs.
-  // 5. Clears per-step force & torque accumulators.
+  // 2. Integrates gravity, accumulated forces/torques, damping, and rotation locks into velocities;
+  //    clears per-step force & torque accumulators.
+  // 3. Gathers broadphase overlap pairs from CDynamicBVH, wakes sleeping dynamic bodies touched by
+  //    active moving bodies, and generates canonical narrowphase SBodyContactManifolds sorted by
+  //    m_uPairKey (skipping IsTrigger bodies and pairs with zero total inverse mass).
+  // 4. Builds contact constraints, warm-starts cached impulses, and solves sequential impulses
+  //    (restitution, 2-axis Coulomb friction, Baumgarte velocity bias) via CContactSolver.
+  // 5. Integrates constrained velocities into positions & normalized quaternions (semi-implicit Euler).
+  // 6. Runs post-integration NGS position stabilization for residual penetration > m_fPenetrationSlop.
+  // 7. Incrementally updates moved body proxies in CDynamicBVH.
   void StepFixed(float _fFixedDt);
 
   void ResetAccumulator() noexcept;
@@ -249,6 +266,9 @@ public:
   [[nodiscard]] const CRigidBodyPool& GetBodyPool() const noexcept;
   [[nodiscard]] CRigidBodyPool& GetBodyPool() noexcept;
   [[nodiscard]] const std::vector<BVHOverlapPair>& GetBroadphasePairs() const noexcept;
+  [[nodiscard]] const std::vector<SBodyContactManifold>& GetContactManifolds() const noexcept;
+  [[nodiscard]] const CContactSolver& GetContactSolver() const noexcept;
+  [[nodiscard]] SContactSolverConfig BuildSolverConfig() const noexcept;
 
   // Resolves a BVH leaf ProxyId back to its live PhysicsBodyHandle in O(1).
   // Returns PhysicsBodyHandle::Invalid() if _iProxyId is invalid or stale.
@@ -263,10 +283,14 @@ private:
   [[nodiscard]] core::math::AABB ComputeBodyBoundsByDenseIndex(
       uint32_t _uDenseIndex) const noexcept;
 
+  void GenerateContactManifolds();
+
   CRigidBodyPool m_oBodies;
   CDynamicBVH m_oBroadphase;
+  CContactSolver m_oContactSolver;
   std::vector<SConvexHull> m_vctConvexHulls;
   std::vector<BVHOverlapPair> m_vctBroadphasePairs;
+  std::vector<SBodyContactManifold> m_vctContactManifolds;
 
   SPhysicsWorldConfig m_oConfig;
   float m_fAccumulator = 0.0f;

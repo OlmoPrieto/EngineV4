@@ -694,6 +694,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_uVertexCount = 0;
             m_uBufferOffset = 0;
             m_vctScissors.clear();
+            m_oCpuFrameStart = std::chrono::steady_clock::now();
             return true;
           }
           catch (const std::exception &oError)
@@ -731,15 +732,23 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             const uint64_t uSerial = ++m_uScreenSubmitSerial;
             dispatch_semaphore_t pSemaphore = m_pFrameSemaphore;
             std::atomic<uint64_t> *pCompleted = &m_uCompletedScreenSerial;
+            std::atomic<float> *pGpuFrameTimeMs = &m_oGpuFrameTimeMs;
             [m_pActiveCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> pBuffer)
             {
-              (void)pBuffer;
+              const CFTimeInterval dGpuStart = pBuffer.GPUStartTime;
+              const CFTimeInterval dGpuEnd = pBuffer.GPUEndTime;
+              if (dGpuEnd > dGpuStart && dGpuStart > 0.0)
+              {
+                pGpuFrameTimeMs->store(static_cast<float>((dGpuEnd - dGpuStart) * 1000.0), std::memory_order_relaxed);
+              }
               UpdateAtomicMax(*pCompleted, uSerial);
               dispatch_semaphore_signal(pSemaphore);
             }];
             [m_pActiveCommandBuffer commit];
             bCommitted = true;
             m_bFrameSemaphoreHeld = false;
+            m_fCpuFrameTimeMs =
+                std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - m_oCpuFrameStart).count();
 
             m_uFrame = (m_uFrame + 1) % kFrames;
             ThrottleFrame();
@@ -838,6 +847,16 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       float GetFrameTime() const override
       {
         return m_fFrameTime;
+      }
+
+      float GetCpuFrameTimeMs() const override
+      {
+        return m_fCpuFrameTimeMs;
+      }
+
+      float GetGpuFrameTimeMs() const override
+      {
+        return m_oGpuFrameTimeMs.load(std::memory_order_relaxed);
       }
 
       double GetTime() const override
@@ -2465,8 +2484,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       std::chrono::steady_clock::time_point m_oStarted{};
       std::chrono::steady_clock::time_point m_oLastFrame{};
+      std::chrono::steady_clock::time_point m_oCpuFrameStart{};
       unsigned int m_uTargetFps = 0;
       float m_fFrameTime = 1.0f / 60.0f;
+      float m_fCpuFrameTimeMs = 0.0f;
+      std::atomic<float> m_oGpuFrameTimeMs{0.0f};
       bool m_bReady = false;
       bool m_bRecording = false;
       bool m_bRenderTargetRecording = false;

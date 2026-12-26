@@ -5,6 +5,7 @@
 #include "scene/RigidBody.h"
 #include "scene/Transform.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace physics
@@ -57,6 +58,45 @@ namespace
   {
     oClean.m_uMaxSubSteps = 1u;
   }
+  if (!std::isfinite(oClean.m_fBaumgarteBeta) || (oClean.m_fBaumgarteBeta < 0.0f))
+  {
+    oClean.m_fBaumgarteBeta = 0.2f;
+  }
+  if (!std::isfinite(oClean.m_fPenetrationSlop) || (oClean.m_fPenetrationSlop < 0.0f))
+  {
+    oClean.m_fPenetrationSlop = 0.005f;
+  }
+  if (!std::isfinite(oClean.m_fRestitutionVelocityThreshold) ||
+      (oClean.m_fRestitutionVelocityThreshold < 0.0f))
+  {
+    oClean.m_fRestitutionVelocityThreshold = kDefaultRestitutionVelocityThreshold;
+  }
+  if (!std::isfinite(oClean.m_fMaxDepenetrationVelocity) ||
+      (oClean.m_fMaxDepenetrationVelocity < 0.0f))
+  {
+    oClean.m_fMaxDepenetrationVelocity = kDefaultMaxDepenetrationVelocity;
+  }
+  if (!std::isfinite(oClean.m_fPositionSteeringFactor))
+  {
+    oClean.m_fPositionSteeringFactor = kDefaultPositionSteeringFactor;
+  }
+  else
+  {
+    oClean.m_fPositionSteeringFactor = core::math::Clamp(oClean.m_fPositionSteeringFactor, 0.0f, 1.0f);
+  }
+  if (!std::isfinite(oClean.m_fMaxPositionCorrection) ||
+      (oClean.m_fMaxPositionCorrection < 0.0f))
+  {
+    oClean.m_fMaxPositionCorrection = kDefaultMaxPositionCorrection;
+  }
+  if (!std::isfinite(oClean.m_fWarmStartFactor))
+  {
+    oClean.m_fWarmStartFactor = kDefaultWarmStartFactor;
+  }
+  else
+  {
+    oClean.m_fWarmStartFactor = core::math::Clamp(oClean.m_fWarmStartFactor, 0.0f, 1.0f);
+  }
   return oClean;
 }
 
@@ -71,17 +111,22 @@ CPhysicsWorld::CPhysicsWorld(const SPhysicsWorldConfig& _oConfig)
 
 void CPhysicsWorld::Reserve(uint32_t _uBodyCapacity, uint32_t _uConvexHullCapacity)
 {
+  const uint32_t uPairCapacity = _uBodyCapacity * 2u;
   m_oBodies.Reserve(_uBodyCapacity);
   m_oBroadphase.Reserve(_uBodyCapacity);
+  m_oContactSolver.Reserve(_uBodyCapacity, uPairCapacity);
   m_vctConvexHulls.reserve(_uConvexHullCapacity);
-  m_vctBroadphasePairs.reserve(static_cast<size_t>(_uBodyCapacity) * 2u);
+  m_vctBroadphasePairs.reserve(static_cast<size_t>(uPairCapacity));
+  m_vctContactManifolds.reserve(static_cast<size_t>(uPairCapacity));
 }
 
 void CPhysicsWorld::Clear() noexcept
 {
   m_oBodies.Clear();
   m_oBroadphase.Clear();
+  m_oContactSolver.Clear();
   m_vctBroadphasePairs.clear();
+  m_vctContactManifolds.clear();
   m_fAccumulator = 0.0f;
   m_uTotalFixedSteps = 0ull;
   m_oLastStepStats = SPhysicsStepStats{};
@@ -876,9 +921,10 @@ void CPhysicsWorld::StepFixed(float _fFixedDt)
   uint32_t uActiveCount = 0u;
   uint32_t uDynamicCount = 0u;
 
+  // 1 & 2. Snapshot previous poses, integrate external forces/torques/gravity/damping into
+  //        velocities, and clear per-step accumulators.
   for (uint32_t uI = 0u; uI < uCount; ++uI)
   {
-    // 1. Snapshot previous pose for interpolation and predictive BVH displacement.
     pPrevPositions[uI] = pPositions[uI];
     pPrevRotations[uI] = pRotations[uI];
 
@@ -893,7 +939,6 @@ void CPhysicsWorld::StepFixed(float _fFixedDt)
 
         if (((uBodyFlags & EBodyFlags::Sleeping) == 0u) && (pInvMasses[uI] > 0.0f))
         {
-          // 2. Semi-implicit Euler velocity integration (gravity, forces, torques, damping).
           core::math::Vec3 v3LinearAccel = pForces[uI] * pInvMasses[uI];
           if ((uBodyFlags & EBodyFlags::UseGravity) != 0u)
           {
@@ -921,37 +966,78 @@ void CPhysicsWorld::StepFixed(float _fFixedDt)
           }
           v3AngVel = ApplyRotationLocks(v3AngVel, uBodyFlags);
           pAngVels[uI] = v3AngVel;
-
-          // 3. Pose integration (position + normalized quaternion derivative).
-          pPositions[uI] += v3LinVel * _fFixedDt;
-
-          if (v3AngVel.LengthSquared() > 0.0f)
-          {
-            const core::math::Quat qOmega(v3AngVel.m_fX, v3AngVel.m_fY, v3AngVel.m_fZ, 0.0f);
-            const core::math::Quat qDelta = (qOmega * qRot) * (0.5f * _fFixedDt);
-            pRotations[uI] = (qRot + qDelta).Normalize();
-          }
-
-          // 4a. Incremental broadphase proxy update with predictive displacement.
-          const core::math::Vec3 v3Displacement = pPositions[uI] - pPrevPositions[uI];
-          UpdateBodyProxyByDenseIndex(uI, v3Displacement, false);
         }
       }
     }
 
-    // 5. Clear per-step force & torque accumulators.
     pForces[uI] = core::math::Vec3::Zero();
     pTorques[uI] = core::math::Vec3::Zero();
   }
 
-  // 4b. Gather broadphase overlap pairs respecting CollisionFilter.
+  // 3. Broadphase overlap pair gathering + narrowphase contact manifold generation.
   m_oBroadphase.ComputeOverlapPairs(m_vctBroadphasePairs);
+  GenerateContactManifolds();
 
+  // 4. Sequential impulse velocity constraint solver (warm start + PGS iterations).
+  const SContactSolverConfig oSolverConfig = BuildSolverConfig();
+  m_oContactSolver.BuildConstraints(
+      m_oBodies,
+      m_vctContactManifolds.data(),
+      static_cast<uint32_t>(m_vctContactManifolds.size()),
+      _fFixedDt,
+      oSolverConfig);
+  m_oContactSolver.WarmStart(oSolverConfig);
+  m_oContactSolver.SolveVelocities(m_oBodies, oSolverConfig);
+
+  // 5. Semi-implicit Euler pose integration from constrained velocities.
+  for (uint32_t uI = 0u; uI < uCount; ++uI)
+  {
+    const uint32_t uBodyFlags = pFlags[uI];
+    if (((uBodyFlags & EBodyFlags::Enabled) != 0u) &&
+        (pBodyTypes[uI] == EBodyType::Dynamic) &&
+        ((uBodyFlags & EBodyFlags::Sleeping) == 0u) &&
+        (pInvMasses[uI] > 0.0f))
+    {
+      pPositions[uI] += pLinVels[uI] * _fFixedDt;
+
+      const core::math::Vec3 v3AngVel = pAngVels[uI];
+      if (v3AngVel.LengthSquared() > 0.0f)
+      {
+        const core::math::Quat qRot = pRotations[uI];
+        const core::math::Quat qOmega(v3AngVel.m_fX, v3AngVel.m_fY, v3AngVel.m_fZ, 0.0f);
+        const core::math::Quat qDelta = (qOmega * qRot) * (0.5f * _fFixedDt);
+        pRotations[uI] = (qRot + qDelta).Normalize();
+      }
+    }
+  }
+
+  // 6. Post-integration NGS position stabilization (eliminates residual penetration > slop).
+  m_oContactSolver.SolvePositions(m_oBodies, oSolverConfig);
+
+  // 7. Incremental broadphase proxy updates for moved/rotated dynamic bodies.
+  for (uint32_t uI = 0u; uI < uCount; ++uI)
+  {
+    const uint32_t uBodyFlags = pFlags[uI];
+    if (((uBodyFlags & EBodyFlags::Enabled) != 0u) &&
+        (pBodyTypes[uI] == EBodyType::Dynamic) &&
+        ((uBodyFlags & EBodyFlags::Sleeping) == 0u) &&
+        (pInvMasses[uI] > 0.0f))
+    {
+      const core::math::Vec3 v3Displacement = pPositions[uI] - pPrevPositions[uI];
+      UpdateBodyProxyByDenseIndex(uI, v3Displacement, false);
+    }
+  }
+
+  const SContactSolverStats& rSolverStats = m_oContactSolver.GetLastStats();
   ++m_uTotalFixedSteps;
   m_oLastStepStats.m_uSubStepsExecuted = 1u;
   m_oLastStepStats.m_uActiveBodyCount = uActiveCount;
   m_oLastStepStats.m_uDynamicBodyCount = uDynamicCount;
   m_oLastStepStats.m_uBroadphasePairCount = static_cast<uint32_t>(m_vctBroadphasePairs.size());
+  m_oLastStepStats.m_uContactManifoldCount = rSolverStats.m_uManifoldCount;
+  m_oLastStepStats.m_uContactPointCount = rSolverStats.m_uContactPointCount;
+  m_oLastStepStats.m_uWarmStartedPointCount = rSolverStats.m_uWarmStartedPointCount;
+  m_oLastStepStats.m_fMaxPenetration = rSolverStats.m_fMaxPenetration;
   m_oLastStepStats.m_fInterpolationAlpha = GetInterpolationAlpha();
 }
 
@@ -1085,6 +1171,32 @@ const std::vector<BVHOverlapPair>& CPhysicsWorld::GetBroadphasePairs() const noe
   return m_vctBroadphasePairs;
 }
 
+const std::vector<SBodyContactManifold>& CPhysicsWorld::GetContactManifolds() const noexcept
+{
+  return m_vctContactManifolds;
+}
+
+const CContactSolver& CPhysicsWorld::GetContactSolver() const noexcept
+{
+  return m_oContactSolver;
+}
+
+SContactSolverConfig CPhysicsWorld::BuildSolverConfig() const noexcept
+{
+  SContactSolverConfig oSolver;
+  oSolver.m_uVelocityIterations = m_oConfig.m_uVelocitySolverIterations;
+  oSolver.m_uPositionIterations = m_oConfig.m_uPositionSolverIterations;
+  oSolver.m_fBaumgarteBeta = m_oConfig.m_fBaumgarteBeta;
+  oSolver.m_fPenetrationSlop = m_oConfig.m_fPenetrationSlop;
+  oSolver.m_fRestitutionVelocityThreshold = m_oConfig.m_fRestitutionVelocityThreshold;
+  oSolver.m_fMaxDepenetrationVelocity = m_oConfig.m_fMaxDepenetrationVelocity;
+  oSolver.m_fPositionSteeringFactor = m_oConfig.m_fPositionSteeringFactor;
+  oSolver.m_fMaxPositionCorrection = m_oConfig.m_fMaxPositionCorrection;
+  oSolver.m_fWarmStartFactor = m_oConfig.m_fWarmStartFactor;
+  oSolver.m_bEnableWarmStarting = m_oConfig.m_bEnableWarmStarting;
+  return oSolver;
+}
+
 PhysicsBodyHandle CPhysicsWorld::ResolveProxyBody(ProxyId _iProxyId) const noexcept
 {
   if (!m_oBroadphase.IsValidProxy(_iProxyId))
@@ -1124,6 +1236,144 @@ core::math::AABB CPhysicsWorld::ComputeBodyBoundsByDenseIndex(
       m_oBodies.Positions()[_uDenseIndex],
       m_oBodies.Rotations()[_uDenseIndex],
       pHull);
+}
+
+void CPhysicsWorld::GenerateContactManifolds()
+{
+  m_vctContactManifolds.clear();
+  if (m_vctBroadphasePairs.empty())
+  {
+    return;
+  }
+
+  const core::math::Vec3* pPositions = m_oBodies.Positions();
+  const core::math::Quat* pRotations = m_oBodies.Rotations();
+  const core::math::Vec3* pLinVels = m_oBodies.LinearVelocities();
+  const core::math::Vec3* pAngVels = m_oBodies.AngularVelocities();
+  const float* pInvMasses = m_oBodies.InverseMasses();
+  const SBodyShape* pShapes = m_oBodies.Shapes();
+  const SPhysicsMaterial* pMaterials = m_oBodies.Materials();
+  const EBodyType* pBodyTypes = m_oBodies.BodyTypes();
+  uint32_t* pFlags = m_oBodies.Flags();
+
+  for (const BVHOverlapPair& rPair : m_vctBroadphasePairs)
+  {
+    PhysicsBodyHandle hA = ResolveProxyBody(rPair.m_iProxyA);
+    PhysicsBodyHandle hB = ResolveProxyBody(rPair.m_iProxyB);
+    if (!hA.IsValid() || !hB.IsValid() || (hA == hB))
+    {
+      continue;
+    }
+
+    if (hB.Raw() < hA.Raw())
+    {
+      std::swap(hA, hB);
+    }
+
+    uint32_t uDenseA = 0u;
+    uint32_t uDenseB = 0u;
+    if (!m_oBodies.TryGetDenseIndex(hA, uDenseA) || !m_oBodies.TryGetDenseIndex(hB, uDenseB))
+    {
+      continue;
+    }
+
+    uint32_t uFlagsA = pFlags[uDenseA];
+    uint32_t uFlagsB = pFlags[uDenseB];
+    if (((uFlagsA & EBodyFlags::Enabled) == 0u) || ((uFlagsB & EBodyFlags::Enabled) == 0u))
+    {
+      continue;
+    }
+    if (((uFlagsA & EBodyFlags::IsTrigger) != 0u) || ((uFlagsB & EBodyFlags::IsTrigger) != 0u))
+    {
+      continue;
+    }
+
+    const EBodyType eTypeA = pBodyTypes[uDenseA];
+    const EBodyType eTypeB = pBodyTypes[uDenseB];
+    const bool bMovingA =
+        ((eTypeA == EBodyType::Dynamic) && ((uFlagsA & EBodyFlags::Sleeping) == 0u)) ||
+        ((eTypeA == EBodyType::Kinematic) &&
+         ((pLinVels[uDenseA].LengthSquared() > 0.0f) ||
+          (pAngVels[uDenseA].LengthSquared() > 0.0f)));
+    const bool bMovingB =
+        ((eTypeB == EBodyType::Dynamic) && ((uFlagsB & EBodyFlags::Sleeping) == 0u)) ||
+        ((eTypeB == EBodyType::Kinematic) &&
+         ((pLinVels[uDenseB].LengthSquared() > 0.0f) ||
+          (pAngVels[uDenseB].LengthSquared() > 0.0f)));
+
+    // Wake sleeping dynamic bodies when touched by an active moving body.
+    if ((eTypeA == EBodyType::Dynamic) && ((uFlagsA & EBodyFlags::Sleeping) != 0u) && bMovingB)
+    {
+      uFlagsA &= ~EBodyFlags::Sleeping;
+      pFlags[uDenseA] = uFlagsA;
+    }
+    if ((eTypeB == EBodyType::Dynamic) && ((uFlagsB & EBodyFlags::Sleeping) != 0u) && bMovingA)
+    {
+      uFlagsB &= ~EBodyFlags::Sleeping;
+      pFlags[uDenseB] = uFlagsB;
+    }
+
+    const bool bActiveDynA =
+        (eTypeA == EBodyType::Dynamic) &&
+        ((uFlagsA & EBodyFlags::Sleeping) == 0u) &&
+        (pInvMasses[uDenseA] > 0.0f);
+    const bool bActiveDynB =
+        (eTypeB == EBodyType::Dynamic) &&
+        ((uFlagsB & EBodyFlags::Sleeping) == 0u) &&
+        (pInvMasses[uDenseB] > 0.0f);
+    if (!bActiveDynA && !bActiveDynB)
+    {
+      continue;
+    }
+
+    const SBodyShape& rShapeA = pShapes[uDenseA];
+    const SBodyShape& rShapeB = pShapes[uDenseB];
+    const SConvexHull* pHullA = (rShapeA.m_eType == EBodyShapeType::ConvexHull)
+        ? GetConvexHull(rShapeA.m_uConvexHullIndex)
+        : nullptr;
+    const SConvexHull* pHullB = (rShapeB.m_eType == EBodyShapeType::ConvexHull)
+        ? GetConvexHull(rShapeB.m_uConvexHullIndex)
+        : nullptr;
+
+    SContactManifold oManifold;
+    if (!GenerateBodyShapeManifold(
+            rShapeA,
+            pPositions[uDenseA],
+            pRotations[uDenseA],
+            pHullA,
+            rShapeB,
+            pPositions[uDenseB],
+            pRotations[uDenseB],
+            pHullB,
+            oManifold))
+    {
+      continue;
+    }
+
+    SBodyContactManifold oBodyManifold;
+    oBodyManifold.m_oManifold = oManifold;
+    oBodyManifold.m_uPairKey = MakeBodyPairKey(hA, hB);
+    oBodyManifold.m_hBodyA = hA;
+    oBodyManifold.m_hBodyB = hB;
+    oBodyManifold.m_uDenseIndexA = uDenseA;
+    oBodyManifold.m_uDenseIndexB = uDenseB;
+    oBodyManifold.m_fCombinedFriction = CombineFriction(
+        pMaterials[uDenseA].m_fFriction,
+        pMaterials[uDenseB].m_fFriction);
+    oBodyManifold.m_fCombinedRestitution = CombineRestitution(
+        pMaterials[uDenseA].m_fRestitution,
+        pMaterials[uDenseB].m_fRestitution);
+
+    m_vctContactManifolds.push_back(oBodyManifold);
+  }
+
+  std::sort(
+      m_vctContactManifolds.begin(),
+      m_vctContactManifolds.end(),
+      [](const SBodyContactManifold& _rA, const SBodyContactManifold& _rB) noexcept
+      {
+        return _rA.m_uPairKey < _rB.m_uPairKey;
+      });
 }
 
 } // namespace physics

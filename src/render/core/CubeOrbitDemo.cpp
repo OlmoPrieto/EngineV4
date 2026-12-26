@@ -11,8 +11,10 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -608,6 +610,8 @@ namespace render
     if (!m_bInitialized)
       return false;
 
+    const auto oRenderStart = std::chrono::steady_clock::now();
+
     const bool bRunImGui = (pImGuiPass != nullptr && pImGuiPass->IsInitialized());
     bool bImGuiFrameStarted = false;
     if (bRunImGui)
@@ -676,6 +680,41 @@ namespace render
                 ImVec2(v2Cursor.x + v2Avail.x, v2Cursor.y + v2Avail.y));
           }
           ImGui::Dummy(v2Avail);
+
+          // Update smoothed FPS and CPU/GPU frame time metrics for the viewport overlay.
+          const float fAlpha = std::clamp(1.0f - std::exp(-std::max(fDeltaSeconds, 0.0f) * 8.0f), 0.02f, 1.0f);
+          const float fInstantFps = (fDeltaSeconds > 1e-5f) ? (1.0f / fDeltaSeconds) : 0.0f;
+          const float fBackendCpuMs = oDevice.GetCpuFrameTimeMs();
+          const float fRawCpuMs = (fBackendCpuMs > 0.0f) ? fBackendCpuMs : m_fLastRenderCpuMs;
+          const float fRawGpuMs = oDevice.GetGpuFrameTimeMs();
+          m_fSmoothedFps = (m_fSmoothedFps <= 0.0f) ? fInstantFps : (m_fSmoothedFps + fAlpha * (fInstantFps - m_fSmoothedFps));
+          m_fSmoothedCpuMs = (m_fSmoothedCpuMs <= 0.0f) ? fRawCpuMs : (m_fSmoothedCpuMs + fAlpha * (fRawCpuMs - m_fSmoothedCpuMs));
+          if (fRawGpuMs > 0.0f)
+            m_fSmoothedGpuMs = (m_fSmoothedGpuMs <= 0.0f) ? fRawGpuMs : (m_fSmoothedGpuMs + fAlpha * (fRawGpuMs - m_fSmoothedGpuMs));
+
+          if (v2Avail.x >= 140.0f && v2Avail.y >= 70.0f)
+          {
+            char acStats[128];
+            if (m_fSmoothedGpuMs > 0.0f)
+            {
+              std::snprintf(acStats, sizeof(acStats), "FPS: %.1f\nCPU: %.2f ms\nGPU: %.2f ms",
+                            m_fSmoothedFps, m_fSmoothedCpuMs, m_fSmoothedGpuMs);
+            }
+            else
+            {
+              std::snprintf(acStats, sizeof(acStats), "FPS: %.1f\nCPU: %.2f ms\nGPU: N/A",
+                            m_fSmoothedFps, m_fSmoothedCpuMs);
+            }
+
+            const ImVec2 v2TextSize = ImGui::CalcTextSize(acStats);
+            const ImVec2 v2Pad(8.0f, 6.0f);
+            const ImVec2 v2BoxMin(v2Cursor.x + 10.0f, v2Cursor.y + 10.0f);
+            const ImVec2 v2BoxMax(v2BoxMin.x + v2TextSize.x + v2Pad.x * 2.0f, v2BoxMin.y + v2TextSize.y + v2Pad.y * 2.0f);
+            ImDrawList *pDrawList = ImGui::GetWindowDrawList();
+            pDrawList->AddRectFilled(v2BoxMin, v2BoxMax, IM_COL32(16, 20, 26, 190), 4.0f);
+            pDrawList->AddRect(v2BoxMin, v2BoxMax, IM_COL32(80, 96, 118, 200), 4.0f);
+            pDrawList->AddText(ImVec2(v2BoxMin.x + v2Pad.x, v2BoxMin.y + v2Pad.y), IM_COL32(230, 238, 248, 255), acStats);
+          }
 
           const float fViewportAspect = v2Avail.x / v2Avail.y;
           const core::math::Mat4 m4View = m_oCamera.GetViewMatrix();
@@ -833,6 +872,8 @@ namespace render
     const bool bExecuted = m_oRenderGraph.Execute(oDevice);
     if (!bExecuted && bImGuiFrameStarted)
       pImGuiPass->EndFrameIfUnused();
+    m_fLastRenderCpuMs =
+        std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - oRenderStart).count();
     return bExecuted;
   }
 } // namespace render
