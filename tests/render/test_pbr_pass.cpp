@@ -211,17 +211,22 @@ namespace
       m_vctDrawCalls.push_back(oDesc);
       m_spInner->DrawIndexed(oDesc);
     }
+    void BindTexture3D(std::uint32_t uSlot, render::Texture oTexture) override
+    {
+      m_vctBoundTextures.push_back({uSlot, oTexture});
+      m_spInner->BindTexture3D(uSlot, oTexture);
+    }
     bool SupportsBindless() const override
     {
-      return m_spInner->SupportsBindless();
+      return m_bForceNoBindless ? false : m_spInner->SupportsBindless();
     }
     std::uint32_t GetBindlessTextureCapacity() const override
     {
-      return m_spInner->GetBindlessTextureCapacity();
+      return m_bForceNoBindless ? 0u : m_spInner->GetBindlessTextureCapacity();
     }
     std::uint32_t GetBindlessTextureIndex(render::Texture oTex) const override
     {
-      return m_spInner->GetBindlessTextureIndex(oTex);
+      return m_bForceNoBindless ? render::kInvalidBindlessIndex : m_spInner->GetBindlessTextureIndex(oTex);
     }
     void EmitRenderGraphBarriers(const render::RGBarrierDesc *pB, std::uint32_t uC) override
     {
@@ -246,15 +251,23 @@ namespace
       render::BufferRange m_oRange{};
     };
 
+    struct SBoundTextureRecord
+    {
+      std::uint32_t m_uSlot = 0u;
+      render::Texture m_oTexture{};
+    };
+
     std::unique_ptr<render::IRenderDevice> m_spInner;
     std::unordered_map<std::uint64_t, render::RingAllocation> m_dctLastRingPtr;
     std::vector<SBoundSlotRecord> m_vctBoundSlots;
+    std::vector<SBoundTextureRecord> m_vctBoundTextures;
     std::vector<render::SPbrPushConstants> m_vctPushConstants;
     std::vector<render::DrawIndexedDesc> m_vctDrawCalls;
     std::vector<std::uint64_t> m_vctBoundPipelines;
     std::vector<render::SGpuMaterialData> m_vctCapturedMaterials;
     render::SGpuLightSceneData m_oCapturedLightScene{};
     bool m_bCapturedLightScene = false;
+    bool m_bForceNoBindless = false;
     std::string m_sLastVertShader;
     std::string m_sLastFragShader;
   };
@@ -598,4 +611,75 @@ TEST_CASE("CPbrSphereDemo loads distinct .mat assets and renders multiple frames
   oDemo.Shutdown(*spDevice);
   REQUIRE(!oDemo.IsInitialized());
   spDevice->Shutdown();
+}
+
+TEST_CASE("CPbrSphereDemo and CPbrPass support non-bindless fallback without overhead on Bindless", "[render][pbr][fallback]")
+{
+  std::string sAssetRoot = "assets";
+  if (!std::filesystem::exists(sAssetRoot + "/materials/copper.mat"))
+  {
+    if (std::filesystem::exists("../assets/materials/copper.mat"))
+      sAssetRoot = "../assets";
+    else if (std::filesystem::exists("../../assets/materials/copper.mat"))
+      sAssetRoot = "../../assets";
+  }
+
+  // 1. Bindless path must issue zero BindTexture3D calls.
+  {
+    CPbrRecordingDevice oBindlessDev;
+    render::WindowDesc oWin{};
+    oWin.width = 1280;
+    oWin.height = 720;
+    REQUIRE(oBindlessDev.Initialize(oWin));
+    REQUIRE(oBindlessDev.SupportsBindless());
+
+    render::CPbrSphereDemo oDemo;
+    std::string sError;
+    REQUIRE(oDemo.Initialize(oBindlessDev, render::Backend::Metal, sAssetRoot, &sError));
+    REQUIRE(sError.empty());
+
+    REQUIRE(oBindlessDev.BeginFrame(render::Color{16, 20, 28, 255}));
+    REQUIRE(oDemo.RenderFrame(oBindlessDev, 1.0f / 60.0f, nullptr));
+    oBindlessDev.EndFrame();
+
+    REQUIRE(oBindlessDev.m_vctBoundTextures.empty());
+    REQUIRE(oDemo.GetTotalDrawCount() == 5u);
+
+    oDemo.Shutdown(oBindlessDev);
+    oBindlessDev.Shutdown();
+  }
+
+  // 2. Non-bindless fallback path (e.g. Metal Tier 1 Intel GPU) binds slots 0..4 and deduplicates identical textures.
+  {
+    CPbrRecordingDevice oLegacyDev;
+    oLegacyDev.m_bForceNoBindless = true;
+    render::WindowDesc oWin{};
+    oWin.width = 1280;
+    oWin.height = 720;
+    REQUIRE(oLegacyDev.Initialize(oWin));
+    REQUIRE(!oLegacyDev.SupportsBindless());
+
+    render::CPbrSphereDemo oDemo;
+    std::string sError;
+    REQUIRE(oDemo.Initialize(oLegacyDev, render::Backend::Metal, sAssetRoot, &sError));
+    REQUIRE(sError.empty());
+    REQUIRE(oDemo.IsInitialized());
+
+    REQUIRE(oLegacyDev.BeginFrame(render::Color{16, 20, 28, 255}));
+    REQUIRE(oDemo.RenderFrame(oLegacyDev, 1.0f / 60.0f, nullptr));
+    oLegacyDev.EndFrame();
+
+    REQUIRE(oDemo.GetTotalDrawCount() == 5u);
+    REQUIRE(oLegacyDev.m_vctDrawCalls.size() == 5u);
+    // All 5 default sphere materials share the same 1x1 white/normal textures, so slots 0..4 bind once per frame.
+    REQUIRE(oLegacyDev.m_vctBoundTextures.size() == render::kPbrMaterialTextureSlotCount);
+    for (std::uint32_t uSlot = 0u; uSlot < render::kPbrMaterialTextureSlotCount; ++uSlot)
+    {
+      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot].m_uSlot == uSlot);
+      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot].m_oTexture.id != 0u);
+    }
+
+    oDemo.Shutdown(oLegacyDev);
+    oLegacyDev.Shutdown();
+  }
 }

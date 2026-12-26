@@ -121,12 +121,6 @@ namespace render
     if (pOutError)
       pOutError->clear();
 
-    if (!oDevice.SupportsBindless())
-    {
-      SetError(pOutError, "CPbrPass requires a Bindless-capable render device.");
-      return false;
-    }
-
     if (eBackend == Backend::Metal)
       m_oShader = oDevice.LoadShader("assets/shaders/pbr.metal", "assets/shaders/pbr.metal");
     else
@@ -184,6 +178,18 @@ namespace render
       return false;
     }
 
+    if (!oDevice.SupportsBindless())
+    {
+      m_oFallbackWhite = oDevice.CreateTexture(ImageData{1, 1, {255u, 255u, 255u, 255u}});
+      m_oFallbackNormal = oDevice.CreateTexture(ImageData{1, 1, {128u, 128u, 255u, 255u}});
+      if (!m_oFallbackWhite || !m_oFallbackNormal)
+      {
+        SetError(pOutError, "CPbrPass failed to create non-bindless 1x1 fallback textures.");
+        Shutdown(oDevice);
+        return false;
+      }
+    }
+
     // Reserve frame submission arrays once so the render loop performs zero heap allocations.
     m_vctMaterials.reserve(kPbrMaxMaterialsPerFrame);
     m_vctDrawItems.reserve(kPbrMaxDrawsPerFrame);
@@ -202,6 +208,10 @@ namespace render
       oPipe = {};
     }
 
+    if (m_oFallbackNormal)
+      oDevice.DestroyTexture(m_oFallbackNormal);
+    if (m_oFallbackWhite)
+      oDevice.DestroyTexture(m_oFallbackWhite);
     if (m_oLightBuffer)
       oDevice.DestroyBuffer(m_oLightBuffer);
     if (m_oMaterialBuffer)
@@ -211,6 +221,8 @@ namespace render
     if (m_oShader)
       oDevice.DestroyShader(m_oShader);
 
+    m_oFallbackNormal = {};
+    m_oFallbackWhite = {};
     m_oLightBuffer = {};
     m_oMaterialBuffer = {};
     m_oInstanceBuffer = {};
@@ -311,6 +323,8 @@ namespace render
     oPush.m_afCameraPos[1] = m_v3CameraPos.m_fY;
     oPush.m_afCameraPos[2] = m_v3CameraPos.m_fZ;
 
+    const bool bUseBindless = oDevice.SupportsBindless();
+    std::uint64_t auBoundTextureIds[kPbrMaterialTextureSlotCount]{};
     std::uint64_t uBoundPipelineId = 0u;
     const std::uint32_t uMaterialCount = static_cast<std::uint32_t>(m_vctMaterials.size());
 
@@ -330,6 +344,21 @@ namespace render
       {
         oDevice.BindPipeline3D(oPipeline);
         uBoundPipelineId = oPipeline.id;
+      }
+
+      if (!bUseBindless)
+      {
+        for (std::uint32_t uSlot = 0u; uSlot < kPbrMaterialTextureSlotCount; ++uSlot)
+        {
+          Texture oTex = rItem.m_oTextures.m_aTextures[uSlot];
+          if (!oTex)
+            oTex = (uSlot == 3u) ? m_oFallbackNormal : m_oFallbackWhite;
+          if (oTex.id != auBoundTextureIds[uSlot])
+          {
+            oDevice.BindTexture3D(uSlot, oTex);
+            auBoundTextureIds[uSlot] = oTex.id;
+          }
+        }
       }
 
       oDevice.BindStorageBuffer(kPbrInstanceStorageSlot,

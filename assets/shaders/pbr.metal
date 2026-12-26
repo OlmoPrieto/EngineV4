@@ -1,6 +1,10 @@
 #include <metal_stdlib>
 using namespace metal;
 
+#ifndef ENGINEV4_BINDLESS
+#define ENGINEV4_BINDLESS 1
+#endif
+
 // MSL twin of pbr.vert / pbr.frag (F3-01: PBR Metallic-Roughness Cook-Torrance).
 // Binding contract used by MetalDevice.mm:
 //   buffer(0) : vertex stream (assets::MeshVertex: pos, normal, uv, tangent)
@@ -78,11 +82,13 @@ struct PbrPush
   uint uMaterialIndex;
 };
 
+#if ENGINEV4_BINDLESS
 struct BindlessTextureEntry
 {
   texture2d<float> oTexture [[id(0)]];
   sampler oSampler          [[id(1)]];
 };
+#endif
 
 struct PbrVertexOut
 {
@@ -195,12 +201,29 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
                                 const device GpuMaterialData *pMaterials [[buffer(2)]],
                                 const device GpuLightSceneData *pLightScene [[buffer(3)]],
                                 constant PbrPush &oPush [[buffer(8)]],
+#if ENGINEV4_BINDLESS
                                 const device BindlessTextureEntry *pBindlessTextures [[buffer(9)]])
+#else
+                                texture2d<float> tAlbedo [[texture(0)]],
+                                sampler sAlbedo [[sampler(0)]],
+                                texture2d<float> tMetallic [[texture(1)]],
+                                sampler sMetallic [[sampler(1)]],
+                                texture2d<float> tRoughness [[texture(2)]],
+                                sampler sRoughness [[sampler(2)]],
+                                texture2d<float> tNormal [[texture(3)]],
+                                sampler sNormal [[sampler(3)]],
+                                texture2d<float> tEmissive [[texture(4)]],
+                                sampler sEmissive [[sampler(4)]])
+#endif
 {
   const GpuMaterialData oMat = pMaterials[oPush.uMaterialIndex];
 
+#if ENGINEV4_BINDLESS
   const device BindlessTextureEntry &oAlbedoEntry = pBindlessTextures[oMat.uAlbedoTexIndex];
   const float4 v4AlbedoSample = oAlbedoEntry.oTexture.sample(oAlbedoEntry.oSampler, in.v2Uv);
+#else
+  const float4 v4AlbedoSample = tAlbedo.sample(sAlbedo, in.v2Uv);
+#endif
   const float4 v4BaseColor = v4AlbedoSample * oMat.v4AlbedoFactor;
 
   const uint uAlphaMode = oMat.uFlags & kMaterialAlphaModeMask;
@@ -209,18 +232,26 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
     discard_fragment();
   }
 
+#if ENGINEV4_BINDLESS
   const device BindlessTextureEntry &oMetallicEntry = pBindlessTextures[oMat.uMetallicTexIndex];
   const device BindlessTextureEntry &oRoughnessEntry = pBindlessTextures[oMat.uRoughnessTexIndex];
   const device BindlessTextureEntry &oNormalEntry = pBindlessTextures[oMat.uNormalTexIndex];
   const device BindlessTextureEntry &oEmissiveEntry = pBindlessTextures[oMat.uEmissiveTexIndex];
 
-  const float fMetallic = clamp(
-      oMetallicEntry.oTexture.sample(oMetallicEntry.oSampler, in.v2Uv).b * oMat.fMetallicFactor, 0.0f, 1.0f);
-  const float fRoughness = clamp(
-      oRoughnessEntry.oTexture.sample(oRoughnessEntry.oSampler, in.v2Uv).g * oMat.fRoughnessFactor,
-      kMinRoughness, 1.0f);
-  const float3 v3Emissive =
-      oEmissiveEntry.oTexture.sample(oEmissiveEntry.oSampler, in.v2Uv).rgb * float3(oMat.v3EmissiveFactor);
+  const float fMetallicSample = oMetallicEntry.oTexture.sample(oMetallicEntry.oSampler, in.v2Uv).b;
+  const float fRoughnessSample = oRoughnessEntry.oTexture.sample(oRoughnessEntry.oSampler, in.v2Uv).g;
+  const float3 v3NormalSample = oNormalEntry.oTexture.sample(oNormalEntry.oSampler, in.v2Uv).xyz;
+  const float3 v3EmissiveSample = oEmissiveEntry.oTexture.sample(oEmissiveEntry.oSampler, in.v2Uv).rgb;
+#else
+  const float fMetallicSample = tMetallic.sample(sMetallic, in.v2Uv).b;
+  const float fRoughnessSample = tRoughness.sample(sRoughness, in.v2Uv).g;
+  const float3 v3NormalSample = tNormal.sample(sNormal, in.v2Uv).xyz;
+  const float3 v3EmissiveSample = tEmissive.sample(sEmissive, in.v2Uv).rgb;
+#endif
+
+  const float fMetallic = clamp(fMetallicSample * oMat.fMetallicFactor, 0.0f, 1.0f);
+  const float fRoughness = clamp(fRoughnessSample * oMat.fRoughnessFactor, kMinRoughness, 1.0f);
+  const float3 v3Emissive = v3EmissiveSample * float3(oMat.v3EmissiveFactor);
 
   float3 v3N = normalize(in.v3Normal);
   const float3 v3TangentProj = in.v4Tangent.xyz - v3N * dot(in.v4Tangent.xyz, v3N);
@@ -229,7 +260,7 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
   {
     const float3 v3T = v3TangentProj / fTangentLen;
     const float3 v3B = cross(v3N, v3T) * in.v4Tangent.w;
-    float3 v3MapN = oNormalEntry.oTexture.sample(oNormalEntry.oSampler, in.v2Uv).xyz * 2.0f - 1.0f;
+    float3 v3MapN = v3NormalSample * 2.0f - 1.0f;
     v3MapN.xy *= oMat.fNormalScale;
     v3N = normalize(float3x3(v3T, v3B, v3N) * v3MapN);
   }

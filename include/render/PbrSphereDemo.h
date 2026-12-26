@@ -33,6 +33,7 @@ namespace render
     {
       assets::MaterialAsset m_oMaterial;
       SGpuMaterialData m_oGpuMaterial{};
+      SMaterialTextureSet m_oTextures{};
       core::math::Vec3 m_v3Position = core::math::Vec3::Zero();
     };
 

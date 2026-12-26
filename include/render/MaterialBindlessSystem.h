@@ -15,6 +15,14 @@ namespace render
   // Bitflags packed into SGpuMaterialData::m_uFlags.
   inline constexpr std::uint32_t kGpuMaterialAlphaModeMask = 0x3u;
   inline constexpr std::uint32_t kGpuMaterialDoubleSidedBit = 1u << 2u;
+  inline constexpr std::uint32_t kPbrMaterialTextureSlotCount = 5u;
+
+  // Resolved RHI textures for a MaterialAsset (0:Albedo, 1:Metallic, 2:Roughness, 3:Normal, 4:Emissive).
+  // Used by non-bindless fallback paths when IRenderDevice::SupportsBindless() is false.
+  struct SMaterialTextureSet
+  {
+    Texture m_aTextures[kPbrMaterialTextureSlotCount]{};
+  };
 
   // GPU-ready PBR material payload (std430 / Metal buffer aligned to 16 bytes, 80 bytes total).
   // Shared by F1-05b material validation shaders and upcoming F2-01 PBR Metallic-Roughness pass.
@@ -70,12 +78,14 @@ namespace render
                           assets::AssetID uCacheKey = assets::kInvalidAssetID);
 
     // Loads (via CTextureLoader + mipmaps), uploads, and binds all texture slots of rMaterial
-    // to the global Bindless table, falling back to 1x1 default textures for omitted slots.
+    // to the global Bindless table (or populates pOutTextures for non-bindless fallback),
+    // falling back to 1x1 default textures for omitted slots.
     bool ResolveMaterial(IRenderDevice &oDevice,
                          const assets::CAssetManager &rAssetManager,
                          assets::MaterialAsset &rMaterial,
                          SGpuMaterialData &rOutGpuData,
-                         std::string *pOutError = nullptr);
+                         std::string *pOutError = nullptr,
+                         SMaterialTextureSet *pOutTextures = nullptr);
 
     // Packs a MaterialAsset into SGpuMaterialData using fallback Bindless indices for unset slots.
     [[nodiscard]] SGpuMaterialData BuildGpuMaterialData(const assets::MaterialAsset &rMaterial) const noexcept;
@@ -121,7 +131,8 @@ namespace render
                             const assets::CAssetManager &rAssetManager,
                             assets::MaterialTextureSlot &rSlot,
                             assets::ETextureColorSpace eColorSpace,
-                            std::uint32_t uFallbackBindlessIndex,
+                            Texture oFallbackTexture,
+                            Texture *pOutTexture,
                             std::string *pOutError);
 
     Texture m_oDefaultWhite{};

@@ -2224,6 +2224,18 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                                     atIndex:kStorageBufferBaseIndex + uSlot];
       }
 
+      void BindTexture3D(std::uint32_t uSlot, Texture oTexture) override
+      {
+        if (!m_bScene3DActive || !m_pActiveEncoder || !oTexture)
+          return;
+        auto it = m_dctTextures.find(oTexture.id);
+        if (it == m_dctTextures.end() || !it->second.pTexture)
+          return;
+        [m_pActiveEncoder setFragmentTexture:it->second.pTexture atIndex:uSlot];
+        if (it->second.pSampler)
+          [m_pActiveEncoder setFragmentSamplerState:it->second.pSampler atIndex:uSlot];
+      }
+
       void SetPushConstants(const void *pData, std::uint32_t uSize) override
       {
         if (!m_bScene3DActive || !pData || uSize == 0 || uSize > kMaxPushConstantBytes || (uSize & 3u) != 0)
@@ -2651,7 +2663,10 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         NSError *pError = nil;
         NSString *pCode = [NSString stringWithUTF8String:sSource.c_str()];
-        id<MTLLibrary> pLibrary = [m_pDevice newLibraryWithSource:pCode options:nil error:&pError];
+        MTLCompileOptions *pOptions = [[MTLCompileOptions alloc] init];
+        pOptions.preprocessorMacros = @{@"ENGINEV4_BINDLESS" : (m_bBindlessReady ? @1 : @0)};
+        id<MTLLibrary> pLibrary = [m_pDevice newLibraryWithSource:pCode options:pOptions error:&pError];
+        ENGINEV4_RELEASE(pOptions);
         if (!pLibrary)
         {
           const char *pReason = pError ? [[pError localizedDescription] UTF8String] : "unknown MSL compile error";

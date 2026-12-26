@@ -4,6 +4,7 @@
 #include "assets/MeshAsset.h"
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
+#include "render/MaterialBindlessSystem.h"
 #include "render/PbrTypes.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
@@ -29,6 +30,8 @@ namespace render
     std::uint32_t m_uMaterialIndex = 0u;
     assets::EMaterialAlphaMode m_eAlphaMode = assets::EMaterialAlphaMode::Opaque;
     bool m_bDoubleSided = false;
+    // Optional resolved textures used only on non-bindless fallback devices (ignored when Bindless is active).
+    SMaterialTextureSet m_oTextures{};
   };
 
   // Generates a Right-Handed, Y-Up, CCW-wound UV sphere mesh with unit normals,
@@ -114,6 +117,8 @@ namespace render
     Buffer m_oInstanceBuffer{};
     Buffer m_oMaterialBuffer{};
     Buffer m_oLightBuffer{};
+    Texture m_oFallbackWhite{};
+    Texture m_oFallbackNormal{};
 
     SGpuLightSceneData m_oLightScene{};
     core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();

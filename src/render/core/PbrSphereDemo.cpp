@@ -63,12 +63,6 @@ namespace render
     if (pOutError)
       pOutError->clear();
 
-    if (!oDevice.SupportsBindless())
-    {
-      SetError(pOutError, "CPbrSphereDemo requires a Bindless-capable render device.");
-      return false;
-    }
-
     m_oAssetManager.SetAssetRoot(sAssetRoot);
     (void)m_oAssetManager.RegisterLoader<assets::MaterialAsset>(
         assets::kExtMat, std::make_unique<assets::CMaterialLoader>());
@@ -145,7 +139,7 @@ namespace render
       }
 
       if (!m_oMaterialSystem.ResolveMaterial(oDevice, m_oAssetManager, oEntry.m_oMaterial, oEntry.m_oGpuMaterial,
-                                             pOutError))
+                                             pOutError, &oEntry.m_oTextures))
       {
         Shutdown(oDevice);
         return false;
@@ -294,6 +288,7 @@ namespace render
       oItem.m_uMaterialIndex = uMatIdx;
       oItem.m_eAlphaMode = rSphere.m_oMaterial.m_eAlphaMode;
       oItem.m_bDoubleSided = rSphere.m_oMaterial.m_bDoubleSided;
+      oItem.m_oTextures = rSphere.m_oTextures;
       (void)m_oPbrPass.SubmitDraw(oItem);
     }
 

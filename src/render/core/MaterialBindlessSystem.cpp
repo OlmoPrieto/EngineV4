@@ -116,12 +116,16 @@ namespace render
                                                    const assets::CAssetManager &rAssetManager,
                                                    assets::MaterialTextureSlot &rSlot,
                                                    assets::ETextureColorSpace eColorSpace,
-                                                   std::uint32_t uFallbackBindlessIndex,
+                                                   Texture oFallbackTexture,
+                                                   Texture *pOutTexture,
                                                    std::string *pOutError)
   {
+    const std::uint32_t uFallbackBindlessIndex = oFallbackTexture.bindlessIndex;
     if (!rSlot.HasTexturePath())
     {
       rSlot.m_uBindlessIndex = uFallbackBindlessIndex;
+      if (pOutTexture)
+        *pOutTexture = oFallbackTexture;
       return true;
     }
 
@@ -130,6 +134,8 @@ namespace render
     if (it != m_dctTextureCache.end())
     {
       rSlot.m_uBindlessIndex = it->second.bindlessIndex;
+      if (pOutTexture)
+        *pOutTexture = it->second;
       return true;
     }
 
@@ -139,19 +145,25 @@ namespace render
     if (!assets::CTextureLoader::LoadFromFile(sResolvedPath, oCpuTexture, eColorSpace, true, &sLoadError))
     {
       rSlot.m_uBindlessIndex = uFallbackBindlessIndex;
+      if (pOutTexture)
+        *pOutTexture = oFallbackTexture;
       SetError(pOutError, "Failed to load texture '" + rSlot.m_sPath + "': " + sLoadError);
       return false;
     }
 
     const Texture oGpuTex = UploadTexture(oDevice, oCpuTexture, rSlot.m_uAssetId);
-    if (!oGpuTex || oGpuTex.bindlessIndex == kInvalidBindlessIndex)
+    if (!oGpuTex || (oDevice.SupportsBindless() && oGpuTex.bindlessIndex == kInvalidBindlessIndex))
     {
       rSlot.m_uBindlessIndex = uFallbackBindlessIndex;
-      SetError(pOutError, "Failed to upload texture '" + rSlot.m_sPath + "' to Bindless table.");
+      if (pOutTexture)
+        *pOutTexture = oFallbackTexture;
+      SetError(pOutError, "Failed to upload texture '" + rSlot.m_sPath + "'.");
       return false;
     }
 
     rSlot.m_uBindlessIndex = oGpuTex.bindlessIndex;
+    if (pOutTexture)
+      *pOutTexture = oGpuTex;
     return true;
   }
 
@@ -159,7 +171,8 @@ namespace render
                                                 const assets::CAssetManager &rAssetManager,
                                                 assets::MaterialAsset &rMaterial,
                                                 SGpuMaterialData &rOutGpuData,
-                                                std::string *pOutError)
+                                                std::string *pOutError,
+                                                SMaterialTextureSet *pOutTextures)
   {
     if (pOutError)
       pOutError->clear();
@@ -170,23 +183,26 @@ namespace render
       return false;
     }
 
-    const std::uint32_t uWhiteIdx = m_oDefaultWhite.bindlessIndex;
-    const std::uint32_t uNormalIdx = m_oDefaultNormal.bindlessIndex;
+    Texture *pAlbedo = pOutTextures ? &pOutTextures->m_aTextures[0] : nullptr;
+    Texture *pMetallic = pOutTextures ? &pOutTextures->m_aTextures[1] : nullptr;
+    Texture *pRoughness = pOutTextures ? &pOutTextures->m_aTextures[2] : nullptr;
+    Texture *pNormal = pOutTextures ? &pOutTextures->m_aTextures[3] : nullptr;
+    Texture *pEmissive = pOutTextures ? &pOutTextures->m_aTextures[4] : nullptr;
 
     if (!ResolveTextureSlot(oDevice, rAssetManager, rMaterial.m_oAlbedoMap, assets::ETextureColorSpace::Srgb,
-                            uWhiteIdx, pOutError))
+                            m_oDefaultWhite, pAlbedo, pOutError))
       return false;
     if (!ResolveTextureSlot(oDevice, rAssetManager, rMaterial.m_oMetallicMap, assets::ETextureColorSpace::Linear,
-                            uWhiteIdx, pOutError))
+                            m_oDefaultWhite, pMetallic, pOutError))
       return false;
     if (!ResolveTextureSlot(oDevice, rAssetManager, rMaterial.m_oRoughnessMap, assets::ETextureColorSpace::Linear,
-                            uWhiteIdx, pOutError))
+                            m_oDefaultWhite, pRoughness, pOutError))
       return false;
     if (!ResolveTextureSlot(oDevice, rAssetManager, rMaterial.m_oNormalMap, assets::ETextureColorSpace::Linear,
-                            uNormalIdx, pOutError))
+                            m_oDefaultNormal, pNormal, pOutError))
       return false;
     if (!ResolveTextureSlot(oDevice, rAssetManager, rMaterial.m_oEmissiveMap, assets::ETextureColorSpace::Srgb,
-                            uWhiteIdx, pOutError))
+                            m_oDefaultWhite, pEmissive, pOutError))
       return false;
 
     rOutGpuData = BuildGpuMaterialData(rMaterial);

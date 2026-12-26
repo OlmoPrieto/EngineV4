@@ -219,6 +219,10 @@ namespace render
     virtual void BindStorageBuffer(std::uint32_t /*uSlot*/, const BufferRange &)
     {
     }
+    // Binds a texture and its sampler to a 3D fragment slot for non-bindless fallback paths.
+    virtual void BindTexture3D(std::uint32_t /*uSlot*/, Texture /*oTexture*/)
+    {
+    }
     // Small per-draw constants (<= 128 bytes): push constants (Vulkan) / setBytes (Metal).
     virtual void SetPushConstants(const void *, std::uint32_t /*uSize*/)
     {
