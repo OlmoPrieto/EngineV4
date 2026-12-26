@@ -27,7 +27,7 @@
 - [x] **F2-04** (`a`/`b`) — Raycast picking sobre `AABB` en el viewport y serialización/deserialización JSON de escenas ECS.
 
 ## Fase 3: Iluminación PBR y Sombras (sobre Render Graph)
-- [ ] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. Diseñar el layout `std430` / `alignas(16)` dejando hueco limpio para el SSBO de luces de `F3-02`. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
+- [x] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. Diseñar el layout `std430` / `alignas(16)` dejando hueco limpio para el SSBO de luces de `F3-02`. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
 - [ ] **F3-02 — Sistema de Luces (Direccional + Puntuales)** `[direct]`: Componente `Light` en ECS sincronizado a un SSBO global por frame (1 direccional + hasta 64 puntuales). *DoD:* Escena con múltiples luces puntuales corriendo a 60+ FPS.
 - [ ] **F3-03 — Pase de Shadow Mapping**:
   - [ ] **F3-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.

@@ -1,0 +1,128 @@
+#pragma once
+
+#include "assets/MaterialAsset.h"
+#include "assets/MeshAsset.h"
+#include "core/math/Mat4.h"
+#include "core/math/Vec3.h"
+#include "render/PbrTypes.h"
+#include "render/RenderDevice.h"
+#include "render/RenderGraph.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace render
+{
+  inline constexpr std::uint32_t kPbrMaxMaterialsPerFrame = 256u;
+  inline constexpr std::uint32_t kPbrMaxDrawsPerFrame = 256u;
+
+  // Single mesh draw submission for CPbrPass. POD with no heap allocations.
+  struct SPbrDrawItem
+  {
+    BufferRange m_oVertices{};
+    BufferRange m_oIndices{};
+    IndexType m_eIndexType = IndexType::U32;
+    std::uint32_t m_uIndexCount = 0u;
+    std::int32_t m_iBaseVertex = 0;
+    core::math::Mat4 m_m4WorldMatrix = core::math::Mat4::Identity();
+    std::uint32_t m_uMaterialIndex = 0u;
+    assets::EMaterialAlphaMode m_eAlphaMode = assets::EMaterialAlphaMode::Opaque;
+    bool m_bDoubleSided = false;
+  };
+
+  // Generates a Right-Handed, Y-Up, CCW-wound UV sphere mesh with unit normals,
+  // UVs, orthonormal tangents (w = +1), and valid local AABB.
+  [[nodiscard]] assets::MeshAsset GenerateUvSphereMesh(float fRadius = 0.75f,
+                                                       std::uint32_t uLongitudeSegments = 32u,
+                                                       std::uint32_t uLatitudeSegments = 16u);
+
+  // PBR Metallic-Roughness render pass (F3-01) integrated with CRenderGraph.
+  // Owns the PBR shader, 4 pre-baked pipeline variants (Opaque/Blend x BackCull/DoubleSided),
+  // and per-frame ring SSBOs for instances (slot 0), materials (slot 1), and lights (slot 2).
+  // Performs zero dynamic allocations during BeginPass / AddMaterial / SubmitDraw / Execute.
+  class CPbrPass
+  {
+  public:
+    CPbrPass() = default;
+    ~CPbrPass() = default;
+
+    CPbrPass(const CPbrPass &) = delete;
+    CPbrPass &operator=(const CPbrPass &) = delete;
+
+    bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::string *pOutError = nullptr);
+    void Shutdown(IRenderDevice &oDevice);
+
+    [[nodiscard]] bool IsInitialized() const noexcept
+    {
+      return m_bInitialized;
+    }
+
+    // Resets per-frame submission lists (without freeing reserved capacity) and latches frame state.
+    void BeginPass(const SGpuLightSceneData &rLightScene,
+                   const core::math::Mat4 &rViewProj,
+                   const core::math::Vec3 &rCameraPos) noexcept;
+
+    // Appends a material to the frame's Material SSBO and returns its index (or kInvalidBindlessIndex if full).
+    [[nodiscard]] std::uint32_t AddMaterial(const SGpuMaterialData &rMaterial) noexcept;
+
+    // Appends a draw item referencing a material index previously added via AddMaterial().
+    // Returns false if the per-frame draw budget (kPbrMaxDrawsPerFrame) is exceeded or item is invalid.
+    bool SubmitDraw(const SPbrDrawItem &rItem) noexcept;
+
+    // Registers the PBR graphics pass onto rGraph writing to hColorTarget and hDepthTarget.
+    void AddToRenderGraph(CRenderGraph &rGraph,
+                          RGResourceHandle hColorTarget,
+                          RGResourceHandle hDepthTarget,
+                          ELoadOp eColorLoadOp = ELoadOp::Clear,
+                          Color oClearColor = Color{18, 22, 30, 255},
+                          ELoadOp eDepthLoadOp = ELoadOp::Clear,
+                          const char *pPassName = "PbrPass");
+
+    // Executes all submitted draws (invoked automatically by the RenderGraph pass callback).
+    void Execute(IRenderDevice &oDevice);
+
+    [[nodiscard]] std::uint32_t GetSubmittedMaterialCount() const noexcept
+    {
+      return static_cast<std::uint32_t>(m_vctMaterials.size());
+    }
+
+    [[nodiscard]] std::uint32_t GetSubmittedDrawCount() const noexcept
+    {
+      return static_cast<std::uint32_t>(m_vctDrawItems.size());
+    }
+
+    [[nodiscard]] std::uint32_t GetLastFrameDrawCount() const noexcept
+    {
+      return m_uLastFrameDrawCount;
+    }
+
+  private:
+    enum class EPipelineVariant : std::uint8_t
+    {
+      OpaqueBackCull = 0u,
+      OpaqueDoubleSided = 1u,
+      BlendBackCull = 2u,
+      BlendDoubleSided = 3u,
+      Count = 4u
+    };
+
+    [[nodiscard]] Pipeline3D SelectPipeline(assets::EMaterialAlphaMode eAlphaMode, bool bDoubleSided) const noexcept;
+
+    Shader m_oShader{};
+    Pipeline3D m_aPipelines[static_cast<std::size_t>(EPipelineVariant::Count)]{};
+    Buffer m_oInstanceBuffer{};
+    Buffer m_oMaterialBuffer{};
+    Buffer m_oLightBuffer{};
+
+    SGpuLightSceneData m_oLightScene{};
+    core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();
+    core::math::Vec3 m_v3CameraPos = core::math::Vec3::Zero();
+
+    std::vector<SGpuMaterialData> m_vctMaterials;
+    std::vector<SPbrDrawItem> m_vctDrawItems;
+
+    std::uint32_t m_uLastFrameDrawCount = 0u;
+    bool m_bInitialized = false;
+  };
+} // namespace render

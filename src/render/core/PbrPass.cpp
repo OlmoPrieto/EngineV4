@@ -1,0 +1,352 @@
+#include "render/PbrPass.h"
+
+#include "core/math/MathCommon.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+
+namespace render
+{
+  namespace
+  {
+    void SetError(std::string *pOutError, const std::string &sMessage)
+    {
+      if (pOutError)
+        *pOutError = sMessage;
+    }
+
+    [[nodiscard]] constexpr std::uint32_t AlignUpU32(std::uint32_t uValue, std::uint32_t uAlignment) noexcept
+    {
+      return (uValue + (uAlignment - 1u)) & ~(uAlignment - 1u);
+    }
+
+    [[nodiscard]] PipelineDesc3D MakePbrPipelineDesc(Shader oShader, bool bAlphaBlend, bool bDoubleSided) noexcept
+    {
+      PipelineDesc3D oDesc{};
+      oDesc.shader = oShader;
+      oDesc.vertexStride = static_cast<std::uint32_t>(sizeof(assets::MeshVertex));
+      oDesc.attributeCount = 4u;
+      oDesc.attributes[0] = {0u, VertexFormat::Float3,
+                             static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v3Position))};
+      oDesc.attributes[1] = {1u, VertexFormat::Float3,
+                             static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v3Normal))};
+      oDesc.attributes[2] = {2u, VertexFormat::Float2,
+                             static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v2Uv))};
+      oDesc.attributes[3] = {3u, VertexFormat::Float4,
+                             static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v4Tangent))};
+      oDesc.depth = {DepthFormat::D32Float, true, !bAlphaBlend, CompareOp::GreaterOrEqual};
+      oDesc.raster = {bDoubleSided ? CullMode::None : CullMode::Back, false,
+                      bAlphaBlend ? BlendMode::Alpha : BlendMode::Opaque};
+      return oDesc;
+    }
+  } // namespace
+
+  assets::MeshAsset GenerateUvSphereMesh(float fRadius,
+                                         std::uint32_t uLongitudeSegments,
+                                         std::uint32_t uLatitudeSegments)
+  {
+    const float fSafeRadius = std::max(fRadius, 1e-4f);
+    const std::uint32_t uSlices = std::max(uLongitudeSegments, 3u);
+    const std::uint32_t uStacks = std::max(uLatitudeSegments, 2u);
+
+    assets::MeshAsset oMesh;
+
+    const std::uint32_t uRingVertices = uSlices + 1u;
+    const std::uint32_t uVertexCount = (uStacks + 1u) * uRingVertices;
+    const std::uint32_t uIndexCount = uStacks * uSlices * 6u;
+    oMesh.m_vctVertices.reserve(uVertexCount);
+    oMesh.m_vctIndices.reserve(uIndexCount);
+
+    for (std::uint32_t uStack = 0u; uStack <= uStacks; ++uStack)
+    {
+      const float fV = static_cast<float>(uStack) / static_cast<float>(uStacks);
+      // Phi goes from 0 (+Y north pole) to Pi (-Y south pole).
+      const float fPhi = fV * core::math::kPi;
+      const float fSinPhi = std::sin(fPhi);
+      const float fCosPhi = std::cos(fPhi);
+
+      for (std::uint32_t uSlice = 0u; uSlice <= uSlices; ++uSlice)
+      {
+        const float fU = static_cast<float>(uSlice) / static_cast<float>(uSlices);
+        const float fTheta = fU * core::math::kTwoPi;
+        const float fSinTheta = std::sin(fTheta);
+        const float fCosTheta = std::cos(fTheta);
+
+        // Right-Handed Y-Up unit sphere coordinates.
+        const core::math::Vec3 v3Normal(fSinPhi * fCosTheta, fCosPhi, fSinPhi * fSinTheta);
+        const core::math::Vec3 v3Pos = v3Normal * fSafeRadius;
+
+        // Tangent along increasing theta (dP/dTheta normalized): (-sinTheta, 0, cosTheta).
+        // Orthogonal to v3Normal everywhere (including poles).
+        const core::math::Vec3 v3Tangent(-fSinTheta, 0.0f, fCosTheta);
+
+        assets::MeshVertex oVtx{};
+        oVtx.m_v3Position = v3Pos;
+        oVtx.m_v3Normal = v3Normal;
+        oVtx.m_v2Uv = core::math::Vec2(fU, fV);
+        oVtx.m_v4Tangent = core::math::Vec4(v3Tangent.m_fX, v3Tangent.m_fY, v3Tangent.m_fZ, 1.0f);
+        oMesh.m_vctVertices.push_back(oVtx);
+      }
+    }
+
+    // CCW winding when viewed from outside the sphere in Right-Handed Y-Up coordinates.
+    for (std::uint32_t uStack = 0u; uStack < uStacks; ++uStack)
+    {
+      for (std::uint32_t uSlice = 0u; uSlice < uSlices; ++uSlice)
+      {
+        const std::uint32_t uI0 = uStack * uRingVertices + uSlice;
+        const std::uint32_t uI1 = uI0 + 1u;
+        const std::uint32_t uI2 = uI0 + uRingVertices;
+        const std::uint32_t uI3 = uI2 + 1u;
+
+        oMesh.m_vctIndices.push_back(uI0);
+        oMesh.m_vctIndices.push_back(uI1);
+        oMesh.m_vctIndices.push_back(uI2);
+
+        oMesh.m_vctIndices.push_back(uI1);
+        oMesh.m_vctIndices.push_back(uI3);
+        oMesh.m_vctIndices.push_back(uI2);
+      }
+    }
+
+    oMesh.RecalculateBounds();
+    return oMesh;
+  }
+
+  bool CPbrPass::Initialize(IRenderDevice &oDevice, Backend eBackend, std::string *pOutError)
+  {
+    Shutdown(oDevice);
+    if (pOutError)
+      pOutError->clear();
+
+    if (!oDevice.SupportsBindless())
+    {
+      SetError(pOutError, "CPbrPass requires a Bindless-capable render device.");
+      return false;
+    }
+
+    if (eBackend == Backend::Metal)
+      m_oShader = oDevice.LoadShader("assets/shaders/pbr.metal", "assets/shaders/pbr.metal");
+    else
+      m_oShader = oDevice.LoadShader("shaders/pbr.vert.spv", "shaders/pbr.frag.spv");
+
+    if (!m_oShader)
+    {
+      SetError(pOutError, "CPbrPass failed to load PBR shader.");
+      Shutdown(oDevice);
+      return false;
+    }
+
+    m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueBackCull)] =
+        oDevice.CreatePipeline3D(MakePbrPipelineDesc(m_oShader, false, false));
+    m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueDoubleSided)] =
+        oDevice.CreatePipeline3D(MakePbrPipelineDesc(m_oShader, false, true));
+    m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendBackCull)] =
+        oDevice.CreatePipeline3D(MakePbrPipelineDesc(m_oShader, true, false));
+    m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)] =
+        oDevice.CreatePipeline3D(MakePbrPipelineDesc(m_oShader, true, true));
+
+    for (const Pipeline3D &oPipe : m_aPipelines)
+    {
+      if (!oPipe)
+      {
+        SetError(pOutError, "CPbrPass failed to create one or more 3D pipelines.");
+        Shutdown(oDevice);
+        return false;
+      }
+    }
+
+    BufferDesc oInstanceDesc{};
+    oInstanceDesc.size = kPbrMaxDrawsPerFrame * kRingMinAlignment;
+    oInstanceDesc.usage = BufferUsage::Storage;
+    oInstanceDesc.ring = true;
+    m_oInstanceBuffer = oDevice.CreateBuffer(oInstanceDesc);
+
+    BufferDesc oMaterialDesc{};
+    oMaterialDesc.size = AlignUpU32(kPbrMaxMaterialsPerFrame * static_cast<std::uint32_t>(sizeof(SGpuMaterialData)),
+                                    kRingMinAlignment);
+    oMaterialDesc.usage = BufferUsage::Storage;
+    oMaterialDesc.ring = true;
+    m_oMaterialBuffer = oDevice.CreateBuffer(oMaterialDesc);
+
+    BufferDesc oLightDesc{};
+    oLightDesc.size = AlignUpU32(static_cast<std::uint32_t>(sizeof(SGpuLightSceneData)), kRingMinAlignment);
+    oLightDesc.usage = BufferUsage::Storage;
+    oLightDesc.ring = true;
+    m_oLightBuffer = oDevice.CreateBuffer(oLightDesc);
+
+    if (!m_oInstanceBuffer || !m_oMaterialBuffer || !m_oLightBuffer)
+    {
+      SetError(pOutError, "CPbrPass failed to allocate per-frame storage ring buffers.");
+      Shutdown(oDevice);
+      return false;
+    }
+
+    // Reserve frame submission arrays once so the render loop performs zero heap allocations.
+    m_vctMaterials.reserve(kPbrMaxMaterialsPerFrame);
+    m_vctDrawItems.reserve(kPbrMaxDrawsPerFrame);
+    m_oLightScene = MakeDefaultPbrLightScene();
+    m_uLastFrameDrawCount = 0u;
+    m_bInitialized = true;
+    return true;
+  }
+
+  void CPbrPass::Shutdown(IRenderDevice &oDevice)
+  {
+    for (Pipeline3D &oPipe : m_aPipelines)
+    {
+      if (oPipe)
+        oDevice.DestroyPipeline3D(oPipe);
+      oPipe = {};
+    }
+
+    if (m_oLightBuffer)
+      oDevice.DestroyBuffer(m_oLightBuffer);
+    if (m_oMaterialBuffer)
+      oDevice.DestroyBuffer(m_oMaterialBuffer);
+    if (m_oInstanceBuffer)
+      oDevice.DestroyBuffer(m_oInstanceBuffer);
+    if (m_oShader)
+      oDevice.DestroyShader(m_oShader);
+
+    m_oLightBuffer = {};
+    m_oMaterialBuffer = {};
+    m_oInstanceBuffer = {};
+    m_oShader = {};
+    m_vctMaterials.clear();
+    m_vctDrawItems.clear();
+    m_uLastFrameDrawCount = 0u;
+    m_bInitialized = false;
+  }
+
+  void CPbrPass::BeginPass(const SGpuLightSceneData &rLightScene,
+                           const core::math::Mat4 &rViewProj,
+                           const core::math::Vec3 &rCameraPos) noexcept
+  {
+    m_oLightScene = rLightScene;
+    m_m4ViewProj = rViewProj;
+    m_v3CameraPos = rCameraPos;
+    m_vctMaterials.clear();
+    m_vctDrawItems.clear();
+  }
+
+  std::uint32_t CPbrPass::AddMaterial(const SGpuMaterialData &rMaterial) noexcept
+  {
+    if (m_vctMaterials.size() >= kPbrMaxMaterialsPerFrame)
+      return kInvalidBindlessIndex;
+    const std::uint32_t uIndex = static_cast<std::uint32_t>(m_vctMaterials.size());
+    m_vctMaterials.push_back(rMaterial);
+    return uIndex;
+  }
+
+  bool CPbrPass::SubmitDraw(const SPbrDrawItem &rItem) noexcept
+  {
+    if (m_vctDrawItems.size() >= kPbrMaxDrawsPerFrame)
+      return false;
+    if (!rItem.m_oVertices.buffer || !rItem.m_oIndices.buffer || rItem.m_uIndexCount == 0u)
+      return false;
+    m_vctDrawItems.push_back(rItem);
+    return true;
+  }
+
+  void CPbrPass::AddToRenderGraph(CRenderGraph &rGraph,
+                                  RGResourceHandle hColorTarget,
+                                  RGResourceHandle hDepthTarget,
+                                  ELoadOp eColorLoadOp,
+                                  Color oClearColor,
+                                  ELoadOp eDepthLoadOp,
+                                  const char *pPassName)
+  {
+    rGraph.AddPass(
+        pPassName ? pPassName : "PbrPass",
+        [hColorTarget, hDepthTarget, eColorLoadOp, oClearColor, eDepthLoadOp](CRGPassBuilder &oBuilder) {
+          oBuilder.WriteColor(hColorTarget, eColorLoadOp, oClearColor, EStoreOp::Store);
+          oBuilder.WriteDepth(hDepthTarget, eDepthLoadOp, kReverseZClearDepth, EStoreOp::DontCare);
+        },
+        [this](IRenderDevice &oDev, const CRGPassContext &) { Execute(oDev); });
+  }
+
+  Pipeline3D CPbrPass::SelectPipeline(assets::EMaterialAlphaMode eAlphaMode, bool bDoubleSided) const noexcept
+  {
+    const bool bBlend = (eAlphaMode == assets::EMaterialAlphaMode::Blend);
+    if (bBlend)
+    {
+      return bDoubleSided ? m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)]
+                          : m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendBackCull)];
+    }
+    return bDoubleSided ? m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueDoubleSided)]
+                        : m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueBackCull)];
+  }
+
+  void CPbrPass::Execute(IRenderDevice &oDevice)
+  {
+    m_uLastFrameDrawCount = 0u;
+    if (!m_bInitialized || m_vctDrawItems.empty() || m_vctMaterials.empty())
+      return;
+
+    // Upload the entire material table SSBO once per pass (slot 1).
+    const std::uint32_t uMaterialBytes =
+        static_cast<std::uint32_t>(m_vctMaterials.size() * sizeof(SGpuMaterialData));
+    const RingAllocation oMaterialAlloc = oDevice.RingAllocate(m_oMaterialBuffer, uMaterialBytes, 16u);
+    if (!oMaterialAlloc)
+      return;
+    std::memcpy(oMaterialAlloc.pData, m_vctMaterials.data(), uMaterialBytes);
+
+    // Upload the per-frame light scene SSBO once per pass (slot 2).
+    const RingAllocation oLightAlloc =
+        oDevice.RingAllocate(m_oLightBuffer, static_cast<std::uint32_t>(sizeof(SGpuLightSceneData)), 16u);
+    if (!oLightAlloc)
+      return;
+    std::memcpy(oLightAlloc.pData, &m_oLightScene, sizeof(SGpuLightSceneData));
+
+    oDevice.BindStorageBuffer(kPbrMaterialStorageSlot,
+                              {oMaterialAlloc.buffer, oMaterialAlloc.offset, oMaterialAlloc.size});
+    oDevice.BindStorageBuffer(kPbrLightStorageSlot, {oLightAlloc.buffer, oLightAlloc.offset, oLightAlloc.size});
+
+    SPbrPushConstants oPush{};
+    std::memcpy(oPush.m_afViewProj, m_m4ViewProj.Data(), sizeof(oPush.m_afViewProj));
+    oPush.m_afCameraPos[0] = m_v3CameraPos.m_fX;
+    oPush.m_afCameraPos[1] = m_v3CameraPos.m_fY;
+    oPush.m_afCameraPos[2] = m_v3CameraPos.m_fZ;
+
+    std::uint64_t uBoundPipelineId = 0u;
+    const std::uint32_t uMaterialCount = static_cast<std::uint32_t>(m_vctMaterials.size());
+
+    for (const SPbrDrawItem &rItem : m_vctDrawItems)
+    {
+      if (rItem.m_uMaterialIndex >= uMaterialCount)
+        continue;
+
+      const RingAllocation oInstanceAlloc =
+          oDevice.RingAllocate(m_oInstanceBuffer, static_cast<std::uint32_t>(sizeof(core::math::Mat4)), 16u);
+      if (!oInstanceAlloc)
+        break;
+      std::memcpy(oInstanceAlloc.pData, rItem.m_m4WorldMatrix.Data(), sizeof(core::math::Mat4));
+
+      const Pipeline3D oPipeline = SelectPipeline(rItem.m_eAlphaMode, rItem.m_bDoubleSided);
+      if (oPipeline.id != uBoundPipelineId)
+      {
+        oDevice.BindPipeline3D(oPipeline);
+        uBoundPipelineId = oPipeline.id;
+      }
+
+      oDevice.BindStorageBuffer(kPbrInstanceStorageSlot,
+                                {oInstanceAlloc.buffer, oInstanceAlloc.offset, oInstanceAlloc.size});
+
+      oPush.m_uMaterialIndex = rItem.m_uMaterialIndex;
+      oDevice.SetPushConstants(&oPush, static_cast<std::uint32_t>(sizeof(SPbrPushConstants)));
+
+      DrawIndexedDesc oDraw{};
+      oDraw.vertices = rItem.m_oVertices;
+      oDraw.indices = rItem.m_oIndices;
+      oDraw.indexType = rItem.m_eIndexType;
+      oDraw.indexCount = rItem.m_uIndexCount;
+      oDraw.instanceCount = 1u;
+      oDraw.baseVertex = rItem.m_iBaseVertex;
+      oDevice.DrawIndexed(oDraw);
+      ++m_uLastFrameDrawCount;
+    }
+  }
+} // namespace render

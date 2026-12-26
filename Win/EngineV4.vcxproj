@@ -96,6 +96,10 @@ if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\material_mesh.vert" -o "$(OutDir)shaders\material_mesh.vert.spv"
 if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\material_mesh.frag" -o "$(OutDir)shaders\material_mesh.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\pbr.vert" -o "$(OutDir)shaders\pbr.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\pbr.frag" -o "$(OutDir)shaders\pbr.frag.spv"
 if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
@@ -142,6 +146,10 @@ if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\material_mesh.vert" -o "$(OutDir)shaders\material_mesh.vert.spv"
 if errorlevel 1 exit /b 1
 "$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\material_mesh.frag" -o "$(OutDir)shaders\material_mesh.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\pbr.vert" -o "$(OutDir)shaders\pbr.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\pbr.frag" -o "$(OutDir)shaders\pbr.frag.spv"
 if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
@@ -204,6 +212,8 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\render\core\ImGuiPass.cpp" />
     <ClCompile Include="..\src\render\core\MaterialBindlessSystem.cpp" />
     <ClCompile Include="..\src\render\core\MaterialMeshDemo.cpp" />
+    <ClCompile Include="..\src\render\core\PbrPass.cpp" />
+    <ClCompile Include="..\src\render\core\PbrSphereDemo.cpp" />
     <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
     <ClCompile Include="..\src\render\core\RenderDevice.cpp" />
     <ClCompile Include="..\src\render\core\RenderGraph.cpp" />

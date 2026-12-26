@@ -462,4 +462,21 @@ if(ENGINE_BUILD_TESTS)
     src/render/backends/headless/HeadlessDevice.cpp
   )
   target_link_libraries(test_viewport_picking PRIVATE imgui_core)
+
+  engine_add_test(test_pbr_pass pbr_pass_tests
+    tests/render/test_pbr_pass.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/PbrPass.cpp
+    src/render/core/PbrSphereDemo.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_pbr_pass PRIVATE imgui_core)
 endif()

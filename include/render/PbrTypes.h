@@ -1,0 +1,272 @@
+#pragma once
+
+#include "core/math/MathCommon.h"
+#include "core/math/Vec3.h"
+#include "render/MaterialBindlessSystem.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
+namespace render
+{
+  // ---- PBR Storage Buffer Slot Contract (shared by GLSL std430 & Metal MSL) -------------------
+  // Vulkan (GLSL): set = 0, binding = <slot>
+  // Metal  (MSL) : buffer(1 + <slot>)
+  //
+  //   Slot 0 -> Instances   (mat4 model[])
+  //   Slot 1 -> Materials   (SGpuMaterialData[])
+  //   Slot 2 -> LightScene  (SGpuLightSceneData: 1 directional + up to 64 point lights for F3-02)
+  //   Slot 3 -> Reserved    (future F3-03 shadows / F5-02 skinning)
+  inline constexpr std::uint32_t kPbrInstanceStorageSlot = 0u;
+  inline constexpr std::uint32_t kPbrMaterialStorageSlot = 1u;
+  inline constexpr std::uint32_t kPbrLightStorageSlot = 2u;
+  inline constexpr std::uint32_t kPbrReservedStorageSlot = 3u;
+
+  // Maximum point lights reserved in SGpuLightSceneData (F3-02 contract: 1 directional + 64 point).
+  inline constexpr std::uint32_t kPbrMaxPointLights = 64u;
+
+  // Minimum perceptually-linear roughness to avoid GGX division-by-zero singularities.
+  inline constexpr float kPbrMinRoughness = 0.04f;
+
+  // Bitflags for SGpuLightSceneData::m_uFlags.
+  inline constexpr std::uint32_t kGpuLightSceneDirectionalEnabledBit = 1u << 0u;
+
+  // Verify SGpuMaterialData std430 / MSL byte offsets explicitly.
+  static_assert(offsetof(SGpuMaterialData, m_afAlbedoFactor) == 0u);
+  static_assert(offsetof(SGpuMaterialData, m_afEmissiveFactor) == 16u);
+  static_assert(offsetof(SGpuMaterialData, m_fMetallicFactor) == 28u);
+  static_assert(offsetof(SGpuMaterialData, m_fRoughnessFactor) == 32u);
+  static_assert(offsetof(SGpuMaterialData, m_fNormalScale) == 36u);
+  static_assert(offsetof(SGpuMaterialData, m_fAlphaCutoff) == 40u);
+  static_assert(offsetof(SGpuMaterialData, m_uFlags) == 44u);
+  static_assert(offsetof(SGpuMaterialData, m_uAlbedoTexIndex) == 48u);
+  static_assert(offsetof(SGpuMaterialData, m_uMetallicTexIndex) == 52u);
+  static_assert(offsetof(SGpuMaterialData, m_uRoughnessTexIndex) == 56u);
+  static_assert(offsetof(SGpuMaterialData, m_uNormalTexIndex) == 60u);
+  static_assert(offsetof(SGpuMaterialData, m_uEmissiveTexIndex) == 64u);
+  static_assert(offsetof(SGpuMaterialData, m_auPad) == 68u);
+
+  // Per-draw push constants (80 bytes <= 128-byte RHI limit).
+  // GLSL: layout(push_constant) uniform PbrPush
+  // MSL : constant PbrPush &oPush [[buffer(8)]]
+  struct alignas(16) SPbrPushConstants
+  {
+    float m_afViewProj[16] = {};
+    float m_afCameraPos[3] = {0.0f, 0.0f, 0.0f};
+    std::uint32_t m_uMaterialIndex = 0u;
+  };
+
+  static_assert(sizeof(SPbrPushConstants) == 80u, "SPbrPushConstants must be 80 bytes (<= 128).");
+  static_assert(alignof(SPbrPushConstants) == 16u, "SPbrPushConstants must be 16-byte aligned.");
+  static_assert(offsetof(SPbrPushConstants, m_afViewProj) == 0u);
+  static_assert(offsetof(SPbrPushConstants, m_afCameraPos) == 64u);
+  static_assert(offsetof(SPbrPushConstants, m_uMaterialIndex) == 76u);
+
+  // Directional light payload (32 bytes, std430 / MSL 16-byte aligned).
+  // m_afDirectionIntensity.xyz: normalized direction FROM surface TOWARD light source (L).
+  // m_afDirectionIntensity.w  : radiance intensity (>= 0).
+  // m_afColorFlags.xyz        : linear RGB color.
+  // m_afColorFlags.w          : reserved (e.g. shadow casting flag in F3-03).
+  struct alignas(16) SGpuDirectionalLight
+  {
+    float m_afDirectionIntensity[4] = {0.57735027f, 0.57735027f, 0.57735027f, 3.0f};
+    float m_afColorFlags[4] = {1.0f, 0.98f, 0.95f, 0.0f};
+  };
+
+  static_assert(sizeof(SGpuDirectionalLight) == 32u, "SGpuDirectionalLight must be 32 bytes.");
+  static_assert(alignof(SGpuDirectionalLight) == 16u, "SGpuDirectionalLight must be 16-byte aligned.");
+  static_assert(offsetof(SGpuDirectionalLight, m_afDirectionIntensity) == 0u);
+  static_assert(offsetof(SGpuDirectionalLight, m_afColorFlags) == 16u);
+
+  // Point light payload (32 bytes, std430 / MSL 16-byte aligned, populated by F3-02).
+  // m_afPositionRadius.xyz : world-space position.
+  // m_afPositionRadius.w   : attenuation radius (> 0).
+  // m_afColorIntensity.xyz : linear RGB color.
+  // m_afColorIntensity.w   : luminous intensity (>= 0).
+  struct alignas(16) SGpuPointLight
+  {
+    float m_afPositionRadius[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    float m_afColorIntensity[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+  };
+
+  static_assert(sizeof(SGpuPointLight) == 32u, "SGpuPointLight must be 32 bytes.");
+  static_assert(alignof(SGpuPointLight) == 16u, "SGpuPointLight must be 16-byte aligned.");
+  static_assert(offsetof(SGpuPointLight, m_afPositionRadius) == 0u);
+  static_assert(offsetof(SGpuPointLight, m_afColorIntensity) == 16u);
+
+  // Global per-frame lighting SSBO bound at kPbrLightStorageSlot (slot 2).
+  // In F3-01, m_oDirectionalLight drives direct PBR shading while m_uPointLightCount == 0.
+  // In F3-02, the ECS Light system populates m_oDirectionalLight + m_aPointLights[0..m_uPointLightCount-1].
+  struct alignas(16) SGpuLightSceneData
+  {
+    SGpuDirectionalLight m_oDirectionalLight{};
+    float m_afAmbientColorIntensity[4] = {0.18f, 0.22f, 0.30f, 0.14f};
+    std::uint32_t m_uPointLightCount = 0u;
+    std::uint32_t m_uFlags = kGpuLightSceneDirectionalEnabledBit;
+    std::uint32_t m_uReserved0 = 0u;
+    std::uint32_t m_uReserved1 = 0u;
+    SGpuPointLight m_aPointLights[kPbrMaxPointLights]{};
+  };
+
+  static_assert(sizeof(SGpuLightSceneData) == 64u + kPbrMaxPointLights * sizeof(SGpuPointLight),
+                "SGpuLightSceneData must be 2112 bytes (64B header + 64 * 32B point lights).");
+  static_assert(alignof(SGpuLightSceneData) == 16u, "SGpuLightSceneData must be 16-byte aligned.");
+  static_assert(offsetof(SGpuLightSceneData, m_oDirectionalLight) == 0u);
+  static_assert(offsetof(SGpuLightSceneData, m_afAmbientColorIntensity) == 32u);
+  static_assert(offsetof(SGpuLightSceneData, m_uPointLightCount) == 48u);
+  static_assert(offsetof(SGpuLightSceneData, m_uFlags) == 52u);
+  static_assert(offsetof(SGpuLightSceneData, m_uReserved0) == 56u);
+  static_assert(offsetof(SGpuLightSceneData, m_uReserved1) == 60u);
+  static_assert(offsetof(SGpuLightSceneData, m_aPointLights) == 64u);
+
+  // Sets the directional light fields safely (normalizes direction, clamps intensity >= 0).
+  inline void SetDirectionalLight(SGpuLightSceneData &rScene,
+                                  const core::math::Vec3 &v3DirectionToLight,
+                                  const core::math::Vec3 &v3Color,
+                                  float fIntensity,
+                                  bool bEnabled = true) noexcept
+  {
+    const float fLenSq = v3DirectionToLight.LengthSquared();
+    const core::math::Vec3 v3Dir =
+        (fLenSq > 1e-8f) ? (v3DirectionToLight / std::sqrt(fLenSq)) : core::math::Vec3(0.0f, 1.0f, 0.0f);
+    rScene.m_oDirectionalLight.m_afDirectionIntensity[0] = v3Dir.m_fX;
+    rScene.m_oDirectionalLight.m_afDirectionIntensity[1] = v3Dir.m_fY;
+    rScene.m_oDirectionalLight.m_afDirectionIntensity[2] = v3Dir.m_fZ;
+    rScene.m_oDirectionalLight.m_afDirectionIntensity[3] = std::max(0.0f, fIntensity);
+
+    rScene.m_oDirectionalLight.m_afColorFlags[0] = std::max(0.0f, v3Color.m_fX);
+    rScene.m_oDirectionalLight.m_afColorFlags[1] = std::max(0.0f, v3Color.m_fY);
+    rScene.m_oDirectionalLight.m_afColorFlags[2] = std::max(0.0f, v3Color.m_fZ);
+
+    if (bEnabled)
+      rScene.m_uFlags |= kGpuLightSceneDirectionalEnabledBit;
+    else
+      rScene.m_uFlags &= ~kGpuLightSceneDirectionalEnabledBit;
+  }
+
+  // Returns a default directional-lit PBR scene (0 point lights, ready for F3-01).
+  [[nodiscard]] inline SGpuLightSceneData MakeDefaultPbrLightScene() noexcept
+  {
+    SGpuLightSceneData oScene{};
+    SetDirectionalLight(oScene, core::math::Vec3(0.55f, 0.80f, 0.45f), core::math::Vec3(1.0f, 0.98f, 0.94f), 3.2f,
+                        true);
+    oScene.m_afAmbientColorIntensity[0] = 0.18f;
+    oScene.m_afAmbientColorIntensity[1] = 0.22f;
+    oScene.m_afAmbientColorIntensity[2] = 0.30f;
+    oScene.m_afAmbientColorIntensity[3] = 0.14f;
+    oScene.m_uPointLightCount = 0u;
+    return oScene;
+  }
+
+  // ---- CPU Reference Cook-Torrance BRDF Helpers (1:1 parity with pbr.frag / pbr.metal) --------
+  // Used by headless unit tests to validate GGX, Schlick-Fresnel, Smith geometry, and energy
+  // conservation without requiring a GPU window.
+
+  // GGX / Trowbridge-Reitz Normal Distribution Function.
+  [[nodiscard]] inline float DistributionGGX(float fNdotH, float fRoughness) noexcept
+  {
+    const float fClampedR = std::clamp(fRoughness, kPbrMinRoughness, 1.0f);
+    const float fAlpha = fClampedR * fClampedR;
+    const float fAlpha2 = fAlpha * fAlpha;
+    const float fClampedNdotH = std::max(fNdotH, 0.0f);
+    const float fNdotH2 = fClampedNdotH * fClampedNdotH;
+    const float fDenom = fNdotH2 * (fAlpha2 - 1.0f) + 1.0f;
+    return fAlpha2 / std::max(core::math::kPi * fDenom * fDenom, 1e-7f);
+  }
+
+  // Schlick-GGX geometry obstruction term for direct lighting (k = (r + 1)^2 / 8).
+  [[nodiscard]] inline float GeometrySchlickGGX(float fNdotX, float fRoughness) noexcept
+  {
+    const float fClampedR = std::clamp(fRoughness, kPbrMinRoughness, 1.0f);
+    const float fR = fClampedR + 1.0f;
+    const float fK = (fR * fR) * 0.125f;
+    const float fClampedNdotX = std::max(fNdotX, 0.0f);
+    return fClampedNdotX / std::max(fClampedNdotX * (1.0f - fK) + fK, 1e-7f);
+  }
+
+  // Smith combined geometry shadowing-masking function.
+  [[nodiscard]] inline float GeometrySmith(float fNdotV, float fNdotL, float fRoughness) noexcept
+  {
+    return GeometrySchlickGGX(fNdotV, fRoughness) * GeometrySchlickGGX(fNdotL, fRoughness);
+  }
+
+  // Schlick-Fresnel reflectance approximation.
+  [[nodiscard]] inline core::math::Vec3 FresnelSchlick(float fCosTheta, const core::math::Vec3 &v3F0) noexcept
+  {
+    const float fOneMinusCos = std::clamp(1.0f - fCosTheta, 0.0f, 1.0f);
+    const float fFactor = fOneMinusCos * fOneMinusCos * fOneMinusCos * fOneMinusCos * fOneMinusCos;
+    return core::math::Vec3(v3F0.m_fX + (1.0f - v3F0.m_fX) * fFactor,
+                            v3F0.m_fY + (1.0f - v3F0.m_fY) * fFactor,
+                            v3F0.m_fZ + (1.0f - v3F0.m_fZ) * fFactor);
+  }
+
+  // Evaluates direct Cook-Torrance Metallic-Roughness radiance contribution Lo for a single light.
+  [[nodiscard]] inline core::math::Vec3 EvaluatePbrDirectBRDF(const core::math::Vec3 &v3Normal,
+                                                              const core::math::Vec3 &v3ViewDir,
+                                                              const core::math::Vec3 &v3LightDir,
+                                                              const core::math::Vec3 &v3LightRadiance,
+                                                              const core::math::Vec3 &v3Albedo,
+                                                              float fMetallic,
+                                                              float fRoughness) noexcept
+  {
+    const float fNdotL = std::max(core::math::Dot(v3Normal, v3LightDir), 0.0f);
+    if (fNdotL <= 0.0f)
+      return core::math::Vec3::Zero();
+
+    const float fNdotV = std::max(core::math::Dot(v3Normal, v3ViewDir), 1e-4f);
+    const core::math::Vec3 v3Sum = v3ViewDir + v3LightDir;
+    const float fSumLenSq = v3Sum.LengthSquared();
+    const core::math::Vec3 v3Half = (fSumLenSq > 1e-8f) ? (v3Sum / std::sqrt(fSumLenSq)) : v3Normal;
+
+    const float fNdotH = std::max(core::math::Dot(v3Normal, v3Half), 0.0f);
+    const float fHdotV = std::max(core::math::Dot(v3Half, v3ViewDir), 0.0f);
+
+    const float fM = std::clamp(fMetallic, 0.0f, 1.0f);
+    const float fR = std::clamp(fRoughness, kPbrMinRoughness, 1.0f);
+
+    const core::math::Vec3 v3F0(0.04f + (v3Albedo.m_fX - 0.04f) * fM,
+                                0.04f + (v3Albedo.m_fY - 0.04f) * fM,
+                                0.04f + (v3Albedo.m_fZ - 0.04f) * fM);
+
+    const float fD = DistributionGGX(fNdotH, fR);
+    const float fG = GeometrySmith(fNdotV, fNdotL, fR);
+    const core::math::Vec3 v3F = FresnelSchlick(fHdotV, v3F0);
+
+    const float fSpecDenom = std::max(4.0f * fNdotV * fNdotL, 1e-5f);
+    const core::math::Vec3 v3Specular = v3F * ((fD * fG) / fSpecDenom);
+
+    const core::math::Vec3 v3Kd((1.0f - v3F.m_fX) * (1.0f - fM),
+                                (1.0f - v3F.m_fY) * (1.0f - fM),
+                                (1.0f - v3F.m_fZ) * (1.0f - fM));
+    const core::math::Vec3 v3Diffuse((v3Kd.m_fX * v3Albedo.m_fX) / core::math::kPi,
+                                     (v3Kd.m_fY * v3Albedo.m_fY) / core::math::kPi,
+                                     (v3Kd.m_fZ * v3Albedo.m_fZ) / core::math::kPi);
+
+    return core::math::Vec3((v3Diffuse.m_fX + v3Specular.m_fX) * v3LightRadiance.m_fX * fNdotL,
+                            (v3Diffuse.m_fY + v3Specular.m_fY) * v3LightRadiance.m_fY * fNdotL,
+                            (v3Diffuse.m_fZ + v3Specular.m_fZ) * v3LightRadiance.m_fZ * fNdotL);
+  }
+
+  // ACES Filmic tone mapping curve (Narkowicz 2015 fit), matching pbr.frag / pbr.metal.
+  [[nodiscard]] inline core::math::Vec3 ToneMapACES(const core::math::Vec3 &v3Color) noexcept
+  {
+    auto ToneChannel = [](float fX) noexcept -> float {
+      const float fClamped = std::max(fX, 0.0f);
+      const float fNum = fClamped * (2.51f * fClamped + 0.03f);
+      const float fDen = fClamped * (2.43f * fClamped + 0.59f) + 0.14f;
+      return std::clamp(fNum / fDen, 0.0f, 1.0f);
+    };
+    return core::math::Vec3(ToneChannel(v3Color.m_fX), ToneChannel(v3Color.m_fY), ToneChannel(v3Color.m_fZ));
+  }
+
+  // Gamma 2.2 linear-to-sRGB encoding, matching pbr.frag / pbr.metal.
+  [[nodiscard]] inline core::math::Vec3 LinearToSrgb(const core::math::Vec3 &v3Color) noexcept
+  {
+    constexpr float kInvGamma = 1.0f / 2.2f;
+    return core::math::Vec3(std::pow(std::clamp(v3Color.m_fX, 0.0f, 1.0f), kInvGamma),
+                            std::pow(std::clamp(v3Color.m_fY, 0.0f, 1.0f), kInvGamma),
+                            std::pow(std::clamp(v3Color.m_fZ, 0.0f, 1.0f), kInvGamma));
+  }
+} // namespace render

@@ -2,6 +2,7 @@
 #include "render/CubeOrbitDemo.h"
 #include "render/ImGuiPass.h"
 #include "render/MaterialMeshDemo.h"
+#include "render/PbrSphereDemo.h"
 #include "render/RenderAPI.h"
 #include "render/RenderDevice.h"
 
@@ -209,6 +210,66 @@ namespace
     render::Shutdown();
     return 0;
   }
+  int RunPbrSphereDemo(render::Backend eBackend, bool bEnableImGui = false)
+  {
+#ifndef __ANDROID__
+    SetProjectWorkingDirectory();
+#endif
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - PBR Metallic-Roughness Spheres (F3-01)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = true;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, eBackend))
+      return 1;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    render::CPbrSphereDemo oDemo;
+    std::string sInitError;
+    if (!oDemo.Initialize(oDevice, eBackend, "assets", &sInitError))
+    {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+      std::cerr << "[Demo] Failed to initialize CPbrSphereDemo: " << sInitError << '\n';
+#endif
+      render::Shutdown();
+      return 1;
+    }
+
+    render::CImGuiPass oImGuiPass;
+    if (bEnableImGui)
+    {
+      render::SImGuiPassConfig oImGuiConfig{};
+      oImGuiConfig.m_bEnableDocking = true;
+      oImGuiConfig.m_bShowDemoWindow = false;
+      if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
+      {
+        oDemo.Shutdown(oDevice);
+        render::Shutdown();
+        return 1;
+      }
+    }
+
+    while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
+    {
+      oDevice.PollEvents();
+      if (oDevice.BeginFrame(render::Color{16, 20, 28, 255}))
+      {
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), bEnableImGui ? &oImGuiPass : nullptr);
+        oDevice.EndFrame();
+      }
+    }
+
+    if (bEnableImGui)
+      oImGuiPass.Shutdown(oDevice);
+    oDemo.Shutdown(oDevice);
+    render::Shutdown();
+    return 0;
+  }
 #endif
 }
 
@@ -232,6 +293,7 @@ int main(int argc, char **argv)
   bool bBackendExplicit = false;
   bool bCubeDemo = false;
   bool bMaterialDemo = false;
+  bool bPbrDemo = false;
   bool bImGuiDemo = false;
   const char *pDemoMesh = "meshes/cube.obj";
   const char *pDemoMaterial = "materials/default.mat";
@@ -265,6 +327,10 @@ int main(int argc, char **argv)
     {
       bImGuiDemo = true;
     }
+    else if (std::strcmp(argv[i], "--demo-pbr") == 0)
+    {
+      bPbrDemo = true;
+    }
     else if (std::strcmp(argv[i], "--demo-material") == 0)
     {
       bMaterialDemo = true;
@@ -276,7 +342,7 @@ int main(int argc, char **argv)
       }
     }
   }
-  if (bCubeDemo || bMaterialDemo)
+  if (bCubeDemo || bMaterialDemo || bPbrDemo)
   {
     if (!bBackendExplicit)
     {
@@ -286,6 +352,8 @@ int main(int argc, char **argv)
       eBackend = render::Backend::Vulkan;
 #endif
     }
+    if (bPbrDemo)
+      return RunPbrSphereDemo(eBackend, bImGuiDemo);
     return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial, bImGuiDemo)
                          : RunCubeOrbitDemo(eBackend, bImGuiDemo);
   }
