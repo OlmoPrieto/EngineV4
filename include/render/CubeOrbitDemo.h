@@ -208,5 +208,8 @@ namespace render
     bool m_bUseMaterialPipeline = false;
     bool m_bViewportCanvasHovered = false;
     bool m_bViewportDragging = false;
+    bool m_bViewportClickPending = false;
+    float m_fViewportClickStartX = 0.0f;
+    float m_fViewportClickStartY = 0.0f;
   };
 } // namespace render

@@ -3,6 +3,7 @@
 #include "assets/MaterialLoader.h"
 #include "assets/MeshAsset.h"
 #include "assets/TextureLoader.h"
+#include "editor/ViewportPicking.h"
 #include "render/ImGuiPass.h"
 #include "scene/SceneComponents.h"
 
@@ -335,6 +336,7 @@ namespace render
     m_uDrawCount = 0;
     m_bViewportCanvasHovered = false;
     m_bViewportDragging = false;
+    m_bViewportClickPending = false;
     m_bInitialized = true;
     return true;
   }
@@ -442,6 +444,7 @@ namespace render
     m_bUseMaterialPipeline = false;
     m_bViewportCanvasHovered = false;
     m_bViewportDragging = false;
+    m_bViewportClickPending = false;
   }
 
   void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
@@ -596,21 +599,73 @@ namespace render
           m_bViewportCanvasHovered = bCanvasHovered;
 
           const bool bGizmoBlocksCamera = m_oTransformGizmo.IsUsing() || m_oTransformGizmo.IsOver();
-          if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || bGizmoBlocksCamera)
+          if (bGizmoBlocksCamera)
+          {
             m_bViewportDragging = false;
-          else if (bCanvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            m_bViewportDragging = true;
+            m_bViewportClickPending = false;
+          }
+          else
+          {
+            if (bCanvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+              const ImVec2 v2MousePos = ImGui::GetMousePos();
+              m_bViewportDragging = true;
+              m_bViewportClickPending = true;
+              m_fViewportClickStartX = v2MousePos.x;
+              m_fViewportClickStartY = v2MousePos.y;
+            }
+
+            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+            {
+              if (m_bViewportClickPending && bCanvasHovered)
+              {
+                const ImVec2 v2MousePos = ImGui::GetMousePos();
+                const float fDx = v2MousePos.x - m_fViewportClickStartX;
+                const float fDy = v2MousePos.y - m_fViewportClickStartY;
+                constexpr float kMaxClickDragPixels = 4.0f;
+                if ((fDx * fDx + fDy * fDy) <= (kMaxClickDragPixels * kMaxClickDragPixels))
+                {
+                  const core::math::Mat4 m4Proj = m_oCamera.GetProjectionMatrix(fViewportAspect);
+                  editor::SRay oPickRay{};
+                  if (editor::BuildViewportRay(
+                          v2MousePos.x,
+                          v2MousePos.y,
+                          oGizmoRect,
+                          m4View,
+                          m4Proj,
+                          oPickRay))
+                  {
+                    const editor::SRaycastHit oHit =
+                        editor::PickEntityByRay(m_oRegistry, oPickRay, &m_oAssetManager);
+                    if (oHit.m_bHit)
+                      m_oEditorState.SelectEntity(oHit.m_hEntity);
+                    else
+                      m_oEditorState.ClearSelection();
+                  }
+                }
+              }
+              m_bViewportDragging = false;
+              m_bViewportClickPending = false;
+            }
+            else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            {
+              m_bViewportDragging = false;
+              m_bViewportClickPending = false;
+            }
+          }
 
           bViewportActive = m_bViewportDragging && !bGizmoBlocksCamera;
         }
         else
         {
           m_bViewportDragging = false;
+          m_bViewportClickPending = false;
         }
       }
       else
       {
         m_bViewportDragging = false;
+        m_bViewportClickPending = false;
       }
       ImGui::End();
       ImGui::PopStyleVar();

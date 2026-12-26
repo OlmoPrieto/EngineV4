@@ -191,6 +191,7 @@ add_library(engine_core STATIC
   src/editor/MaterialEditorContext.cpp
   src/editor/ReflectionInspector.cpp
   src/editor/TransformGizmoContext.cpp
+  src/editor/ViewportPicking.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
@@ -444,4 +445,19 @@ if(ENGINE_BUILD_TESTS)
     src/render/backends/headless/HeadlessDevice.cpp
   )
   target_link_libraries(test_transform_gizmo PRIVATE imgui_core)
+
+  engine_add_test(test_viewport_picking viewport_picking_tests
+    tests/editor/test_viewport_picking.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_viewport_picking PRIVATE imgui_core)
 endif()
