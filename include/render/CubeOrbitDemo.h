@@ -17,6 +17,7 @@
 #include "scene/Transform.h"
 
 #include <cstdint>
+#include <string>
 
 namespace render
 {
@@ -179,6 +180,8 @@ namespace render
 
   private:
     void InitializeDemoScene();
+    bool SaveSceneToFile(const char *_szPath);
+    bool LoadSceneFromFile(const char *_szPath);
     void RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj);
 
     CRenderGraph m_oRenderGraph;
@@ -211,5 +214,8 @@ namespace render
     bool m_bViewportClickPending = false;
     float m_fViewportClickStartX = 0.0f;
     float m_fViewportClickStartY = 0.0f;
+    char m_acScenePath[256] = "assets/scenes/demo.scene";
+    std::string m_sSceneStatus;
+    bool m_bSceneStatusError = false;
   };
 } // namespace render

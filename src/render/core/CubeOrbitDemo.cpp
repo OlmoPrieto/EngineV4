@@ -6,6 +6,7 @@
 #include "editor/ViewportPicking.h"
 #include "render/ImGuiPass.h"
 #include "scene/SceneComponents.h"
+#include "scene/SceneSerializer.h"
 
 #include "imgui.h"
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 
 namespace render
@@ -408,6 +410,84 @@ namespace render
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
   }
 
+  bool CCubeOrbitDemo::SaveSceneToFile(const char *_szPath)
+  {
+    if (_szPath == nullptr || _szPath[0] == '\0')
+    {
+      m_sSceneStatus = "Scene path is empty.";
+      m_bSceneStatusError = true;
+      return false;
+    }
+
+    const std::filesystem::path oFilePath(_szPath);
+    const std::filesystem::path oParentDir = oFilePath.parent_path();
+    if (!oParentDir.empty())
+    {
+      std::error_code oEc;
+      std::filesystem::create_directories(oParentDir, oEc);
+      if (oEc)
+      {
+        m_sSceneStatus = "Failed to create directory: " + oParentDir.string();
+        m_bSceneStatusError = true;
+        return false;
+      }
+    }
+
+    scene::SSceneSerializeOptions oOptions{};
+    oOptions.m_pAssetManager = &m_oAssetManager;
+    oOptions.m_sSceneName = "DemoScene";
+    oOptions.m_bPrettyPrint = true;
+
+    std::string sError;
+    if (!scene::CSceneSerializer::SaveToFile(_szPath, m_oRegistry, oOptions, &sError))
+    {
+      m_sSceneStatus = sError.empty() ? "Failed to save scene." : sError;
+      m_bSceneStatusError = true;
+      return false;
+    }
+
+    m_sSceneStatus = std::string("Saved: ") + _szPath;
+    m_bSceneStatusError = false;
+    return true;
+  }
+
+  bool CCubeOrbitDemo::LoadSceneFromFile(const char *_szPath)
+  {
+    if (_szPath == nullptr || _szPath[0] == '\0')
+    {
+      m_sSceneStatus = "Scene path is empty.";
+      m_bSceneStatusError = true;
+      return false;
+    }
+
+    scene::SSceneDeserializeOptions oOptions{};
+    oOptions.m_pAssetManager = &m_oAssetManager;
+    oOptions.m_bLoadReferencedAssets = true;
+    oOptions.m_bFailOnMissingAssets = false;
+    oOptions.m_bClearRegistryBeforeLoad = true;
+    oOptions.m_bUpdateWorldTransforms = true;
+    oOptions.m_bPreserveRuntimeHandles = false;
+
+    scene::SSceneDeserializeResult oResult;
+    std::string sError;
+    if (!scene::CSceneSerializer::LoadFromFile(_szPath, m_oRegistry, oOptions, &oResult, &sError))
+    {
+      m_sSceneStatus = sError.empty() ? "Failed to load scene." : sError;
+      m_bSceneStatusError = true;
+      return false;
+    }
+
+    if (!oResult.m_vctCreatedEntities.empty())
+      m_oEditorState.SelectEntity(oResult.m_vctCreatedEntities.front());
+    else
+      m_oEditorState.ClearSelection();
+
+    m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
+    m_sSceneStatus = std::string("Loaded ") + std::to_string(oResult.m_uEntityCount) + " entities";
+    m_bSceneStatusError = false;
+    return true;
+  }
+
   void CCubeOrbitDemo::Shutdown(IRenderDevice &oDevice)
   {
     m_oRegistry.Clear();
@@ -445,6 +525,8 @@ namespace render
     m_bViewportCanvasHovered = false;
     m_bViewportDragging = false;
     m_bViewportClickPending = false;
+    m_sSceneStatus.clear();
+    m_bSceneStatusError = false;
   }
 
   void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
@@ -560,6 +642,24 @@ namespace render
         const bool bAutoOrbit = m_oCamera.IsAutoOrbitEnabled();
         if (ImGui::Button(bAutoOrbit ? "Pause Rotation" : "Resume Rotation"))
           m_oCamera.SetAutoOrbitEnabled(!bAutoOrbit);
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::InputText("##ScenePath", m_acScenePath, sizeof(m_acScenePath));
+        ImGui::SameLine();
+        if (ImGui::Button("Save Scene"))
+          (void)SaveSceneToFile(m_acScenePath);
+        ImGui::SameLine();
+        if (ImGui::Button("Load Scene"))
+          (void)LoadSceneFromFile(m_acScenePath);
+        if (!m_sSceneStatus.empty())
+        {
+          ImGui::SameLine();
+          if (m_bSceneStatusError)
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", m_sSceneStatus.c_str());
+          else
+            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.0f), "%s", m_sSceneStatus.c_str());
+        }
         ImGui::Unindent(4.0f);
 
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
