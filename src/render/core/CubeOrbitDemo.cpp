@@ -1,5 +1,8 @@
 #include "render/CubeOrbitDemo.h"
 
+#include "assets/MaterialLoader.h"
+#include "assets/MeshAsset.h"
+#include "assets/TextureLoader.h"
 #include "render/ImGuiPass.h"
 #include "scene/SceneComponents.h"
 
@@ -7,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <memory>
 
 namespace render
 {
@@ -58,6 +63,65 @@ namespace render
         16, 17, 18, 16, 18, 19, // +Y
         20, 21, 22, 20, 22, 23  // -Y
     };
+
+    struct alignas(16) SMaterialCubePushConstants
+    {
+      float m_afViewProj[16] = {};
+      float m_afCameraPos[3] = {0.0f, 0.0f, 0.0f};
+      std::uint32_t m_uMaterialIndex = 0u;
+    };
+
+    static_assert(sizeof(SMaterialCubePushConstants) == 80u, "Material push constants must be 80 bytes.");
+
+    void BuildTexturedCubeVertices(assets::MeshVertex (&aOutVerts)[24]) noexcept
+    {
+      constexpr float aFaceTangents[6][4] = {
+          {1.0f, 0.0f, 0.0f, 1.0f},  // +Z
+          {-1.0f, 0.0f, 0.0f, 1.0f}, // -Z
+          {0.0f, 0.0f, -1.0f, 1.0f}, // +X
+          {0.0f, 0.0f, 1.0f, 1.0f},  // -X
+          {1.0f, 0.0f, 0.0f, 1.0f},  // +Y
+          {1.0f, 0.0f, 0.0f, 1.0f},  // -Y
+      };
+      constexpr float aCornerUvs[4][2] = {
+          {0.0f, 1.0f},
+          {1.0f, 1.0f},
+          {1.0f, 0.0f},
+          {0.0f, 0.0f},
+      };
+
+      for (std::uint32_t uIdx = 0u; uIdx < 24u; ++uIdx)
+      {
+        const std::uint32_t uFace = uIdx / 4u;
+        const std::uint32_t uCorner = uIdx % 4u;
+        aOutVerts[uIdx].m_v3Position = core::math::Vec3(
+            kCubeVertices[uIdx].m_afPosition[0],
+            kCubeVertices[uIdx].m_afPosition[1],
+            kCubeVertices[uIdx].m_afPosition[2]);
+        aOutVerts[uIdx].m_v3Normal = core::math::Vec3(
+            kCubeVertices[uIdx].m_afNormal[0],
+            kCubeVertices[uIdx].m_afNormal[1],
+            kCubeVertices[uIdx].m_afNormal[2]);
+        aOutVerts[uIdx].m_v2Uv = core::math::Vec2(aCornerUvs[uCorner][0], aCornerUvs[uCorner][1]);
+        aOutVerts[uIdx].m_v4Tangent = core::math::Vec4(
+            aFaceTangents[uFace][0],
+            aFaceTangents[uFace][1],
+            aFaceTangents[uFace][2],
+            aFaceTangents[uFace][3]);
+      }
+    }
+
+    bool MaterialNeedsTextureResolution(const assets::MaterialAsset &rMat) noexcept
+    {
+      auto fnSlotPending = [](const assets::MaterialTextureSlot &rSlot) noexcept {
+        return rSlot.HasTexturePath() && !rSlot.HasBindlessIndex();
+      };
+      return fnSlotPending(rMat.m_oAlbedoMap) ||
+             fnSlotPending(rMat.m_oMetallicMap) ||
+             fnSlotPending(rMat.m_oRoughnessMap) ||
+             fnSlotPending(rMat.m_oNormalMap) ||
+             fnSlotPending(rMat.m_oEmissiveMap);
+    }
   } // namespace
 
   // ---- COrbitCamera ---------------------------------------------------------------------------
@@ -156,19 +220,62 @@ namespace render
   {
     Shutdown(oDevice);
 
-    if (eBackend == Backend::Metal)
-      m_oShader = oDevice.LoadShader("assets/shaders/mesh.metal", "assets/shaders/mesh.metal");
-    else
-      m_oShader = oDevice.LoadShader("shaders/mesh.vert.spv", "shaders/mesh.frag.spv");
+    // Configure asset manager and material catalog for live ".mat" selection & editing (F2-03b).
+    m_oAssetManager.SetAssetRoot("assets");
+    (void)m_oAssetManager.RegisterLoader<assets::MaterialAsset>(
+        assets::kExtMat, std::make_unique<assets::CMaterialLoader>());
+    (void)assets::CTextureLoader::RegisterDefaultExtensions(m_oAssetManager);
+    m_oMaterialContext.BindAssetManager(&m_oAssetManager);
+    (void)m_oMaterialContext.RefreshCatalog();
+
+    // Prefer the Bindless material_mesh pipeline so live .mat edits reflect immediately in the viewport.
+    m_bUseMaterialPipeline = false;
+    if (oDevice.SupportsBindless() && m_oMaterialSystem.Initialize(oDevice))
+    {
+      if (eBackend == Backend::Metal)
+        m_oShader = oDevice.LoadShader("assets/shaders/material_mesh.metal", "assets/shaders/material_mesh.metal");
+      else
+        m_oShader = oDevice.LoadShader("shaders/material_mesh.vert.spv", "shaders/material_mesh.frag.spv");
+
+      if (m_oShader)
+      {
+        m_bUseMaterialPipeline = true;
+      }
+      else
+      {
+        m_oMaterialSystem.Shutdown(oDevice);
+      }
+    }
+
+    if (!m_bUseMaterialPipeline)
+    {
+      if (eBackend == Backend::Metal)
+        m_oShader = oDevice.LoadShader("assets/shaders/mesh.metal", "assets/shaders/mesh.metal");
+      else
+        m_oShader = oDevice.LoadShader("shaders/mesh.vert.spv", "shaders/mesh.frag.spv");
+    }
 
     if (!m_oShader)
+    {
+      Shutdown(oDevice);
       return false;
+    }
 
+    assets::MeshVertex aTexturedCubeVerts[24]{};
     BufferDesc oVbDesc{};
-    oVbDesc.size = sizeof(kCubeVertices);
+    if (m_bUseMaterialPipeline)
+    {
+      BuildTexturedCubeVertices(aTexturedCubeVerts);
+      oVbDesc.size = sizeof(aTexturedCubeVerts);
+      oVbDesc.initialData = aTexturedCubeVerts;
+    }
+    else
+    {
+      oVbDesc.size = sizeof(kCubeVertices);
+      oVbDesc.initialData = kCubeVertices;
+    }
     oVbDesc.usage = BufferUsage::Vertex;
     oVbDesc.ring = false;
-    oVbDesc.initialData = kCubeVertices;
     m_oVertexBuffer = oDevice.CreateBuffer(oVbDesc);
 
     BufferDesc oIbDesc{};
@@ -185,17 +292,39 @@ namespace render
     oInstanceDesc.ring = true;
     m_oInstanceBuffer = oDevice.CreateBuffer(oInstanceDesc);
 
+    if (m_bUseMaterialPipeline)
+    {
+      BufferDesc oMaterialDesc{};
+      oMaterialDesc.size = kRingMinAlignment * 64u;
+      oMaterialDesc.usage = BufferUsage::Storage;
+      oMaterialDesc.ring = true;
+      m_oMaterialBuffer = oDevice.CreateBuffer(oMaterialDesc);
+    }
+
     PipelineDesc3D oPipeDesc{};
     oPipeDesc.shader = m_oShader;
-    oPipeDesc.vertexStride = sizeof(SVertex);
-    oPipeDesc.attributeCount = 2;
-    oPipeDesc.attributes[0] = {0, VertexFormat::Float3, 0};
-    oPipeDesc.attributes[1] = {1, VertexFormat::Float3, static_cast<std::uint32_t>(sizeof(float) * 3)};
+    if (m_bUseMaterialPipeline)
+    {
+      oPipeDesc.vertexStride = static_cast<std::uint32_t>(sizeof(assets::MeshVertex));
+      oPipeDesc.attributeCount = 4;
+      oPipeDesc.attributes[0] = {0, VertexFormat::Float3, static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v3Position))};
+      oPipeDesc.attributes[1] = {1, VertexFormat::Float3, static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v3Normal))};
+      oPipeDesc.attributes[2] = {2, VertexFormat::Float2, static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v2Uv))};
+      oPipeDesc.attributes[3] = {3, VertexFormat::Float4, static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v4Tangent))};
+    }
+    else
+    {
+      oPipeDesc.vertexStride = sizeof(SVertex);
+      oPipeDesc.attributeCount = 2;
+      oPipeDesc.attributes[0] = {0, VertexFormat::Float3, 0};
+      oPipeDesc.attributes[1] = {1, VertexFormat::Float3, static_cast<std::uint32_t>(sizeof(float) * 3)};
+    }
     oPipeDesc.depth = {DepthFormat::D32Float, true, true, CompareOp::GreaterOrEqual};
     oPipeDesc.raster = {CullMode::Back, false, BlendMode::Opaque};
     m_oPipeline = oDevice.CreatePipeline3D(oPipeDesc);
 
-    if (!m_oVertexBuffer || !m_oIndexBuffer || !m_oInstanceBuffer || !m_oPipeline)
+    if (!m_oVertexBuffer || !m_oIndexBuffer || !m_oInstanceBuffer || !m_oPipeline ||
+        (m_bUseMaterialPipeline && !m_oMaterialBuffer))
     {
       Shutdown(oDevice);
       return false;
@@ -217,10 +346,31 @@ namespace render
     editor::RegisterEditorComponents(m_oRegistry);
     m_oTransformHierarchy.Reserve(64u);
 
+    // Preload default ".mat" materials when discovered in assets/materials/.
+    scene::MaterialHandle hDefaultMat = scene::MaterialHandle::Invalid();
+    scene::MaterialHandle hSecondaryMat = scene::MaterialHandle::Invalid();
+    const auto &vctCatalog = m_oMaterialContext.GetCatalog();
+    if (!vctCatalog.empty())
+    {
+      if (m_oMaterialContext.FindEntryByPath("materials/default_white.mat") != nullptr)
+        hDefaultMat = m_oMaterialContext.LoadOrSelectMaterial("materials/default_white.mat");
+      else
+        hDefaultMat = m_oMaterialContext.LoadOrSelectMaterial(vctCatalog[0].m_sVirtualPath);
+
+      if (m_oMaterialContext.FindEntryByPath("materials/copper.mat") != nullptr)
+        hSecondaryMat = m_oMaterialContext.LoadOrSelectMaterial("materials/copper.mat");
+      else if (vctCatalog.size() > 1u)
+        hSecondaryMat = m_oMaterialContext.LoadOrSelectMaterial(vctCatalog[1].m_sVirtualPath);
+
+      if (hDefaultMat.IsValid())
+        m_oMaterialContext.SelectMaterial(hDefaultMat);
+    }
+
     const ecs::Entity hRootCube = editor::CreateSceneEntity(m_oRegistry, "Root Cube");
     if (hRootCube.IsValid())
     {
       scene::MeshRenderer oRootMesh{};
+      oRootMesh.m_hMaterial = hDefaultMat;
       oRootMesh.m_bVisible = true;
       m_oRegistry.Emplace<scene::MeshRenderer>(hRootCube, oRootMesh);
       m_oEditorState.SelectEntity(hRootCube);
@@ -232,6 +382,7 @@ namespace render
       scene::CTransformHierarchy::SetLocalPosition(m_oRegistry, hChildCube, core::math::Vec3(1.6f, 0.4f, 0.0f));
       scene::CTransformHierarchy::SetLocalScale(m_oRegistry, hChildCube, core::math::Vec3(0.45f, 0.45f, 0.45f));
       scene::MeshRenderer oChildMesh{};
+      oChildMesh.m_hMaterial = hSecondaryMat.IsValid() ? hSecondaryMat : hDefaultMat;
       oChildMesh.m_bVisible = false;
       m_oRegistry.Emplace<scene::MeshRenderer>(hChildCube, oChildMesh);
     }
@@ -257,6 +408,7 @@ namespace render
   {
     m_oRegistry.Clear();
     m_oEditorState.ClearSelection();
+    m_oMaterialContext.BindAssetManager(nullptr);
     if (m_oViewport.IsInitialized())
       m_oViewport.Shutdown(oDevice);
     m_bViewportInitFailed = false;
@@ -264,6 +416,8 @@ namespace render
     m_oRenderGraph.Reset();
     if (m_oPipeline)
       oDevice.DestroyPipeline3D(m_oPipeline);
+    if (m_oMaterialBuffer)
+      oDevice.DestroyBuffer(m_oMaterialBuffer);
     if (m_oInstanceBuffer)
       oDevice.DestroyBuffer(m_oInstanceBuffer);
     if (m_oIndexBuffer)
@@ -272,19 +426,39 @@ namespace render
       oDevice.DestroyBuffer(m_oVertexBuffer);
     if (m_oShader)
       oDevice.DestroyShader(m_oShader);
+    if (m_oMaterialSystem.IsInitialized())
+      m_oMaterialSystem.Shutdown(oDevice);
+    m_oAssetManager.UnloadAll();
     m_oPipeline = {};
+    m_oMaterialBuffer = {};
     m_oInstanceBuffer = {};
     m_oIndexBuffer = {};
     m_oVertexBuffer = {};
     m_oShader = {};
     m_uIndexCount = 0;
     m_bInitialized = false;
+    m_bUseMaterialPipeline = false;
   }
 
   void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
   {
     oDevice.BindPipeline3D(m_oPipeline);
-    oDevice.SetPushConstants(m4ViewProj.Data(), sizeof(core::math::Mat4));
+
+    SMaterialCubePushConstants oMatPush{};
+    if (m_bUseMaterialPipeline)
+    {
+      const core::math::Vec3 v3Eye = m_oCamera.GetEyePosition();
+      std::memcpy(oMatPush.m_afViewProj, m4ViewProj.Data(), sizeof(oMatPush.m_afViewProj));
+      oMatPush.m_afCameraPos[0] = v3Eye.m_fX;
+      oMatPush.m_afCameraPos[1] = v3Eye.m_fY;
+      oMatPush.m_afCameraPos[2] = v3Eye.m_fZ;
+      oMatPush.m_uMaterialIndex = 0u;
+      oDevice.SetPushConstants(&oMatPush, sizeof(SMaterialCubePushConstants));
+    }
+    else
+    {
+      oDevice.SetPushConstants(m4ViewProj.Data(), sizeof(core::math::Mat4));
+    }
 
     DrawIndexedDesc oDraw{};
     oDraw.vertices = {m_oVertexBuffer, 0, m_oVertexBuffer.size};
@@ -293,6 +467,8 @@ namespace render
     oDraw.indexCount = m_uIndexCount;
     oDraw.instanceCount = 1;
     oDraw.baseVertex = 0;
+
+    const assets::MaterialAsset oFallbackMaterial{};
 
     m_oRegistry.View<const scene::Transform, const scene::MeshRenderer>().Each(
         [&](ecs::Entity, const scene::Transform &rTransform, const scene::MeshRenderer &rMesh) {
@@ -305,6 +481,34 @@ namespace render
 
           std::memcpy(oAlloc.pData, rTransform.m_m4WorldMatrix.Data(), sizeof(core::math::Mat4));
           oDevice.BindStorageBuffer(0, {oAlloc.buffer, oAlloc.offset, oAlloc.size});
+
+          if (m_bUseMaterialPipeline)
+          {
+            SGpuMaterialData oGpuMat{};
+            assets::MaterialAsset *pMaterial =
+                rMesh.m_hMaterial.IsValid() ? m_oAssetManager.Get(rMesh.m_hMaterial) : nullptr;
+            if (pMaterial != nullptr)
+            {
+              if (MaterialNeedsTextureResolution(*pMaterial))
+              {
+                // Best-effort resolve for newly edited texture paths; falls back to 1x1 defaults on missing files.
+                (void)m_oMaterialSystem.ResolveMaterial(oDevice, m_oAssetManager, *pMaterial, oGpuMat, nullptr);
+              }
+              oGpuMat = m_oMaterialSystem.BuildGpuMaterialData(*pMaterial);
+            }
+            else
+            {
+              oGpuMat = m_oMaterialSystem.BuildGpuMaterialData(oFallbackMaterial);
+            }
+
+            const RingAllocation oMatAlloc = oDevice.RingAllocate(m_oMaterialBuffer, sizeof(SGpuMaterialData), 16);
+            if (!oMatAlloc)
+              return;
+
+            std::memcpy(oMatAlloc.pData, &oGpuMat, sizeof(SGpuMaterialData));
+            oDevice.BindStorageBuffer(1, {oMatAlloc.buffer, oMatAlloc.offset, oMatAlloc.size});
+          }
+
           oDevice.DrawIndexed(oDraw);
           ++m_uDrawCount;
         });
@@ -359,7 +563,8 @@ namespace render
     if (bImGuiFrameStarted)
     {
       m_oHierarchyPanel.Draw(m_oRegistry, m_oEditorState);
-      m_oInspectorPanel.Draw(m_oRegistry, m_oEditorState);
+      m_oInspectorPanel.Draw(m_oRegistry, m_oEditorState, "Inspector", &m_oMaterialContext);
+      m_oMaterialEditorPanel.Draw(m_oMaterialContext, &m_oRegistry, &m_oEditorState);
     }
 
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);

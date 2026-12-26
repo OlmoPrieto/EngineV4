@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Emissive Teal",
+  "textures": {},
+  "albedoFactor": [0.15, 0.65, 0.72, 1.0],
+  "metallicFactor": 0.2,
+  "roughnessFactor": 0.4,
+  "normalScale": 1.0,
+  "emissiveFactor": [0.05, 0.45, 0.5],
+  "alphaMode": "Opaque",
+  "alphaCutoff": 0.5,
+  "doubleSided": false
+}

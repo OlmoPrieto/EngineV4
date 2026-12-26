@@ -186,6 +186,7 @@ add_library(engine_core STATIC
   src/ecs/Entity.cpp
   src/ecs/Registry.cpp
   src/editor/EditorContext.cpp
+  src/editor/MaterialEditorContext.cpp
   src/editor/ReflectionInspector.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
@@ -347,8 +348,10 @@ if(ENGINE_BUILD_TESTS)
     tests/render/test_render_graph.cpp
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
     src/render/backends/headless/HeadlessDevice.cpp
@@ -358,6 +361,7 @@ if(ENGINE_BUILD_TESTS)
     tests/assets/test_texture_and_material_bindless.cpp
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -372,6 +376,7 @@ if(ENGINE_BUILD_TESTS)
     tests/render/test_imgui_pass.cpp
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -393,11 +398,27 @@ if(ENGINE_BUILD_TESTS)
     tests/editor/test_editor_panels.cpp
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
   target_link_libraries(test_editor_panels PRIVATE imgui_core)
+
+  engine_add_test(test_material_editor material_editor_tests
+    tests/editor/test_material_editor.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_material_editor PRIVATE imgui_core)
 endif()

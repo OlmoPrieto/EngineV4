@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Brushed Copper",
+  "textures": {},
+  "albedoFactor": [0.95, 0.58, 0.42, 1.0],
+  "metallicFactor": 0.9,
+  "roughnessFactor": 0.3,
+  "normalScale": 1.0,
+  "emissiveFactor": [0.0, 0.0, 0.0],
+  "alphaMode": "Opaque",
+  "alphaCutoff": 0.5,
+  "doubleSided": false
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Default White",
+  "textures": {},
+  "albedoFactor": [0.9, 0.9, 0.92, 1.0],
+  "metallicFactor": 0.0,
+  "roughnessFactor": 0.65,
+  "normalScale": 1.0,
+  "emissiveFactor": [0.0, 0.0, 0.0],
+  "alphaMode": "Opaque",
+  "alphaCutoff": 0.5,
+  "doubleSided": false
+}

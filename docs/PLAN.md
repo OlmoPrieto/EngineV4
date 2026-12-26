@@ -25,7 +25,7 @@
 - [x] **F2-02** — Viewport Offscreen (`CViewport`, textura `Color + Depth` redimensionable con borrado diferido).
 - [ ] **F2-03 — Jerarquía, Inspector, Editor de `.mat` y Gizmos**:
   - [x] **F2-03a** `[direct]`: Paneles de Jerarquía e Inspector automático por reflexión de componentes.
-  - [ ] **F2-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.
+  - [x] **F2-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.
   - [ ] **F2-03c** `[direct]`: Integración de **ImGuizmo** (Trasladar/Rotar/Escalar) actualizando el render en tiempo real.
 - [ ] **F2-04 — Raycast Picking y Serialización de Escenas**:
   - [ ] **F2-04a** `[direct]`: Selección de entidades por rayo desde el viewport contra `AABB` (con feedback visual de selección en Jerarquía/Inspector).

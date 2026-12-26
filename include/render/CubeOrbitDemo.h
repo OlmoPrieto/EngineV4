@@ -1,11 +1,15 @@
 #pragma once
 
+#include "assets/AssetManager.h"
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
 #include "ecs/Registry.h"
 #include "editor/EditorContext.h"
 #include "editor/HierarchyPanel.h"
 #include "editor/InspectorPanel.h"
+#include "editor/MaterialEditorContext.h"
+#include "editor/MaterialEditorPanel.h"
+#include "render/MaterialBindlessSystem.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
 #include "render/Viewport.h"
@@ -118,6 +122,27 @@ namespace render
       return m_oEditorState;
     }
 
+    assets::CAssetManager &GetAssetManager() noexcept
+    {
+      return m_oAssetManager;
+    }
+    const assets::CAssetManager &GetAssetManager() const noexcept
+    {
+      return m_oAssetManager;
+    }
+    editor::CMaterialEditorContext &GetMaterialContext() noexcept
+    {
+      return m_oMaterialContext;
+    }
+    const editor::CMaterialEditorContext &GetMaterialContext() const noexcept
+    {
+      return m_oMaterialContext;
+    }
+    bool UsesMaterialPipeline() const noexcept
+    {
+      return m_bUseMaterialPipeline;
+    }
+
   private:
     void InitializeDemoScene();
     void RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj);
@@ -127,17 +152,23 @@ namespace render
     COrbitCamera m_oCamera;
     ecs::CRegistry m_oRegistry;
     scene::CTransformHierarchy m_oTransformHierarchy;
+    assets::CAssetManager m_oAssetManager;
+    CMaterialBindlessSystem m_oMaterialSystem;
     editor::CEditorState m_oEditorState;
+    editor::CMaterialEditorContext m_oMaterialContext;
     editor::CHierarchyPanel m_oHierarchyPanel;
     editor::CInspectorPanel m_oInspectorPanel;
+    editor::CMaterialEditorPanel m_oMaterialEditorPanel;
     Shader m_oShader{};
     Pipeline3D m_oPipeline{};
     Buffer m_oVertexBuffer{};
     Buffer m_oIndexBuffer{};
     Buffer m_oInstanceBuffer{};
+    Buffer m_oMaterialBuffer{};
     std::uint32_t m_uIndexCount = 0;
     std::uint32_t m_uDrawCount = 0;
     bool m_bInitialized = false;
     bool m_bViewportInitFailed = false;
+    bool m_bUseMaterialPipeline = false;
   };
 } // namespace render

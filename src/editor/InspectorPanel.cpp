@@ -1,6 +1,7 @@
 #include "editor/InspectorPanel.h"
 
 #include "core/math/MathCommon.h"
+#include "editor/MaterialEditorContext.h"
 #include "editor/ReflectionInspector.h"
 #include "scene/SceneComponents.h"
 
@@ -24,7 +25,8 @@ constexpr float kDegToRad = core::math::kPi / 180.0f;
 void CInspectorPanel::Draw(
     ecs::CRegistry& _rRegistry,
     CEditorState& _rEditorState,
-    const char* _szWindowTitle)
+    const char* _szWindowTitle,
+    CMaterialEditorContext* _pMaterialContext)
 {
   if (!ImGui::Begin(_szWindowTitle != nullptr ? _szWindowTitle : "Inspector"))
   {
@@ -112,7 +114,13 @@ void CInspectorPanel::Draw(
         for (size_t uFieldIdx = 0u; uFieldIdx < rDesc.m_vctFields.size(); ++uFieldIdx)
         {
           ImGui::PushID(static_cast<int>(uFieldIdx));
-          if (DrawFieldWidget(_rRegistry, _rEditorState, rDesc, rDesc.m_vctFields[uFieldIdx], pRawComponent))
+          if (DrawFieldWidget(
+                  _rRegistry,
+                  _rEditorState,
+                  rDesc,
+                  rDesc.m_vctFields[uFieldIdx],
+                  pRawComponent,
+                  _pMaterialContext))
           {
             bComponentModified = true;
           }
@@ -145,7 +153,8 @@ bool CInspectorPanel::DrawFieldWidget(
     CEditorState& _rEditorState,
     const ecs::ComponentDescriptor& _rCompDesc,
     const ecs::FieldDescriptor& _rField,
-    void* _pComponentData)
+    void* _pComponentData,
+    CMaterialEditorContext* _pMaterialContext)
 {
   const std::string sLabel = reflection::FormatFieldLabel(_rField.m_szName);
   const uint32_t uCompSize = _rCompDesc.m_uSize;
@@ -356,6 +365,79 @@ bool CInspectorPanel::DrawFieldWidget(
   }
 
   case ecs::EFieldType::Handle32:
+  {
+    if (_pMaterialContext != nullptr &&
+        _rCompDesc.m_uTypeId == ecs::ComponentType<scene::MeshRenderer>::Id() &&
+        _rField.m_szName != nullptr &&
+        std::strcmp(_rField.m_szName, "m_hMaterial") == 0 &&
+        _rField.m_uSize == sizeof(scene::MaterialHandle))
+    {
+      void* pFieldPtr = reflection::GetFieldPtr(_pComponentData, uCompSize, _rField);
+      if (pFieldPtr != nullptr)
+      {
+        scene::MaterialHandle hCurrent = scene::MaterialHandle::Invalid();
+        std::memcpy(&hCurrent, pFieldPtr, sizeof(scene::MaterialHandle));
+
+        const std::string sPreview = _pMaterialContext->FormatMaterialLabel(hCurrent);
+        bool bChanged = false;
+
+        if (ImGui::BeginCombo(sLabel.c_str(), sPreview.c_str()))
+        {
+          if (ImGui::Selectable("<None>", !hCurrent.IsValid()))
+          {
+            const scene::MaterialHandle hNone = scene::MaterialHandle::Invalid();
+            std::memcpy(pFieldPtr, &hNone, sizeof(scene::MaterialHandle));
+            bChanged = true;
+          }
+
+          const std::vector<SMaterialCatalogEntry>& vctCatalog = _pMaterialContext->GetCatalog();
+          for (const SMaterialCatalogEntry& rEntry : vctCatalog)
+          {
+            const bool bSelected = hCurrent.IsValid() && rEntry.m_hMaterial == hCurrent;
+            const std::string sItemLabel =
+                rEntry.m_bDirty ? (rEntry.m_sVirtualPath + " *") : rEntry.m_sVirtualPath;
+            if (ImGui::Selectable(sItemLabel.c_str(), bSelected))
+            {
+              const scene::MaterialHandle hLoaded = _pMaterialContext->LoadOrSelectMaterial(rEntry.m_sVirtualPath);
+              if (hLoaded.IsValid())
+              {
+                std::memcpy(pFieldPtr, &hLoaded, sizeof(scene::MaterialHandle));
+                bChanged = true;
+              }
+            }
+            if (bSelected)
+            {
+              ImGui::SetItemDefaultFocus();
+            }
+          }
+
+          ImGui::Separator();
+          if (ImGui::Selectable("Refresh .mat list..."))
+          {
+            (void)_pMaterialContext->RefreshCatalog();
+          }
+
+          ImGui::EndCombo();
+        }
+
+        if (hCurrent.IsValid())
+        {
+          ImGui::SameLine();
+          if (ImGui::SmallButton("Edit"))
+          {
+            _pMaterialContext->SelectMaterial(hCurrent);
+          }
+        }
+
+        return bChanged;
+      }
+    }
+
+    const std::string sFormatted = reflection::FormatFieldValue(_pComponentData, uCompSize, _rField, &_rRegistry);
+    ImGui::TextDisabled("%s: %s", sLabel.c_str(), sFormatted.c_str());
+    return false;
+  }
+
   case ecs::EFieldType::AssetId64:
   case ecs::EFieldType::Custom:
   {
