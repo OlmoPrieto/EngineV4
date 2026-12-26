@@ -206,6 +206,7 @@ add_library(engine_core STATIC
   src/physics/CollisionShapes.cpp
   src/physics/ConvexHull.cpp
   src/physics/DynamicBVH.cpp
+  src/physics/EPA.cpp
   src/physics/GJK.cpp
   src/physics/Narrowphase.cpp
   src/scene/SceneComponents.cpp
@@ -523,5 +524,9 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_gjk physics_GJK_tests
     tests/physics/test_gjk.cpp
+  )
+
+  engine_add_test(test_epa physics_EPA_tests
+    tests/physics/test_epa.cpp
   )
 endif()
