@@ -203,7 +203,9 @@ add_library(engine_core STATIC
   src/assets/ObjMeshImporter.cpp
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
+  src/physics/CollisionShapes.cpp
   src/physics/DynamicBVH.cpp
+  src/physics/Narrowphase.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
@@ -511,5 +513,9 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_dynamic_bvh physics_dynamic_bvh_tests
     tests/physics/test_dynamic_bvh.cpp
+  )
+
+  engine_add_test(test_narrowphase physics_narrowphase_tests
+    tests/physics/test_narrowphase.cpp
   )
 endif()
