@@ -14,6 +14,7 @@
 #include <android_native_app_glue.h>
 #endif
 
+#define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
 

@@ -155,10 +155,19 @@ def parse_macos_script(repo_root: Path, all_sources: set[str]) -> tuple[set[str]
     script = repo_root / "Mac" / "build_mac.sh"
     text = script.read_text(encoding="utf-8")
 
-    # Detect dynamic `find "$PROJECT_DIR/src" -name "*.ext"` globs used by build_mac.sh.
-    globs = set(re.findall(r'find\s+"\$PROJECT_DIR/src"\s+-name\s+"(\*\.[a-zA-Z0-9]+)"', text))
-    matched_exts = {g[1:].lower() for g in globs}
-    src_entries = {s for s in all_sources if Path(s).suffix.lower() in matched_exts}
+    # Detect dynamic `find "$PROJECT_DIR/src" -name "*.ext" [! -name "excluded"]` globs used by build_mac.sh.
+    src_entries: set[str] = set()
+    for match in re.finditer(r'find\s+"\$PROJECT_DIR/src"\s+([^\n|)]+)', text):
+        expr = match.group(1)
+        inc_match = re.search(r'(?<!!\s)-name\s+"(\*\.[a-zA-Z0-9]+)"', expr)
+        if not inc_match:
+            continue
+        ext = inc_match.group(1)[1:].lower()
+        excluded_names = set(re.findall(r'!\s*-name\s+"([^"]+)"', expr))
+        for s in all_sources:
+            p = Path(s)
+            if p.suffix.lower() == ext and p.name not in excluded_names:
+                src_entries.add(s)
     return src_entries, []
 
 

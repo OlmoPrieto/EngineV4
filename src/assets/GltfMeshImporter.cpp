@@ -28,6 +28,19 @@ namespace
 
 constexpr float kMinDirectionLengthSq = 1.0e-10f;
 
+[[nodiscard]] bool IsAccessorBoundsValid(
+    const fastgltf::Asset& _rAsset,
+    const fastgltf::Accessor& _rAccessor) noexcept
+{
+#ifdef ENGINE_FASTGLTF_LEGACY_V08
+  (void)_rAsset;
+  (void)_rAccessor;
+  return true;
+#else
+  return fastgltf::validateAccessorBounds(_rAsset, _rAccessor) == fastgltf::Error::None;
+#endif
+}
+
 [[nodiscard]] core::math::Mat4 ToEngineMat4(const fastgltf::math::fmat4x4& _m4Src) noexcept
 {
   return core::math::Mat4(
@@ -74,7 +87,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
     const fastgltf::Accessor& rPosAccessor = _rAsset.accessors[itPos->accessorIndex];
     if (rPosAccessor.type != fastgltf::AccessorType::Vec3 ||
         rPosAccessor.count == 0u ||
-        fastgltf::validateAccessorBounds(_rAsset, rPosAccessor) != fastgltf::Error::None)
+        !IsAccessorBoundsValid(_rAsset, rPosAccessor))
     {
       return false;
     }
@@ -104,7 +117,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
       const fastgltf::Accessor& rNormalAccessor = _rAsset.accessors[itNormal->accessorIndex];
       if (rNormalAccessor.type == fastgltf::AccessorType::Vec3 &&
           rNormalAccessor.count == uVertexCount &&
-          fastgltf::validateAccessorBounds(_rAsset, rNormalAccessor) == fastgltf::Error::None)
+          IsAccessorBoundsValid(_rAsset, rNormalAccessor))
       {
         fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
             _rAsset,
@@ -127,7 +140,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
       const fastgltf::Accessor& rUvAccessor = _rAsset.accessors[itUv->accessorIndex];
       if (rUvAccessor.type == fastgltf::AccessorType::Vec2 &&
           rUvAccessor.count == uVertexCount &&
-          fastgltf::validateAccessorBounds(_rAsset, rUvAccessor) == fastgltf::Error::None)
+          IsAccessorBoundsValid(_rAsset, rUvAccessor))
       {
         fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
             _rAsset,
@@ -145,7 +158,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
       const fastgltf::Accessor& rTangentAccessor = _rAsset.accessors[itTangent->accessorIndex];
       if (rTangentAccessor.type == fastgltf::AccessorType::Vec4 &&
           rTangentAccessor.count == uVertexCount &&
-          fastgltf::validateAccessorBounds(_rAsset, rTangentAccessor) == fastgltf::Error::None)
+          IsAccessorBoundsValid(_rAsset, rTangentAccessor))
       {
         fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
             _rAsset,
@@ -175,7 +188,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
 
       const fastgltf::Accessor& rIdxAccessor = _rAsset.accessors[uIdxAccessorIndex];
       if (rIdxAccessor.type != fastgltf::AccessorType::Scalar ||
-          fastgltf::validateAccessorBounds(_rAsset, rIdxAccessor) != fastgltf::Error::None)
+          !IsAccessorBoundsValid(_rAsset, rIdxAccessor))
       {
         return false;
       }
@@ -281,7 +294,7 @@ bool CGltfMeshImporter::ImportFile(std::string_view _sFilePath, MeshAsset& _rOut
     return false;
   }
 
-  const fastgltf::Asset& rAsset = oAssetResult.get();
+  fastgltf::Asset& rAsset = oAssetResult.get();
   bool bImportOk = true;
 
   if (!rAsset.scenes.empty())

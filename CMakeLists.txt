@@ -9,6 +9,20 @@ project(EngineV4 VERSION 0.1.0 LANGUAGES C CXX)
 
 option(ENGINE_BUILD_TESTS "Build EngineV4 unit tests" ON)
 option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
+option(ENGINE_LEGACY_CPP17 "Use C++17 and fastgltf v0.8.x for compilers without full C++20 support" OFF)
+
+if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "14.0")
+  if(NOT ENGINE_LEGACY_CPP17)
+    message(STATUS "Detected AppleClang ${CMAKE_CXX_COMPILER_VERSION} (< 14.0); enabling ENGINE_LEGACY_CPP17 (C++17 + fastgltf v0.8.0).")
+    set(ENGINE_LEGACY_CPP17 ON CACHE BOOL "Use C++17 and fastgltf v0.8.x for compilers without full C++20 support" FORCE)
+  endif()
+endif()
+
+if(ENGINE_LEGACY_CPP17)
+  set(ENGINE_CXX_STD_FEATURE cxx_std_17)
+else()
+  set(ENGINE_CXX_STD_FEATURE cxx_std_20)
+endif()
 
 # Strip default MSVC exception flag from global flags so targets can choose
 # /EHs-c- (core) or /EHsc (third-party test runner) without D9025 warnings.
@@ -45,7 +59,22 @@ set(FASTGLTF_ENABLE_DOCS OFF CACHE BOOL "" FORCE)
 set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(FASTGLTF_ENABLE_CPP_MODULES OFF CACHE BOOL "" FORCE)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf/CMakeLists.txt")
+if(ENGINE_LEGACY_CPP17)
+  set(FASTGLTF_COMPILE_TARGET cxx_std_17 CACHE STRING "" FORCE)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf/.git")
+    FetchContent_Declare(fastgltf
+      GIT_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf"
+      GIT_TAG        v0.8.0
+      GIT_SHALLOW    TRUE
+    )
+  else()
+    FetchContent_Declare(fastgltf
+      GIT_REPOSITORY https://github.com/spnda/fastgltf.git
+      GIT_TAG        v0.8.0
+      GIT_SHALLOW    TRUE
+    )
+  endif()
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf/CMakeLists.txt")
   FetchContent_Declare(fastgltf
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/fastgltf"
   )
@@ -129,7 +158,7 @@ target_include_directories(imgui_core SYSTEM PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui
   ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui/backends
 )
-target_compile_features(imgui_core PUBLIC cxx_std_20)
+target_compile_features(imgui_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
 set_target_properties(imgui_core PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)
   target_compile_options(imgui_core PRIVATE /W0 /EHs-c- /GR-)
@@ -202,7 +231,11 @@ if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   endif()
 endif()
 
-target_compile_features(engine_core PUBLIC cxx_std_20)
+if(ENGINE_LEGACY_CPP17)
+  target_compile_definitions(engine_core PRIVATE ENGINE_FASTGLTF_LEGACY_V08=1)
+endif()
+
+target_compile_features(engine_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
 set_target_properties(engine_core PROPERTIES
   CXX_EXTENSIONS OFF
 )
@@ -257,7 +290,7 @@ if(ENGINE_BUILD_TESTS)
       Catch2::Catch2WithMain
     )
 
-    target_compile_features(${TARGET_NAME} PRIVATE cxx_std_20)
+    target_compile_features(${TARGET_NAME} PRIVATE ${ENGINE_CXX_STD_FEATURE})
     set_target_properties(${TARGET_NAME} PROPERTIES CXX_EXTENSIONS OFF)
 
     if(MSVC)
