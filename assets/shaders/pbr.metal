@@ -5,13 +5,13 @@ using namespace metal;
 #define ENGINEV4_BINDLESS 1
 #endif
 
-// MSL twin of pbr.vert / pbr.frag (F3-01: PBR Metallic-Roughness Cook-Torrance).
+// MSL twin of pbr.vert / pbr.frag (F3-01 + F3-02 + F3-03b: PBR Metallic-Roughness + Directional Shadows).
 // Binding contract used by MetalDevice.mm:
 //   buffer(0) : vertex stream (assets::MeshVertex: pos, normal, uv, tangent)
 //   buffer(1) : storage buffer slot 0 (Instances : float4x4 model[])
 //   buffer(2) : storage buffer slot 1 (Materials : GpuMaterialData[])
 //   buffer(3) : storage buffer slot 2 (LightScene: GpuLightSceneData, F3-01 dir + F3-02 point lights)
-//   buffer(4) : storage buffer slot 3 (Reserved)
+//   buffer(4) : storage buffer slot 3 (Shadows   : GpuDirectionalShadowData, F3-03a/b PCF 3x3 + normal offset)
 //   buffer(8) : push constants (PbrPush, 80 bytes <= 128 bytes)
 //   buffer(9) : global bindless texture table (BindlessTextureEntry[])
 
@@ -21,6 +21,9 @@ constant uint kMaxPointLights = 64u;
 constant uint kMaterialAlphaModeMask = 3u;
 constant uint kMaterialDoubleSidedBit = 4u;
 constant uint kLightSceneDirEnabledBit = 1u;
+constant uint kShadowEnabledBit = 1u;
+constant uint kShadowPcf3x3Bit = 2u;
+constant uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 
 struct PbrVertexIn
 {
@@ -73,6 +76,16 @@ struct GpuLightSceneData
   uint uReserved0;
   uint uReserved1;
   GpuPointLight aPointLights[kMaxPointLights];
+};
+
+struct GpuDirectionalShadowData
+{
+  float4x4 m4LightViewProj;
+  float4 v4BiasAndTexelSize; // x = receiverDepthBias, y = normalOffsetBias, z = 1/W, w = 1/H
+  uint uShadowMapBindlessIndex;
+  uint uFlags;
+  uint uShadowMapWidth;
+  uint uShadowMapHeight;
 };
 
 struct PbrPush
@@ -166,6 +179,103 @@ static inline float3 EvaluateCookTorrance(float3 v3N, float3 v3V, float3 v3L, fl
   return (v3Diffuse + v3Specular) * v3Radiance * fNdotL;
 }
 
+static inline float EvaluateShadowTapReverseZ(float fBiasedReceiverDepth,
+                                                float2 v2SampleUv,
+#if ENGINEV4_BINDLESS
+                                                const device BindlessTextureEntry &oShadowEntry)
+#else
+                                                texture2d<float> tShadowMap,
+                                                sampler sShadowMap)
+#endif
+{
+#if ENGINEV4_BINDLESS
+  const float fCasterDepth = oShadowEntry.oTexture.sample(oShadowEntry.oSampler, v2SampleUv, level(0.0f)).r;
+#else
+  const float fCasterDepth = tShadowMap.sample(sShadowMap, v2SampleUv, level(0.0f)).r;
+#endif
+  return (fBiasedReceiverDepth >= fCasterDepth) ? 1.0f : 0.0f;
+}
+
+// Evaluates Reverse-Z directional shadow visibility with grazing-angle normal offset bias and optional PCF 3x3.
+// Returns 1.0 when fully lit (or outside frustum / disabled), 0.0 when fully occluded.
+static inline float SampleDirectionalShadow(const device GpuDirectionalShadowData *pShadowData,
+                                            float3 v3WorldPos,
+                                            float3 v3GeomNormal,
+                                            float3 v3LightDir,
+#if ENGINEV4_BINDLESS
+                                            const device BindlessTextureEntry *pBindlessTextures)
+#else
+                                            texture2d<float> tShadowMap,
+                                            sampler sShadowMap)
+#endif
+{
+  const GpuDirectionalShadowData oSd = *pShadowData;
+  if ((oSd.uFlags & kShadowEnabledBit) == 0u ||
+      oSd.uShadowMapWidth == 0u ||
+      oSd.uShadowMapHeight == 0u)
+  {
+    return 1.0f;
+  }
+#if ENGINEV4_BINDLESS
+  if (oSd.uShadowMapBindlessIndex == kInvalidBindlessIndex)
+  {
+    return 1.0f;
+  }
+#endif
+
+  const float fNdotLGeom = clamp(dot(v3GeomNormal, v3LightDir), 0.0f, 1.0f);
+  const float fSlopeFactor = 1.0f - fNdotLGeom;
+  const float fNormalOffsetBias = max(oSd.v4BiasAndTexelSize.y, 0.0f);
+  const float3 v3BiasedWorldPos = v3WorldPos + v3GeomNormal * (fNormalOffsetBias * fSlopeFactor);
+
+  const float4 v4LightClip = oSd.m4LightViewProj * float4(v3BiasedWorldPos, 1.0f);
+  const float fInvW = (abs(v4LightClip.w) > 1e-6f) ? (1.0f / v4LightClip.w) : 1.0f;
+  const float3 v3LightNdc = v4LightClip.xyz * fInvW;
+  const float2 v2ShadowUv = float2(v3LightNdc.x * 0.5f + 0.5f, 0.5f - v3LightNdc.y * 0.5f);
+  const float fReceiverDepth = v3LightNdc.z;
+
+  if (v2ShadowUv.x < 0.0f || v2ShadowUv.x > 1.0f ||
+      v2ShadowUv.y < 0.0f || v2ShadowUv.y > 1.0f ||
+      fReceiverDepth < 0.0f || fReceiverDepth > 1.0f)
+  {
+    return 1.0f;
+  }
+
+  const float fReceiverDepthBias = max(oSd.v4BiasAndTexelSize.x, 0.0f);
+  const float fDepthBias = fReceiverDepthBias * (1.0f + fSlopeFactor);
+  const float fBiasedReceiverDepth = fReceiverDepth + fDepthBias;
+
+#if ENGINEV4_BINDLESS
+  const device BindlessTextureEntry &oShadowEntry = pBindlessTextures[oSd.uShadowMapBindlessIndex];
+#endif
+
+  if ((oSd.uFlags & kShadowPcf3x3Bit) != 0u)
+  {
+    const float2 v2TexelSize = oSd.v4BiasAndTexelSize.zw;
+    float fVisibility = 0.0f;
+    for (int iY = -1; iY <= 1; ++iY)
+    {
+      for (int iX = -1; iX <= 1; ++iX)
+      {
+        const float2 v2SampleUv =
+            clamp(v2ShadowUv + float2(float(iX), float(iY)) * v2TexelSize, float2(0.0f), float2(1.0f));
+#if ENGINEV4_BINDLESS
+        fVisibility += EvaluateShadowTapReverseZ(fBiasedReceiverDepth, v2SampleUv, oShadowEntry);
+#else
+        fVisibility += EvaluateShadowTapReverseZ(fBiasedReceiverDepth, v2SampleUv, tShadowMap, sShadowMap);
+#endif
+      }
+    }
+    return fVisibility * (1.0f / 9.0f);
+  }
+
+#if ENGINEV4_BINDLESS
+  return EvaluateShadowTapReverseZ(fBiasedReceiverDepth, v2ShadowUv, oShadowEntry);
+#else
+  return EvaluateShadowTapReverseZ(fBiasedReceiverDepth, v2ShadowUv, tShadowMap, sShadowMap);
+#endif
+}
+
 static inline float3 ToneMapACES(float3 v3X)
 {
   v3X = max(v3X, float3(0.0f));
@@ -200,6 +310,7 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
                                 bool bFrontFacing [[front_facing]],
                                 const device GpuMaterialData *pMaterials [[buffer(2)]],
                                 const device GpuLightSceneData *pLightScene [[buffer(3)]],
+                                const device GpuDirectionalShadowData *pShadowData [[buffer(4)]],
                                 constant PbrPush &oPush [[buffer(8)]],
 #if ENGINEV4_BINDLESS
                                 const device BindlessTextureEntry *pBindlessTextures [[buffer(9)]])
@@ -213,7 +324,9 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
                                 texture2d<float> tNormal [[texture(3)]],
                                 sampler sNormal [[sampler(3)]],
                                 texture2d<float> tEmissive [[texture(4)]],
-                                sampler sEmissive [[sampler(4)]])
+                                sampler sEmissive [[sampler(4)]],
+                                texture2d<float> tShadowMap [[texture(5)]],
+                                sampler sShadowMap [[sampler(5)]])
 #endif
 {
   const GpuMaterialData oMat = pMaterials[oPush.uMaterialIndex];
@@ -253,7 +366,8 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
   const float fRoughness = clamp(fRoughnessSample * oMat.fRoughnessFactor, kMinRoughness, 1.0f);
   const float3 v3Emissive = v3EmissiveSample * float3(oMat.v3EmissiveFactor);
 
-  float3 v3N = normalize(in.v3Normal);
+  float3 v3GeomN = normalize(in.v3Normal);
+  float3 v3N = v3GeomN;
   const float3 v3TangentProj = in.v4Tangent.xyz - v3N * dot(in.v4Tangent.xyz, v3N);
   const float fTangentLen = length(v3TangentProj);
   if (fTangentLen > 1e-5f)
@@ -268,6 +382,7 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
   const bool bDoubleSided = (oMat.uFlags & kMaterialDoubleSidedBit) != 0u;
   if (bDoubleSided && !bFrontFacing)
   {
+    v3GeomN = -v3GeomN;
     v3N = -v3N;
   }
 
@@ -276,13 +391,24 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
 
   float3 v3Lo = float3(0.0f);
 
-  // Directional light contribution (F3-01).
+  // Directional light contribution (F3-01 + F3-03b directional shadow PCF 3x3).
   if ((pLightScene->uFlags & kLightSceneDirEnabledBit) != 0u)
   {
     const float3 v3L = normalize(pLightScene->oDirectionalLight.v4DirectionIntensity.xyz);
-    const float fIntensity = max(pLightScene->oDirectionalLight.v4DirectionIntensity.w, 0.0f);
-    const float3 v3Radiance = pLightScene->oDirectionalLight.v4ColorFlags.rgb * fIntensity;
-    v3Lo += EvaluateCookTorrance(v3N, v3V, v3L, v3Radiance, v4BaseColor.rgb, fMetallic, fRoughness, v3F0);
+    if (dot(v3N, v3L) > 0.0f)
+    {
+#if ENGINEV4_BINDLESS
+      const float fShadowVisibility =
+          SampleDirectionalShadow(pShadowData, in.v3WorldPos, v3GeomN, v3L, pBindlessTextures);
+#else
+      const float fShadowVisibility =
+          SampleDirectionalShadow(pShadowData, in.v3WorldPos, v3GeomN, v3L, tShadowMap, sShadowMap);
+#endif
+      const float fIntensity = max(pLightScene->oDirectionalLight.v4DirectionIntensity.w, 0.0f);
+      const float3 v3Radiance = pLightScene->oDirectionalLight.v4ColorFlags.rgb * fIntensity;
+      v3Lo += EvaluateCookTorrance(v3N, v3V, v3L, v3Radiance, v4BaseColor.rgb, fMetallic, fRoughness, v3F0) *
+              fShadowVisibility;
+    }
   }
 
   // Point lights contribution (F3-02: up to 64 active point lights synced from ECS).

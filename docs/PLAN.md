@@ -26,12 +26,10 @@
 - [x] **F2-03** (`a`/`b`/`c`) — Paneles de Jerarquía/Inspector por reflexión, editor de `.mat` en vivo e integración de ImGuizmo.
 - [x] **F2-04** (`a`/`b`) — Raycast picking sobre `AABB` en el viewport y serialización/deserialización JSON de escenas ECS.
 
-## Fase 3: Iluminación PBR y Sombras (sobre Render Graph)
-- [x] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. Diseñar el layout `std430` / `alignas(16)` dejando hueco limpio para el SSBO de luces de `F3-02`. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
-- [x] **F3-02 — Sistema de Luces (Direccional + Puntuales)** `[direct]`: Componente `Light` en ECS sincronizado a un SSBO global por frame (1 direccional + hasta 64 puntuales). *DoD:* Escena con múltiples luces puntuales corriendo a 60+ FPS.
-- [ ] **F3-03 — Pase de Shadow Mapping**:
-  - [x] **F3-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.
-  - [ ] **F3-03b** `[direct]` `[asan]`: Integrar el muestreo del shadow map en shaders (PCF 3x3 y *normal offset bias*) validando sombras limpias sin *shadow acne* ni errores de sincronización.
+## Fase 3: Iluminación PBR y Sombras (sobre Render Graph) (Completada)
+- [x] **F3-01** — Pase PBR Metallic-Roughness (GLSL + MSL) con BRDF Cook-Torrance, SSBO de materiales y texturas Bindless.
+- [x] **F3-02** — Sistema de Luces (1 direccional + hasta 64 puntuales) sincronizado desde ECS a SSBO global.
+- [x] **F3-03** (`a`/`b`) — Pase de Shadow Mapping direccional Reverse-Z en `RenderGraph` (`DEPTH_ATTACHMENT -> SHADER_READ`), muestreo en shaders GLSL/MSL con PCF 3x3 y *normal offset bias*.
 
 ## Fase 4: Físicas y Colisiones Custom (DOD / Headless-first)
 - [ ] **F4-01 — Broadphase (Dynamic BVH en pool contiguo)** `[arch: std]` `[asan]`: BVH dinámico con *fat AABBs* usando índices enteros (sin punteros) y soporte para capas/máscaras de colisión (`CollisionLayer` / `uint32_t mask`). *DoD:* Test headless con 1.000 AABBs coincide 100% con fuerza bruta $O(N^2)$.

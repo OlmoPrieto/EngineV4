@@ -376,15 +376,16 @@ namespace render
     return EvaluatePbrDirectBRDF(v3Normal, v3ViewDir, v3L, v3Radiance, v3Albedo, fMetallic, fRoughness);
   }
 
-  // Evaluates full linear PBR lighting (directional + active point lights + ambient) for a surface point,
-  // matching pbr.frag and pbr.metal 1:1.
+  // Evaluates full linear PBR lighting (directional * shadowVisibility + active point lights + ambient)
+  // for a surface point, matching pbr.frag and pbr.metal 1:1.
   [[nodiscard]] inline core::math::Vec3 EvaluatePbrSceneLighting(const SGpuLightSceneData &rScene,
                                                                  const core::math::Vec3 &v3WorldPos,
                                                                  const core::math::Vec3 &v3Normal,
                                                                  const core::math::Vec3 &v3ViewDir,
                                                                  const core::math::Vec3 &v3Albedo,
                                                                  float fMetallic,
-                                                                 float fRoughness) noexcept
+                                                                 float fRoughness,
+                                                                 float fDirectionalShadowVisibility = 1.0f) noexcept
   {
     core::math::Vec3 v3Lo = core::math::Vec3::Zero();
 
@@ -400,7 +401,9 @@ namespace render
       const core::math::Vec3 v3Radiance(rScene.m_oDirectionalLight.m_afColorFlags[0] * fIntensity,
                                         rScene.m_oDirectionalLight.m_afColorFlags[1] * fIntensity,
                                         rScene.m_oDirectionalLight.m_afColorFlags[2] * fIntensity);
-      v3Lo += EvaluatePbrDirectBRDF(v3Normal, v3ViewDir, v3L, v3Radiance, v3Albedo, fMetallic, fRoughness);
+      const float fShadowVis = std::clamp(fDirectionalShadowVisibility, 0.0f, 1.0f);
+      v3Lo += EvaluatePbrDirectBRDF(v3Normal, v3ViewDir, v3L, v3Radiance, v3Albedo, fMetallic, fRoughness) *
+              fShadowVis;
     }
 
     const std::uint32_t uPointCount = std::min(rScene.m_uPointLightCount, kPbrMaxPointLights);

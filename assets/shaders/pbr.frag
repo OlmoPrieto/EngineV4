@@ -1,9 +1,10 @@
 #version 450
 #extension GL_EXT_nonuniform_qualifier : require
 
-// PBR Metallic-Roughness fragment shader (F3-01).
+// PBR Metallic-Roughness fragment shader (F3-01 + F3-02 + F3-03b).
 // Implements Cook-Torrance BRDF (GGX NDF, Schlick-Fresnel, Smith Schlick-GGX geometry)
 // reading materials from SSBO slot 1, lighting from SSBO slot 2 (F3-01 directional + F3-02 point lights),
+// directional shadow data from SSBO slot 3 (F3-03b PCF 3x3 + normal offset bias, Reverse-Z),
 // and textures via Bindless descriptor indexing (set = 1, binding = 0).
 
 layout(location = 0) in vec3 fragWorldPos;
@@ -19,6 +20,9 @@ const uint MAX_POINT_LIGHTS = 64u;
 const uint MATERIAL_ALPHA_MODE_MASK = 3u;
 const uint MATERIAL_DOUBLE_SIDED_BIT = 4u;
 const uint LIGHT_SCENE_DIR_ENABLED_BIT = 1u;
+const uint SHADOW_ENABLED_BIT = 1u;
+const uint SHADOW_PCF3X3_BIT = 2u;
+const uint INVALID_BINDLESS_INDEX = 0xFFFFFFFFu;
 
 struct GpuMaterialData
 {
@@ -65,6 +69,16 @@ struct GpuLightSceneData
   GpuPointLight pointLights[MAX_POINT_LIGHTS];
 };
 
+struct GpuDirectionalShadowData
+{
+  mat4 lightViewProj;
+  vec4 biasAndTexelSize; // x = receiverDepthBias, y = normalOffsetBias, z = 1/W, w = 1/H
+  uint shadowMapBindlessIndex;
+  uint flags;
+  uint shadowMapWidth;
+  uint shadowMapHeight;
+};
+
 layout(std430, set = 0, binding = 1) readonly buffer Materials
 {
   GpuMaterialData materials[];
@@ -74,6 +88,11 @@ layout(std430, set = 0, binding = 2) readonly buffer Lights
 {
   GpuLightSceneData lightScene;
 } lightBuffer;
+
+layout(std430, set = 0, binding = 3) readonly buffer Shadows
+{
+  GpuDirectionalShadowData shadowData;
+} shadowBuffer;
 
 layout(set = 1, binding = 0) uniform sampler2D uBindlessTextures[];
 
@@ -136,6 +155,61 @@ vec3 EvaluateCookTorrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, fl
   return (diffuse + specular) * radiance * NdotL;
 }
 
+// Evaluates Reverse-Z directional shadow visibility with grazing-angle normal offset bias and optional PCF 3x3.
+// Returns 1.0 when fully lit (or outside frustum / disabled), 0.0 when fully occluded.
+float SampleDirectionalShadow(vec3 worldPos, vec3 geomNormal, vec3 lightDir)
+{
+  GpuDirectionalShadowData sd = shadowBuffer.shadowData;
+  if ((sd.flags & SHADOW_ENABLED_BIT) == 0u ||
+      sd.shadowMapBindlessIndex == INVALID_BINDLESS_INDEX ||
+      sd.shadowMapWidth == 0u ||
+      sd.shadowMapHeight == 0u)
+  {
+    return 1.0;
+  }
+
+  float NdotLGeom = clamp(dot(geomNormal, lightDir), 0.0, 1.0);
+  float slopeFactor = 1.0 - NdotLGeom;
+  float normalOffsetBias = max(sd.biasAndTexelSize.y, 0.0);
+  vec3 biasedWorldPos = worldPos + geomNormal * (normalOffsetBias * slopeFactor);
+
+  vec4 lightClip = sd.lightViewProj * vec4(biasedWorldPos, 1.0);
+  float invW = (abs(lightClip.w) > 1e-6) ? (1.0 / lightClip.w) : 1.0;
+  vec3 lightNdc = lightClip.xyz * invW;
+  vec2 shadowUv = vec2(lightNdc.x * 0.5 + 0.5, 0.5 - lightNdc.y * 0.5);
+  float receiverDepth = lightNdc.z;
+
+  if (shadowUv.x < 0.0 || shadowUv.x > 1.0 ||
+      shadowUv.y < 0.0 || shadowUv.y > 1.0 ||
+      receiverDepth < 0.0 || receiverDepth > 1.0)
+  {
+    return 1.0;
+  }
+
+  float receiverDepthBias = max(sd.biasAndTexelSize.x, 0.0);
+  float depthBias = receiverDepthBias * (1.0 + slopeFactor);
+  float biasedReceiverDepth = receiverDepth + depthBias;
+
+  if ((sd.flags & SHADOW_PCF3X3_BIT) != 0u)
+  {
+    vec2 texelSize = sd.biasAndTexelSize.zw;
+    float visibility = 0.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+      for (int x = -1; x <= 1; ++x)
+      {
+        vec2 sampleUv = clamp(shadowUv + vec2(float(x), float(y)) * texelSize, vec2(0.0), vec2(1.0));
+        float casterDepth = textureLod(uBindlessTextures[nonuniformEXT(sd.shadowMapBindlessIndex)], sampleUv, 0.0).r;
+        visibility += (biasedReceiverDepth >= casterDepth) ? 1.0 : 0.0;
+      }
+    }
+    return visibility * (1.0 / 9.0);
+  }
+
+  float casterDepth = textureLod(uBindlessTextures[nonuniformEXT(sd.shadowMapBindlessIndex)], shadowUv, 0.0).r;
+  return (biasedReceiverDepth >= casterDepth) ? 1.0 : 0.0;
+}
+
 vec3 ToneMapACES(vec3 x)
 {
   x = max(x, vec3(0.0));
@@ -161,7 +235,8 @@ void main()
                           MIN_ROUGHNESS, 1.0);
   vec3 emissive = texture(uBindlessTextures[nonuniformEXT(mat.emissiveTexIndex)], fragUv).rgb * mat.emissiveFactor;
 
-  vec3 N = normalize(fragNormal);
+  vec3 geomN = normalize(fragNormal);
+  vec3 N = geomN;
   vec3 tangentProj = fragTangent.xyz - N * dot(fragTangent.xyz, N);
   float tangentLen = length(tangentProj);
   if (tangentLen > 1e-5)
@@ -176,6 +251,7 @@ void main()
   bool isDoubleSided = (mat.flags & MATERIAL_DOUBLE_SIDED_BIT) != 0u;
   if (isDoubleSided && !gl_FrontFacing)
   {
+    geomN = -geomN;
     N = -N;
   }
 
@@ -184,13 +260,17 @@ void main()
 
   vec3 Lo = vec3(0.0);
 
-  // Directional light contribution (F3-01).
+  // Directional light contribution (F3-01 + F3-03b directional shadow PCF 3x3).
   if ((lightBuffer.lightScene.flags & LIGHT_SCENE_DIR_ENABLED_BIT) != 0u)
   {
     vec3 L = normalize(lightBuffer.lightScene.directionalLight.directionIntensity.xyz);
-    float intensity = max(lightBuffer.lightScene.directionalLight.directionIntensity.w, 0.0);
-    vec3 radiance = lightBuffer.lightScene.directionalLight.colorFlags.rgb * intensity;
-    Lo += EvaluateCookTorrance(N, V, L, radiance, baseColor.rgb, metallic, roughness, F0);
+    if (dot(N, L) > 0.0)
+    {
+      float shadowVisibility = SampleDirectionalShadow(fragWorldPos, geomN, L);
+      float intensity = max(lightBuffer.lightScene.directionalLight.directionIntensity.w, 0.0);
+      vec3 radiance = lightBuffer.lightScene.directionalLight.colorFlags.rgb * intensity;
+      Lo += EvaluateCookTorrance(N, V, L, radiance, baseColor.rgb, metallic, roughness, F0) * shadowVisibility;
+    }
   }
 
   // Point lights contribution (F3-02: up to 64 active point lights synced from ECS).

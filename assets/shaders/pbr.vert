@@ -6,7 +6,7 @@
 //   set = 0, binding = 0 : Instances  (mat4 model[])
 //   set = 0, binding = 1 : Materials  (GpuMaterialData[])
 //   set = 0, binding = 2 : LightScene (GpuLightSceneData: 1 directional + up to 64 point lights)
-//   set = 0, binding = 3 : Reserved
+//   set = 0, binding = 3 : Shadows    (GpuDirectionalShadowData: F3-03a/b directional shadow map)
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUv;

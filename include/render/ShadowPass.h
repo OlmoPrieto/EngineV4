@@ -79,6 +79,36 @@ namespace render
            v3UvDepth.m_fZ >= 0.0f && v3UvDepth.m_fZ <= 1.0f;
   }
 
+  // Applies grazing-angle-scaled world-space normal offset bias (1:1 parity with pbr.frag / pbr.metal).
+  // v3GeomNormal and v3DirToLight should be unit-length vectors.
+  [[nodiscard]] inline core::math::Vec3 ApplyShadowNormalOffsetBias(const core::math::Vec3 &v3WorldPos,
+                                                                    const core::math::Vec3 &v3GeomNormal,
+                                                                    const core::math::Vec3 &v3DirToLight,
+                                                                    float fNormalOffsetBias) noexcept
+  {
+    const float fNdotL = std::clamp(core::math::Dot(v3GeomNormal, v3DirToLight), 0.0f, 1.0f);
+    const float fSlopeFactor = 1.0f - fNdotL;
+    const float fSafeOffset = std::max(fNormalOffsetBias, 0.0f);
+    return v3WorldPos + v3GeomNormal * (fSafeOffset * fSlopeFactor);
+  }
+
+  // Computes slope-scaled Reverse-Z receiver depth bias (1:1 parity with pbr.frag / pbr.metal).
+  [[nodiscard]] inline float ComputeShadowReceiverDepthBias(float fReceiverDepthBias, float fNdotLGeom) noexcept
+  {
+    const float fClampedNdotL = std::clamp(fNdotLGeom, 0.0f, 1.0f);
+    const float fSlopeFactor = 1.0f - fClampedNdotL;
+    return std::max(fReceiverDepthBias, 0.0f) * (1.0f + fSlopeFactor);
+  }
+
+  // CPU reference directional shadow visibility evaluator (Reverse-Z, normal offset bias, 1-tap or PCF 3x3),
+  // 1:1 parity with SampleDirectionalShadow in assets/shaders/pbr.frag and assets/shaders/pbr.metal.
+  // pShadowDepthMap stores row-major D32Float Reverse-Z depths (size >= width * height, v = 0 at row 0).
+  [[nodiscard]] float EvaluateDirectionalShadowVisibility(const SGpuDirectionalShadowData &rShadowData,
+                                                          const float *pShadowDepthMap,
+                                                          const core::math::Vec3 &v3WorldPos,
+                                                          const core::math::Vec3 &v3GeomNormal,
+                                                          const core::math::Vec3 &v3DirToLight) noexcept;
+
   // Initialization and bias settings for CShadowDepthPass (F3-03a / F3-03b).
   struct SShadowPassConfig
   {

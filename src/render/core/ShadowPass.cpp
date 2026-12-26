@@ -169,6 +169,72 @@ namespace render
     return core::math::Vec3(fNdcX * 0.5f + 0.5f, 0.5f - fNdcY * 0.5f, fNdcZ);
   }
 
+  float EvaluateDirectionalShadowVisibility(const SGpuDirectionalShadowData &rShadowData,
+                                            const float *pShadowDepthMap,
+                                            const core::math::Vec3 &v3WorldPos,
+                                            const core::math::Vec3 &v3GeomNormal,
+                                            const core::math::Vec3 &v3DirToLight) noexcept
+  {
+    if ((rShadowData.m_uFlags & kGpuDirectionalShadowEnabledBit) == 0u ||
+        pShadowDepthMap == nullptr ||
+        rShadowData.m_uShadowMapWidth == 0u ||
+        rShadowData.m_uShadowMapHeight == 0u)
+    {
+      return 1.0f;
+    }
+
+    const core::math::Vec3 v3N = SafeNormalizeLightDir(v3GeomNormal);
+    const core::math::Vec3 v3L = SafeNormalizeLightDir(v3DirToLight);
+    const float fNdotLGeom = std::clamp(core::math::Dot(v3N, v3L), 0.0f, 1.0f);
+
+    const core::math::Vec3 v3BiasedWorldPos =
+        ApplyShadowNormalOffsetBias(v3WorldPos, v3N, v3L, rShadowData.m_afBiasAndTexelSize[1]);
+
+    core::math::Mat4 m4LightViewProj{};
+    std::memcpy(m4LightViewProj.Data(), rShadowData.m_afLightViewProj, sizeof(rShadowData.m_afLightViewProj));
+
+    const core::math::Vec3 v3UvDepth = ProjectWorldToShadowUvDepth(m4LightViewProj, v3BiasedWorldPos);
+    if (!IsShadowUvDepthInFrustum(v3UvDepth))
+      return 1.0f;
+
+    const float fDepthBias = ComputeShadowReceiverDepthBias(rShadowData.m_afBiasAndTexelSize[0], fNdotLGeom);
+    const float fBiasedReceiverDepth = v3UvDepth.m_fZ + fDepthBias;
+
+    const std::uint32_t uWidth = rShadowData.m_uShadowMapWidth;
+    const std::uint32_t uHeight = rShadowData.m_uShadowMapHeight;
+    auto SampleNearestDepth = [pShadowDepthMap, uWidth, uHeight](float fU, float fV) noexcept -> float {
+      const float fClampedU = std::clamp(fU, 0.0f, 1.0f);
+      const float fClampedV = std::clamp(fV, 0.0f, 1.0f);
+      const std::uint32_t uX = std::min(
+          static_cast<std::uint32_t>(std::floor(fClampedU * static_cast<float>(uWidth))), uWidth - 1u);
+      const std::uint32_t uY = std::min(
+          static_cast<std::uint32_t>(std::floor(fClampedV * static_cast<float>(uHeight))), uHeight - 1u);
+      return pShadowDepthMap[static_cast<std::size_t>(uY) * static_cast<std::size_t>(uWidth) +
+                             static_cast<std::size_t>(uX)];
+    };
+
+    if ((rShadowData.m_uFlags & kGpuDirectionalShadowPcf3x3Bit) != 0u)
+    {
+      const float fTexelU = rShadowData.m_afBiasAndTexelSize[2];
+      const float fTexelV = rShadowData.m_afBiasAndTexelSize[3];
+      float fVisibility = 0.0f;
+      for (int iY = -1; iY <= 1; ++iY)
+      {
+        for (int iX = -1; iX <= 1; ++iX)
+        {
+          const float fSampleU = std::clamp(v3UvDepth.m_fX + static_cast<float>(iX) * fTexelU, 0.0f, 1.0f);
+          const float fSampleV = std::clamp(v3UvDepth.m_fY + static_cast<float>(iY) * fTexelV, 0.0f, 1.0f);
+          const float fCasterDepth = SampleNearestDepth(fSampleU, fSampleV);
+          fVisibility += (fBiasedReceiverDepth >= fCasterDepth) ? 1.0f : 0.0f;
+        }
+      }
+      return fVisibility * (1.0f / 9.0f);
+    }
+
+    const float fCasterDepth = SampleNearestDepth(v3UvDepth.m_fX, v3UvDepth.m_fY);
+    return (fBiasedReceiverDepth >= fCasterDepth) ? 1.0f : 0.0f;
+  }
+
   bool CShadowDepthPass::Initialize(IRenderDevice &oDevice,
                                     Backend eBackend,
                                     const SShadowPassConfig &rConfig,

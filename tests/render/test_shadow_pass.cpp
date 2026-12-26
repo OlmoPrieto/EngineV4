@@ -16,7 +16,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -724,13 +726,234 @@ TEST_CASE("RenderGraph transient D32Float depth texture pooling and barrier emis
   oDevice.Shutdown();
 }
 
-TEST_CASE("Shadow depth shader source files exist for both Vulkan (GLSL) and Metal (MSL)", "[render][shadow][shaders]")
+TEST_CASE("Directional shadow sampling: PCF 3x3, normal offset bias, acne prevention, and PBR modulation",
+          "[render][shadow][pcf]")
 {
-  const std::filesystem::path oVertPath = "assets/shaders/shadow_depth.vert";
-  const std::filesystem::path oMetalPath = "assets/shaders/shadow_depth.metal";
+  // Build a deterministic Reverse-Z directional light matrix shining from +Y/+Z down toward origin.
+  const core::math::Vec3 v3DirToLight = core::math::Vec3(0.0f, 0.70710678f, 0.70710678f);
+  render::SDirectionalShadowFrustumDesc oFrustum{};
+  oFrustum.m_v3FocusCenter = core::math::Vec3(0.0f, 0.0f, 0.0f);
+  oFrustum.m_fHalfExtentX = 8.0f;
+  oFrustum.m_fHalfExtentY = 8.0f;
+  oFrustum.m_fBackDistance = 20.0f;
+  oFrustum.m_fForwardDistance = 20.0f;
+  oFrustum.m_fNearPlane = 0.5f;
+  oFrustum.m_uShadowMapResolution = 64u;
+  oFrustum.m_bStabilizeTexels = false;
+
+  const core::math::Mat4 m4LightVP = render::ComputeDirectionalLightViewProj(v3DirToLight, oFrustum);
+
+  auto MakeShadowData = [&](std::uint32_t uRes, float fDepthBias, float fNormalOffset, bool bPcf3x3,
+                            bool bEnabled = true) {
+    render::SGpuDirectionalShadowData oSd{};
+    std::memcpy(oSd.m_afLightViewProj, m4LightVP.Data(), sizeof(oSd.m_afLightViewProj));
+    oSd.m_afBiasAndTexelSize[0] = fDepthBias;
+    oSd.m_afBiasAndTexelSize[1] = fNormalOffset;
+    oSd.m_afBiasAndTexelSize[2] = 1.0f / static_cast<float>(uRes);
+    oSd.m_afBiasAndTexelSize[3] = 1.0f / static_cast<float>(uRes);
+    oSd.m_uShadowMapBindlessIndex = 7u;
+    oSd.m_uFlags = bEnabled ? (render::kGpuDirectionalShadowEnabledBit |
+                               (bPcf3x3 ? render::kGpuDirectionalShadowPcf3x3Bit : 0u))
+                            : 0u;
+    oSd.m_uShadowMapWidth = uRes;
+    oSd.m_uShadowMapHeight = uRes;
+    return oSd;
+  };
+
+  SECTION("Normal offset bias and slope-scaled depth bias invariants")
+  {
+    const core::math::Vec3 v3Pos(1.0f, 2.0f, 3.0f);
+    const core::math::Vec3 v3N(0.0f, 1.0f, 0.0f);
+    // Perpendicular to light (NdotL = 1): zero normal offset, base receiver depth bias.
+    const core::math::Vec3 v3Perp =
+        render::ApplyShadowNormalOffsetBias(v3Pos, v3N, core::math::Vec3(0.0f, 1.0f, 0.0f), 0.05f);
+    CHECK(v3Perp.m_fX == Catch::Approx(v3Pos.m_fX));
+    CHECK(v3Perp.m_fY == Catch::Approx(v3Pos.m_fY));
+    CHECK(v3Perp.m_fZ == Catch::Approx(v3Pos.m_fZ));
+    CHECK(render::ComputeShadowReceiverDepthBias(0.002f, 1.0f) == Catch::Approx(0.002f));
+
+    // Grazing angle (NdotL = 0): full normal offset along N, 2x depth bias.
+    const core::math::Vec3 v3Grazing =
+        render::ApplyShadowNormalOffsetBias(v3Pos, v3N, core::math::Vec3(1.0f, 0.0f, 0.0f), 0.05f);
+    CHECK(v3Grazing.m_fY == Catch::Approx(v3Pos.m_fY + 0.05f));
+    CHECK(render::ComputeShadowReceiverDepthBias(0.002f, 0.0f) == Catch::Approx(0.004f));
+
+    // Intermediate angle (NdotL = 0.5): half normal offset, 1.5x depth bias.
+    CHECK(render::ComputeShadowReceiverDepthBias(0.002f, 0.5f) == Catch::Approx(0.003f));
+  }
+
+  SECTION("Reverse-Z cleared map, umbra occlusion, out-of-frustum, and PCF 3x3 penumbra")
+  {
+    constexpr std::uint32_t kRes = 64u;
+    std::vector<float> vctDepthMap(static_cast<std::size_t>(kRes) * kRes, render::kReverseZClearDepth);
+
+    const core::math::Vec3 v3Receiver(0.0f, 0.0f, 0.0f);
+    const core::math::Vec3 v3Normal(0.0f, 1.0f, 0.0f);
+    const render::SGpuDirectionalShadowData oPcfSd = MakeShadowData(kRes, 0.0015f, 0.025f, true, true);
+    const render::SGpuDirectionalShadowData oTapSd = MakeShadowData(kRes, 0.0015f, 0.025f, false, true);
+
+    // Cleared Reverse-Z map (0.0 everywhere) -> fully lit.
+    CHECK(render::EvaluateDirectionalShadowVisibility(oPcfSd, vctDepthMap.data(), v3Receiver, v3Normal, v3DirToLight) ==
+          Catch::Approx(1.0f));
+
+    // Disabled shadow data -> always fully lit.
+    const render::SGpuDirectionalShadowData oDisabledSd = MakeShadowData(kRes, 0.0015f, 0.025f, true, false);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oDisabledSd, vctDepthMap.data(), v3Receiver, v3Normal,
+                                                      v3DirToLight) == Catch::Approx(1.0f));
+
+    // Rasterize a shadow caster block closer to the light (higher Reverse-Z depth) covering left half x < 32.
+    const core::math::Vec3 v3UvReceiver = render::ProjectWorldToShadowUvDepth(
+        m4LightVP, render::ApplyShadowNormalOffsetBias(v3Receiver, v3Normal, v3DirToLight, 0.025f));
+    const float fOccluderDepth = std::min(v3UvReceiver.m_fZ + 0.15f, 0.99f);
+    for (std::uint32_t y = 0u; y < kRes; ++y)
+    {
+      for (std::uint32_t x = 0u; x < kRes / 2u; ++x)
+        vctDepthMap[static_cast<std::size_t>(y) * kRes + x] = fOccluderDepth;
+    }
+
+    // Deep inside occluded left half -> umbra (0.0) for both 1-tap and PCF 3x3.
+    const core::math::Vec3 v3InShadow(-3.0f, 0.0f, 0.0f);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oTapSd, vctDepthMap.data(), v3InShadow, v3Normal, v3DirToLight) ==
+          Catch::Approx(0.0f));
+    CHECK(render::EvaluateDirectionalShadowVisibility(oPcfSd, vctDepthMap.data(), v3InShadow, v3Normal, v3DirToLight) ==
+          Catch::Approx(0.0f));
+
+    // Deep inside lit right half -> fully lit (1.0) for both 1-tap and PCF 3x3.
+    const core::math::Vec3 v3Lit(+3.0f, 0.0f, 0.0f);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oTapSd, vctDepthMap.data(), v3Lit, v3Normal, v3DirToLight) ==
+          Catch::Approx(1.0f));
+    CHECK(render::EvaluateDirectionalShadowVisibility(oPcfSd, vctDepthMap.data(), v3Lit, v3Normal, v3DirToLight) ==
+          Catch::Approx(1.0f));
+
+    // Right on the shadow boundary (u = 0.5): 1-tap is binary (0 or 1), PCF 3x3 produces smooth fractional penumbra.
+    const float fVis1Tap =
+        render::EvaluateDirectionalShadowVisibility(oTapSd, vctDepthMap.data(), v3Receiver, v3Normal, v3DirToLight);
+    const float fVisPcf =
+        render::EvaluateDirectionalShadowVisibility(oPcfSd, vctDepthMap.data(), v3Receiver, v3Normal, v3DirToLight);
+    CHECK((fVis1Tap == Catch::Approx(0.0f) || fVis1Tap == Catch::Approx(1.0f)));
+    CHECK(fVisPcf > 0.0f);
+    CHECK(fVisPcf < 1.0f);
+    // 3x3 kernel straddling a vertical half-plane edge has 3 occluded + 6 lit (or 6 occluded + 3 lit) taps.
+    CHECK((fVisPcf == Catch::Approx(3.0f / 9.0f).margin(1e-4f) ||
+           fVisPcf == Catch::Approx(6.0f / 9.0f).margin(1e-4f)));
+
+    // Point far outside the orthographic shadow frustum -> deterministically lit (1.0).
+    const core::math::Vec3 v3OutOfFrustum(100.0f, 0.0f, 0.0f);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oPcfSd, vctDepthMap.data(), v3OutOfFrustum, v3Normal,
+                                                      v3DirToLight) == Catch::Approx(1.0f));
+  }
+
+  SECTION("Normal offset + depth bias prevents self-shadowing acne on a sloped surface without losing real shadows")
+  {
+    constexpr std::uint32_t kRes = 64u;
+    std::vector<float> vctDepthMap(static_cast<std::size_t>(kRes) * kRes, render::kReverseZClearDepth);
+
+    // Sloped receiver plane: y = 0.5 * z, normal = normalize(0, 1, -0.5) (grazing relative to light at (0, 0.707, 0.707)).
+    const core::math::Vec3 v3SlopeN = core::math::Vec3(0.0f, 1.0f, -0.5f).Normalize();
+    const core::math::Vec3 v3PointOnSlope(0.0f, 0.0f, 0.0f);
+    const core::math::Vec3 v3UvCenter = render::ProjectWorldToShadowUvDepth(m4LightVP, v3PointOnSlope);
+
+    // Simulate shadow map rasterization of the sloped surface itself: texels adjacent along light-space slope
+    // have slightly higher Reverse-Z depth (+0.0008 quantization/slope delta) than the exact receiver center.
+    for (std::uint32_t y = 0u; y < kRes; ++y)
+    {
+      for (std::uint32_t x = 0u; x < kRes; ++x)
+        vctDepthMap[static_cast<std::size_t>(y) * kRes + x] = v3UvCenter.m_fZ + 0.0008f;
+    }
+
+    // With ZERO bias, the sloped surface suffers self-shadowing (shadow acne: visibility == 0.0).
+    const render::SGpuDirectionalShadowData oZeroBiasSd = MakeShadowData(kRes, 0.0f, 0.0f, true, true);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oZeroBiasSd, vctDepthMap.data(), v3PointOnSlope, v3SlopeN,
+                                                      v3DirToLight) == Catch::Approx(0.0f));
+
+    // With default normal offset bias + receiver depth bias, shadow acne is completely eliminated (visibility == 1.0).
+    const render::SGpuDirectionalShadowData oBiasedSd = MakeShadowData(kRes, 0.0015f, 0.025f, true, true);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oBiasedSd, vctDepthMap.data(), v3PointOnSlope, v3SlopeN,
+                                                      v3DirToLight) == Catch::Approx(1.0f));
+
+    // Meanwhile, a real upstream occluder 2 meters closer to the light still casts a clean full shadow (0.0).
+    const core::math::Vec3 v3UpstreamCaster = v3PointOnSlope + v3DirToLight * 2.0f;
+    const core::math::Vec3 v3UvCaster = render::ProjectWorldToShadowUvDepth(m4LightVP, v3UpstreamCaster);
+    std::fill(vctDepthMap.begin(), vctDepthMap.end(), v3UvCaster.m_fZ);
+    CHECK(render::EvaluateDirectionalShadowVisibility(oBiasedSd, vctDepthMap.data(), v3PointOnSlope, v3SlopeN,
+                                                      v3DirToLight) == Catch::Approx(0.0f));
+  }
+
+  SECTION("EvaluatePbrSceneLighting attenuates only directional light by shadow visibility, keeping point + ambient")
+  {
+    render::SGpuLightSceneData oScene = render::MakeDefaultPbrLightScene();
+    REQUIRE(render::AddPointLight(oScene, core::math::Vec3(0.0f, 2.0f, 0.0f), 10.0f,
+                                  core::math::Vec3(0.2f, 0.4f, 1.0f), 8.0f));
+
+    const core::math::Vec3 v3Pos(0.0f, 0.0f, 0.0f);
+    const core::math::Vec3 v3N(0.0f, 1.0f, 0.0f);
+    const core::math::Vec3 v3V(0.0f, 1.0f, 0.0f);
+    const core::math::Vec3 v3Albedo(0.8f, 0.8f, 0.8f);
+
+    const core::math::Vec3 v3Lit =
+        render::EvaluatePbrSceneLighting(oScene, v3Pos, v3N, v3V, v3Albedo, 0.0f, 0.5f, 1.0f);
+    const core::math::Vec3 v3Half =
+        render::EvaluatePbrSceneLighting(oScene, v3Pos, v3N, v3V, v3Albedo, 0.0f, 0.5f, 0.5f);
+    const core::math::Vec3 v3Shadowed =
+        render::EvaluatePbrSceneLighting(oScene, v3Pos, v3N, v3V, v3Albedo, 0.0f, 0.5f, 0.0f);
+
+    // Shadowed must be strictly darker than lit, yet still non-zero due to point light + ambient.
+    CHECK(v3Shadowed.m_fX < v3Lit.m_fX);
+    CHECK(v3Shadowed.m_fY < v3Lit.m_fY);
+    CHECK(v3Shadowed.m_fZ < v3Lit.m_fZ);
+    CHECK(v3Shadowed.m_fZ > 0.0f);
+
+    // 50% shadow visibility must be the exact midpoint between 0% and 100% directional visibility.
+    CHECK(v3Half.m_fX == Catch::Approx(0.5f * (v3Lit.m_fX + v3Shadowed.m_fX)).margin(1e-5f));
+    CHECK(v3Half.m_fY == Catch::Approx(0.5f * (v3Lit.m_fY + v3Shadowed.m_fY)).margin(1e-5f));
+    CHECK(v3Half.m_fZ == Catch::Approx(0.5f * (v3Lit.m_fZ + v3Shadowed.m_fZ)).margin(1e-5f));
+
+    // When directional light is disabled, shadow visibility has zero effect.
+    render::SGpuLightSceneData oNoDirScene = oScene;
+    oNoDirScene.m_uFlags &= ~render::kGpuLightSceneDirectionalEnabledBit;
+    const core::math::Vec3 v3NoDir =
+        render::EvaluatePbrSceneLighting(oNoDirScene, v3Pos, v3N, v3V, v3Albedo, 0.0f, 0.5f, 1.0f);
+    CHECK(v3Shadowed.m_fX == Catch::Approx(v3NoDir.m_fX).margin(1e-5f));
+    CHECK(v3Shadowed.m_fY == Catch::Approx(v3NoDir.m_fY).margin(1e-5f));
+    CHECK(v3Shadowed.m_fZ == Catch::Approx(v3NoDir.m_fZ).margin(1e-5f));
+  }
+}
+
+TEST_CASE("Shadow depth and PBR shadow-sampling shader source parity (Vulkan GLSL + Metal MSL)",
+          "[render][shadow][shaders]")
+{
+  auto ReadAll = [](const std::filesystem::path &oPath) -> std::string {
+    std::ifstream oFile(oPath);
+    if (!oFile.is_open())
+      return {};
+    std::ostringstream oSs;
+    oSs << oFile.rdbuf();
+    return oSs.str();
+  };
+
   if (std::filesystem::exists("assets/shaders"))
   {
-    CHECK(std::filesystem::exists(oVertPath));
-    CHECK(std::filesystem::exists(oMetalPath));
+    CHECK(std::filesystem::exists("assets/shaders/shadow_depth.vert"));
+    CHECK(std::filesystem::exists("assets/shaders/shadow_depth.metal"));
+
+    const std::string sPbrFrag = ReadAll("assets/shaders/pbr.frag");
+    REQUIRE_FALSE(sPbrFrag.empty());
+    CHECK(sPbrFrag.find("binding = 3") != std::string::npos);
+    CHECK(sPbrFrag.find("GpuDirectionalShadowData") != std::string::npos);
+    CHECK(sPbrFrag.find("SampleDirectionalShadow") != std::string::npos);
+    CHECK(sPbrFrag.find("SHADOW_PCF3X3_BIT") != std::string::npos);
+    CHECK(sPbrFrag.find("textureLod") != std::string::npos);
+    CHECK(sPbrFrag.find("normalOffsetBias") != std::string::npos);
+
+    const std::string sPbrMetal = ReadAll("assets/shaders/pbr.metal");
+    REQUIRE_FALSE(sPbrMetal.empty());
+    CHECK(sPbrMetal.find("buffer(4)") != std::string::npos);
+    CHECK(sPbrMetal.find("GpuDirectionalShadowData") != std::string::npos);
+    CHECK(sPbrMetal.find("SampleDirectionalShadow") != std::string::npos);
+    CHECK(sPbrMetal.find("kShadowPcf3x3Bit") != std::string::npos);
+    CHECK(sPbrMetal.find("level(0.0f)") != std::string::npos);
+    CHECK(sPbrMetal.find("fNormalOffsetBias") != std::string::npos);
+    CHECK(sPbrMetal.find("texture(5)") != std::string::npos);
+    CHECK(sPbrMetal.find("sampler(5)") != std::string::npos);
   }
 }

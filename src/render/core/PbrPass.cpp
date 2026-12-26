@@ -358,8 +358,12 @@ namespace render
     oPush.m_afCameraPos[2] = m_v3CameraPos.m_fZ;
 
     const bool bUseBindless = oDevice.SupportsBindless();
-    if (!bUseBindless && m_oShadowDepthFallback)
-      oDevice.BindTexture3D(kPbrMaterialTextureSlotCount, m_oShadowDepthFallback);
+    if (!bUseBindless)
+    {
+      const Texture oShadowTex = m_oShadowDepthFallback ? m_oShadowDepthFallback : m_oFallbackWhite;
+      if (oShadowTex)
+        oDevice.BindTexture3D(kPbrMaterialTextureSlotCount, oShadowTex);
+    }
     std::uint64_t auBoundTextureIds[kPbrMaterialTextureSlotCount]{};
     std::uint64_t uBoundPipelineId = 0u;
     const std::uint32_t uMaterialCount = static_cast<std::uint32_t>(m_vctMaterials.size());

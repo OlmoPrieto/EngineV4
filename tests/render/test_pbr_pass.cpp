@@ -671,12 +671,15 @@ TEST_CASE("CPbrSphereDemo and CPbrPass support non-bindless fallback without ove
 
     REQUIRE(oDemo.GetTotalDrawCount() == 5u);
     REQUIRE(oLegacyDev.m_vctDrawCalls.size() == 5u);
-    // All 5 default sphere materials share the same 1x1 white/normal textures, so slots 0..4 bind once per frame.
-    REQUIRE(oLegacyDev.m_vctBoundTextures.size() == render::kPbrMaterialTextureSlotCount);
+    // All 5 default sphere materials share the same 1x1 white/normal textures, so slots 0..4 bind once per frame,
+    // plus slot 5 (kPbrMaterialTextureSlotCount) for the non-bindless directional shadow texture/fallback.
+    REQUIRE(oLegacyDev.m_vctBoundTextures.size() == render::kPbrMaterialTextureSlotCount + 1u);
+    REQUIRE(oLegacyDev.m_vctBoundTextures[0].m_uSlot == render::kPbrMaterialTextureSlotCount);
+    REQUIRE(oLegacyDev.m_vctBoundTextures[0].m_oTexture.id != 0u);
     for (std::uint32_t uSlot = 0u; uSlot < render::kPbrMaterialTextureSlotCount; ++uSlot)
     {
-      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot].m_uSlot == uSlot);
-      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot].m_oTexture.id != 0u);
+      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot + 1u].m_uSlot == uSlot);
+      REQUIRE(oLegacyDev.m_vctBoundTextures[uSlot + 1u].m_oTexture.id != 0u);
     }
 
     oDemo.Shutdown(oLegacyDev);
