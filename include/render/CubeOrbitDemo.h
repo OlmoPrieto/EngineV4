@@ -2,9 +2,14 @@
 
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
+#include "ecs/Registry.h"
+#include "editor/EditorContext.h"
+#include "editor/HierarchyPanel.h"
+#include "editor/InspectorPanel.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
 #include "render/Viewport.h"
+#include "scene/Transform.h"
 
 #include <cstdint>
 
@@ -96,12 +101,35 @@ namespace render
       return m_oViewport;
     }
 
+    ecs::CRegistry &GetRegistry() noexcept
+    {
+      return m_oRegistry;
+    }
+    const ecs::CRegistry &GetRegistry() const noexcept
+    {
+      return m_oRegistry;
+    }
+    editor::CEditorState &GetEditorState() noexcept
+    {
+      return m_oEditorState;
+    }
+    const editor::CEditorState &GetEditorState() const noexcept
+    {
+      return m_oEditorState;
+    }
+
   private:
+    void InitializeDemoScene();
     void RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj);
 
     CRenderGraph m_oRenderGraph;
     CViewport m_oViewport;
     COrbitCamera m_oCamera;
+    ecs::CRegistry m_oRegistry;
+    scene::CTransformHierarchy m_oTransformHierarchy;
+    editor::CEditorState m_oEditorState;
+    editor::CHierarchyPanel m_oHierarchyPanel;
+    editor::CInspectorPanel m_oInspectorPanel;
     Shader m_oShader{};
     Pipeline3D m_oPipeline{};
     Buffer m_oVertexBuffer{};

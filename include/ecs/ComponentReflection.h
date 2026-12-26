@@ -53,6 +53,8 @@ enum class EFieldType : uint8_t
   Entity,
   Handle32,
   AssetId64,
+  FixedString,
+  String,
   Custom
 };
 

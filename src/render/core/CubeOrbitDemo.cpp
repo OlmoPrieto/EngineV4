@@ -1,6 +1,7 @@
 #include "render/CubeOrbitDemo.h"
 
 #include "render/ImGuiPass.h"
+#include "scene/SceneComponents.h"
 
 #include "imgui.h"
 
@@ -179,7 +180,7 @@ namespace render
     m_uIndexCount = static_cast<std::uint32_t>(sizeof(kCubeIndices) / sizeof(kCubeIndices[0]));
 
     BufferDesc oInstanceDesc{};
-    oInstanceDesc.size = kRingMinAlignment;
+    oInstanceDesc.size = kRingMinAlignment * 64u;
     oInstanceDesc.usage = BufferUsage::Storage;
     oInstanceDesc.ring = true;
     m_oInstanceBuffer = oDevice.CreateBuffer(oInstanceDesc);
@@ -200,13 +201,62 @@ namespace render
       return false;
     }
 
+    InitializeDemoScene();
+
     m_uDrawCount = 0;
     m_bInitialized = true;
     return true;
   }
 
+  void CCubeOrbitDemo::InitializeDemoScene()
+  {
+    m_oRegistry.Clear();
+    m_oEditorState.ClearSelection();
+
+    scene::RegisterSceneComponents(m_oRegistry);
+    editor::RegisterEditorComponents(m_oRegistry);
+    m_oTransformHierarchy.Reserve(64u);
+
+    const ecs::Entity hRootCube = editor::CreateSceneEntity(m_oRegistry, "Root Cube");
+    if (hRootCube.IsValid())
+    {
+      scene::MeshRenderer oRootMesh{};
+      oRootMesh.m_bVisible = true;
+      m_oRegistry.Emplace<scene::MeshRenderer>(hRootCube, oRootMesh);
+      m_oEditorState.SelectEntity(hRootCube);
+    }
+
+    const ecs::Entity hChildCube = editor::CreateSceneEntity(m_oRegistry, "Child Cube", hRootCube);
+    if (hChildCube.IsValid())
+    {
+      scene::CTransformHierarchy::SetLocalPosition(m_oRegistry, hChildCube, core::math::Vec3(1.6f, 0.4f, 0.0f));
+      scene::CTransformHierarchy::SetLocalScale(m_oRegistry, hChildCube, core::math::Vec3(0.45f, 0.45f, 0.45f));
+      scene::MeshRenderer oChildMesh{};
+      oChildMesh.m_bVisible = false;
+      m_oRegistry.Emplace<scene::MeshRenderer>(hChildCube, oChildMesh);
+    }
+
+    const ecs::Entity hAudioEmitter = editor::CreateSceneEntity(m_oRegistry, "Audio Emitter");
+    if (hAudioEmitter.IsValid())
+    {
+      scene::CTransformHierarchy::SetLocalPosition(m_oRegistry, hAudioEmitter, core::math::Vec3(-1.5f, 0.0f, 0.0f));
+      m_oRegistry.Emplace<scene::AudioSource>(hAudioEmitter);
+    }
+
+    const ecs::Entity hParticles = editor::CreateSceneEntity(m_oRegistry, "Particle Stub");
+    if (hParticles.IsValid())
+    {
+      scene::CTransformHierarchy::SetLocalPosition(m_oRegistry, hParticles, core::math::Vec3(0.0f, 1.5f, 0.0f));
+      m_oRegistry.Emplace<scene::ParticleEmitter>(hParticles);
+    }
+
+    m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
+  }
+
   void CCubeOrbitDemo::Shutdown(IRenderDevice &oDevice)
   {
+    m_oRegistry.Clear();
+    m_oEditorState.ClearSelection();
     if (m_oViewport.IsInitialized())
       m_oViewport.Shutdown(oDevice);
     m_bViewportInitFailed = false;
@@ -233,15 +283,7 @@ namespace render
 
   void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
   {
-    const RingAllocation oAlloc = oDevice.RingAllocate(m_oInstanceBuffer, sizeof(core::math::Mat4), 16);
-    if (!oAlloc)
-      return;
-
-    const core::math::Mat4 m4Model = core::math::Mat4::Identity();
-    std::memcpy(oAlloc.pData, m4Model.Data(), sizeof(core::math::Mat4));
-
     oDevice.BindPipeline3D(m_oPipeline);
-    oDevice.BindStorageBuffer(0, {oAlloc.buffer, oAlloc.offset, oAlloc.size});
     oDevice.SetPushConstants(m4ViewProj.Data(), sizeof(core::math::Mat4));
 
     DrawIndexedDesc oDraw{};
@@ -251,8 +293,21 @@ namespace render
     oDraw.indexCount = m_uIndexCount;
     oDraw.instanceCount = 1;
     oDraw.baseVertex = 0;
-    oDevice.DrawIndexed(oDraw);
-    ++m_uDrawCount;
+
+    m_oRegistry.View<const scene::Transform, const scene::MeshRenderer>().Each(
+        [&](ecs::Entity, const scene::Transform &rTransform, const scene::MeshRenderer &rMesh) {
+          if (!rMesh.m_bVisible)
+            return;
+
+          const RingAllocation oAlloc = oDevice.RingAllocate(m_oInstanceBuffer, sizeof(core::math::Mat4), 16);
+          if (!oAlloc)
+            return;
+
+          std::memcpy(oAlloc.pData, rTransform.m_m4WorldMatrix.Data(), sizeof(core::math::Mat4));
+          oDevice.BindStorageBuffer(0, {oAlloc.buffer, oAlloc.offset, oAlloc.size});
+          oDevice.DrawIndexed(oDraw);
+          ++m_uDrawCount;
+        });
   }
 
   bool CCubeOrbitDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass)
@@ -300,6 +355,14 @@ namespace render
       ImGui::End();
       ImGui::PopStyleVar();
     }
+
+    if (bImGuiFrameStarted)
+    {
+      m_oHierarchyPanel.Draw(m_oRegistry, m_oEditorState);
+      m_oInspectorPanel.Draw(m_oRegistry, m_oEditorState);
+    }
+
+    m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
 
     const bool bAllowMouseInput =
         bUseViewport ? bViewportActive : (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse());

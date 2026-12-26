@@ -174,6 +174,20 @@ uint32_t CRegistry::EntitySlotCapacity() const noexcept
   return static_cast<uint32_t>(m_vctGenerations.capacity());
 }
 
+void CRegistry::GetAliveEntities(std::vector<Entity>& _rOutEntities) const
+{
+  _rOutEntities.clear();
+  _rOutEntities.reserve(m_uAliveCount);
+  const uint32_t uSlotCount = static_cast<uint32_t>(m_vctGenerations.size());
+  for (uint32_t uSlot = 0u; uSlot < uSlotCount; ++uSlot)
+  {
+    if (m_vctAliveFlags[uSlot] != 0u)
+    {
+      _rOutEntities.push_back(Entity::FromParts(uSlot, static_cast<uint32_t>(m_vctGenerations[uSlot])));
+    }
+  }
+}
+
 void CRegistry::Clear() noexcept
 {
   for (const ComponentTypeId uTypeId : m_vctActiveTypeIds)

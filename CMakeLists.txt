@@ -185,6 +185,8 @@ add_library(engine_core STATIC
   src/ecs/ComponentReflection.cpp
   src/ecs/Entity.cpp
   src/ecs/Registry.cpp
+  src/editor/EditorContext.cpp
+  src/editor/ReflectionInspector.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
@@ -343,6 +345,8 @@ if(ENGINE_BUILD_TESTS)
   )
   engine_add_test(test_render_graph render_graph_tests
     tests/render/test_render_graph.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -352,6 +356,8 @@ if(ENGINE_BUILD_TESTS)
   target_link_libraries(test_render_graph PRIVATE imgui_core)
   engine_add_test(test_texture_bindless texture_bindless_tests
     tests/assets/test_texture_and_material_bindless.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -364,6 +370,8 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_imgui_pass imgui_pass_tests
     tests/render/test_imgui_pass.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -380,4 +388,16 @@ if(ENGINE_BUILD_TESTS)
     src/render/core/Viewport.cpp
     src/render/backends/headless/HeadlessDevice.cpp
   )
+
+  engine_add_test(test_editor_panels editor_panels_tests
+    tests/editor/test_editor_panels.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_editor_panels PRIVATE imgui_core)
 endif()

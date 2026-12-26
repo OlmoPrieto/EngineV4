@@ -56,6 +56,9 @@ public:
   [[nodiscard]] uint32_t AliveCount() const noexcept;
   [[nodiscard]] uint32_t EntitySlotCapacity() const noexcept;
 
+  // Populates _rOutEntities with all currently alive entities in deterministic slot order.
+  void GetAliveEntities(std::vector<Entity>& _rOutEntities) const;
+
   // Destroys all components and live entities, advances generations of all allocated slots
   // to invalidate existing Entity handles, and retains reserved vector capacities.
   void Clear() noexcept;

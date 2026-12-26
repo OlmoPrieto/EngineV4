@@ -91,7 +91,7 @@ namespace
     render::WindowDesc oWindowDesc{};
     oWindowDesc.width = 1280;
     oWindowDesc.height = 720;
-    oWindowDesc.title = bEnableImGui ? "EngineV4 - RenderGraph 3D + Dear ImGui Demo (F2-01)"
+    oWindowDesc.title = bEnableImGui ? "EngineV4 - Editor (Viewport + Hierarchy + Inspector)"
                                      : "EngineV4 - RenderGraph 3D Cube Demo (F0-05)";
     oWindowDesc.resizable = true;
     oWindowDesc.validation = true;
@@ -118,7 +118,7 @@ namespace
     {
       render::SImGuiPassConfig oImGuiConfig{};
       oImGuiConfig.m_bEnableDocking = true;
-      oImGuiConfig.m_bShowDemoWindow = true;
+      oImGuiConfig.m_bShowDemoWindow = false;
       if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
       {
 #if !defined(__ANDROID__) && !ENGINEV4_IOS
@@ -184,7 +184,7 @@ namespace
     {
       render::SImGuiPassConfig oImGuiConfig{};
       oImGuiConfig.m_bEnableDocking = true;
-      oImGuiConfig.m_bShowDemoWindow = true;
+      oImGuiConfig.m_bShowDemoWindow = false;
       if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
       {
         oDemo.Shutdown(oDevice);
