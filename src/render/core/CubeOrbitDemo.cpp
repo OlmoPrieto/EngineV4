@@ -267,7 +267,7 @@ namespace render
 
     // With ImGui active the scene goes to an offscreen viewport shown in an ImGui window (F2-02).
     bool bUseViewport = false;
-    bool bViewportHovered = false;
+    bool bViewportActive = false;
     if (bImGuiFrameStarted)
     {
       if (!m_oViewport.IsInitialized() && !m_bViewportInitFailed)
@@ -283,15 +283,26 @@ namespace render
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
         m_oViewport.RequestResize(static_cast<int>(v2Avail.x), static_cast<int>(v2Avail.y));
         const UiTextureId uTexture = m_oViewport.GetUiTextureId(oDevice);
-        if (uTexture != kInvalidUiTextureId && v2Avail.x >= 1.0f && v2Avail.y >= 1.0f)
-          ImGui::Image(static_cast<ImTextureID>(uTexture), v2Avail);
-        bViewportHovered = ImGui::IsWindowHovered();
+        if (v2Avail.x >= 1.0f && v2Avail.y >= 1.0f)
+        {
+          const ImVec2 v2Cursor = ImGui::GetCursorScreenPos();
+          if (uTexture != kInvalidUiTextureId)
+          {
+            ImGui::GetWindowDrawList()->AddImage(
+                static_cast<ImTextureID>(uTexture),
+                v2Cursor,
+                ImVec2(v2Cursor.x + v2Avail.x, v2Cursor.y + v2Avail.y));
+          }
+          ImGui::InvisibleButton("##ViewportCanvas", v2Avail, ImGuiButtonFlags_MouseButtonLeft);
+          bViewportActive = ImGui::IsItemActive();
+        }
       }
       ImGui::End();
       ImGui::PopStyleVar();
     }
 
-    const bool bAllowMouseInput = !bImGuiFrameStarted || bViewportHovered || !pImGuiPass->WantCaptureMouse();
+    const bool bAllowMouseInput =
+        bUseViewport ? bViewportActive : (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse());
     const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
     m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
