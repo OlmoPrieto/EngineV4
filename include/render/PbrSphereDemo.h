@@ -11,6 +11,7 @@
 #include "render/PbrPass.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
+#include "render/ShadowPass.h"
 #include "scene/Transform.h"
 
 #include <cstdint>
@@ -83,6 +84,11 @@ namespace render
       return m_oPbrPass;
     }
 
+    [[nodiscard]] const CShadowDepthPass &GetShadowPass() const noexcept
+    {
+      return m_oShadowPass;
+    }
+
     [[nodiscard]] const SGpuLightSceneData &GetLightScene() const noexcept
     {
       return m_oLightScene;
@@ -119,6 +125,7 @@ namespace render
     assets::CAssetManager m_oAssetManager;
     CMaterialBindlessSystem m_oMaterialSystem;
     CRenderGraph m_oRenderGraph;
+    CShadowDepthPass m_oShadowPass;
     CPbrPass m_oPbrPass;
     COrbitCamera m_oCamera;
 
@@ -134,6 +141,12 @@ namespace render
     Buffer m_oSphereVertexBuffer{};
     Buffer m_oSphereIndexBuffer{};
     std::uint32_t m_uSphereIndexCount = 0u;
+
+    SSphereEntry m_oGroundPlane{};
+    Buffer m_oPlaneVertexBuffer{};
+    Buffer m_oPlaneIndexBuffer{};
+    std::uint32_t m_uPlaneIndexCount = 0u;
+
     std::uint32_t m_uTotalDrawCount = 0u;
     float m_fElapsedSeconds = 0.0f;
     bool m_bInitialized = false;

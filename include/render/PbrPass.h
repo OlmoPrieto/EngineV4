@@ -40,6 +40,13 @@ namespace render
                                                        std::uint32_t uLongitudeSegments = 32u,
                                                        std::uint32_t uLatitudeSegments = 16u);
 
+  // Generates a Right-Handed, Y-Up, CCW-wound horizontal XZ plane mesh centered at the origin
+  // with +Y unit normals, UVs, orthonormal tangents, and valid local AABB.
+  [[nodiscard]] assets::MeshAsset GeneratePlaneMesh(float fWidth = 24.0f,
+                                                    float fDepth = 24.0f,
+                                                    std::uint32_t uSubdivisionsX = 1u,
+                                                    std::uint32_t uSubdivisionsZ = 1u);
+
   // PBR Metallic-Roughness render pass (F3-01) integrated with CRenderGraph.
   // Owns the PBR shader, 4 pre-baked pipeline variants (Opaque/Blend x BackCull/DoubleSided),
   // and per-frame ring SSBOs for instances (slot 0), materials (slot 1), and lights (slot 2).

@@ -47,11 +47,13 @@ namespace render
     constexpr SPointLightPreset kDefaultPointLights[] = {
         {core::math::Vec3(1.00f, 0.45f, 0.15f), 14.0f, 9.0f, 5.2f, 2.4f, 1.3f, 0.55f, 0.00f, 0.70f},
         {core::math::Vec3(0.15f, 0.75f, 1.00f), 14.0f, 9.0f, 5.2f, 2.4f, 1.1f, 0.65f, 1.05f, 0.70f},
-        {core::math::Vec3(0.95f, 0.20f, 0.75f), 12.0f, 8.5f, 4.6f, 2.8f, -0.6f, 0.50f, 2.10f, -0.55f},
+        {core::math::Vec3(0.95f, 0.20f, 0.75f), 12.0f, 8.5f, 4.6f, 2.8f, 0.45f, 0.35f, 2.10f, -0.55f},
         {core::math::Vec3(0.25f, 1.00f, 0.45f), 12.0f, 8.5f, 4.6f, 2.8f, 1.5f, 0.45f, 3.14f, 0.60f},
-        {core::math::Vec3(1.00f, 0.85f, 0.30f), 11.0f, 8.0f, 3.8f, 3.0f, -0.8f, 0.40f, 4.20f, -0.65f},
+        {core::math::Vec3(1.00f, 0.85f, 0.30f), 11.0f, 8.0f, 3.8f, 3.0f, 0.60f, 0.35f, 4.20f, -0.65f},
         {core::math::Vec3(0.45f, 0.40f, 1.00f), 13.0f, 9.0f, 5.5f, 2.2f, 0.8f, 0.60f, 5.24f, 0.50f},
     };
+
+    constexpr float kGroundPlaneY = -0.75f;
   } // namespace
 
   bool CPbrSphereDemo::Initialize(IRenderDevice &oDevice,
@@ -71,6 +73,17 @@ namespace render
     if (!m_oMaterialSystem.Initialize(oDevice))
     {
       SetError(pOutError, "CPbrSphereDemo failed to initialize CMaterialBindlessSystem.");
+      Shutdown(oDevice);
+      return false;
+    }
+
+    SShadowPassConfig oShadowConfig{};
+    oShadowConfig.m_iResolution = kShadowDefaultResolution;
+    oShadowConfig.m_fReceiverDepthBias = 0.0015f;
+    oShadowConfig.m_fNormalOffsetBias = 0.025f;
+    oShadowConfig.m_bEnablePcf3x3 = true;
+    if (!m_oShadowPass.Initialize(oDevice, eBackend, oShadowConfig, pOutError))
+    {
       Shutdown(oDevice);
       return false;
     }
@@ -110,6 +123,51 @@ namespace render
       return false;
     }
     m_uSphereIndexCount = oSphereMesh.IndexCount();
+
+    const assets::MeshAsset oPlaneMesh = GeneratePlaneMesh(24.0f, 24.0f, 1u, 1u);
+    if (oPlaneMesh.IsEmpty() || oPlaneMesh.m_vctIndices.empty())
+    {
+      SetError(pOutError, "CPbrSphereDemo failed to generate ground plane mesh.");
+      Shutdown(oDevice);
+      return false;
+    }
+
+    BufferDesc oPlaneVbDesc{};
+    oPlaneVbDesc.size = static_cast<std::uint32_t>(oPlaneMesh.m_vctVertices.size() * sizeof(assets::MeshVertex));
+    oPlaneVbDesc.usage = BufferUsage::Vertex;
+    oPlaneVbDesc.ring = false;
+    oPlaneVbDesc.initialData = oPlaneMesh.m_vctVertices.data();
+    m_oPlaneVertexBuffer = oDevice.CreateBuffer(oPlaneVbDesc);
+
+    BufferDesc oPlaneIbDesc{};
+    oPlaneIbDesc.size = static_cast<std::uint32_t>(oPlaneMesh.m_vctIndices.size() * sizeof(std::uint32_t));
+    oPlaneIbDesc.usage = BufferUsage::Index;
+    oPlaneIbDesc.ring = false;
+    oPlaneIbDesc.initialData = oPlaneMesh.m_vctIndices.data();
+    m_oPlaneIndexBuffer = oDevice.CreateBuffer(oPlaneIbDesc);
+
+    if (!m_oPlaneVertexBuffer || !m_oPlaneIndexBuffer)
+    {
+      SetError(pOutError, "CPbrSphereDemo failed to create ground plane vertex/index buffers.");
+      Shutdown(oDevice);
+      return false;
+    }
+    m_uPlaneIndexCount = oPlaneMesh.IndexCount();
+
+    m_oGroundPlane = {};
+    m_oGroundPlane.m_oMaterial.Reset();
+    m_oGroundPlane.m_oMaterial.m_sName = "GroundPlane";
+    m_oGroundPlane.m_oMaterial.m_v4AlbedoFactor = core::math::Vec4(0.58f, 0.60f, 0.64f, 1.0f);
+    m_oGroundPlane.m_oMaterial.m_fMetallicFactor = 0.0f;
+    m_oGroundPlane.m_oMaterial.m_fRoughnessFactor = 0.85f;
+    m_oGroundPlane.m_v3Position = core::math::Vec3(0.0f, kGroundPlaneY, 0.0f);
+    if (!m_oMaterialSystem.ResolveMaterial(oDevice, m_oAssetManager, m_oGroundPlane.m_oMaterial,
+                                           m_oGroundPlane.m_oGpuMaterial, pOutError,
+                                           &m_oGroundPlane.m_oTextures))
+    {
+      Shutdown(oDevice);
+      return false;
+    }
 
     constexpr std::size_t uMaterialCount = sizeof(kDefaultSphereMaterials) / sizeof(kDefaultSphereMaterials[0]);
     m_vctSpheres.reserve(uMaterialCount);
@@ -195,7 +253,12 @@ namespace render
     m_oRenderGraph.ReleaseTransientResources(oDevice);
     m_oRenderGraph.Reset();
     m_oPbrPass.Shutdown(oDevice);
+    m_oShadowPass.Shutdown(oDevice);
 
+    if (m_oPlaneIndexBuffer)
+      oDevice.DestroyBuffer(m_oPlaneIndexBuffer);
+    if (m_oPlaneVertexBuffer)
+      oDevice.DestroyBuffer(m_oPlaneVertexBuffer);
     if (m_oSphereIndexBuffer)
       oDevice.DestroyBuffer(m_oSphereIndexBuffer);
     if (m_oSphereVertexBuffer)
@@ -209,6 +272,10 @@ namespace render
     m_vctPointLights.clear();
     m_oLastLightSyncStats = {};
 
+    m_oPlaneIndexBuffer = {};
+    m_oPlaneVertexBuffer = {};
+    m_oGroundPlane = {};
+    m_uPlaneIndexCount = 0u;
     m_oSphereIndexBuffer = {};
     m_oSphereVertexBuffer = {};
     m_vctSpheres.clear();
@@ -272,7 +339,30 @@ namespace render
     const core::math::Mat4 m4ViewProj = m_oCamera.GetViewProjectionMatrix(fAspect);
     const core::math::Vec3 v3Eye = m_oCamera.GetEyePosition();
 
+    SDirectionalShadowFrustumDesc oShadowFrustum{};
+    oShadowFrustum.m_v3FocusCenter = core::math::Vec3(0.0f, -0.25f, 0.0f);
+    oShadowFrustum.m_fHalfExtentX = 9.0f;
+    oShadowFrustum.m_fHalfExtentY = 9.0f;
+    oShadowFrustum.m_fBackDistance = 20.0f;
+    oShadowFrustum.m_fForwardDistance = 20.0f;
+    m_oShadowPass.BeginPass(m_oLightScene, oShadowFrustum);
+
+    for (const SSphereEntry &rSphere : m_vctSpheres)
+    {
+      SShadowDrawItem oCaster{};
+      oCaster.m_oVertices = {m_oSphereVertexBuffer, 0u, m_oSphereVertexBuffer.size};
+      oCaster.m_oIndices = {m_oSphereIndexBuffer, 0u, m_oSphereIndexBuffer.size};
+      oCaster.m_eIndexType = IndexType::U32;
+      oCaster.m_uIndexCount = m_uSphereIndexCount;
+      oCaster.m_m4WorldMatrix = core::math::Mat4::Translate(rSphere.m_v3Position);
+      oCaster.m_bDoubleSided = rSphere.m_oMaterial.m_bDoubleSided;
+      oCaster.m_bCastShadows = true;
+      (void)m_oShadowPass.SubmitDraw(oCaster);
+    }
+
     m_oPbrPass.BeginPass(m_oLightScene, m4ViewProj, v3Eye);
+    m_oPbrPass.SetDirectionalShadowData(m_oShadowPass.GetGpuShadowData(), m_oShadowPass.GetShadowDepthTexture());
+
     for (const SSphereEntry &rSphere : m_vctSpheres)
     {
       const std::uint32_t uMatIdx = m_oPbrPass.AddMaterial(rSphere.m_oGpuMaterial);
@@ -292,14 +382,33 @@ namespace render
       (void)m_oPbrPass.SubmitDraw(oItem);
     }
 
+    {
+      const std::uint32_t uPlaneMatIdx = m_oPbrPass.AddMaterial(m_oGroundPlane.m_oGpuMaterial);
+      if (uPlaneMatIdx != kInvalidBindlessIndex)
+      {
+        SPbrDrawItem oPlaneItem{};
+        oPlaneItem.m_oVertices = {m_oPlaneVertexBuffer, 0u, m_oPlaneVertexBuffer.size};
+        oPlaneItem.m_oIndices = {m_oPlaneIndexBuffer, 0u, m_oPlaneIndexBuffer.size};
+        oPlaneItem.m_eIndexType = IndexType::U32;
+        oPlaneItem.m_uIndexCount = m_uPlaneIndexCount;
+        oPlaneItem.m_m4WorldMatrix = core::math::Mat4::Translate(m_oGroundPlane.m_v3Position);
+        oPlaneItem.m_uMaterialIndex = uPlaneMatIdx;
+        oPlaneItem.m_eAlphaMode = m_oGroundPlane.m_oMaterial.m_eAlphaMode;
+        oPlaneItem.m_bDoubleSided = false;
+        oPlaneItem.m_oTextures = m_oGroundPlane.m_oTextures;
+        (void)m_oPbrPass.SubmitDraw(oPlaneItem);
+      }
+    }
+
     m_oRenderGraph.Reset();
     const RGResourceHandle hBackbuffer =
         m_oRenderGraph.ImportBackbuffer("Backbuffer", EResourceState::Present, EResourceState::Present);
     const RGResourceHandle hDepth =
         m_oRenderGraph.ImportDepthTexture("MainDepth", {}, EResourceState::Undefined, EResourceState::Undefined);
+    const RGResourceHandle hShadowMap = m_oShadowPass.AddToRenderGraph(m_oRenderGraph, "DirectionalShadowPass");
 
     m_oPbrPass.AddToRenderGraph(m_oRenderGraph, hBackbuffer, hDepth, ELoadOp::Clear, Color{16, 20, 28, 255},
-                                ELoadOp::Clear, "PbrSpherePass");
+                                ELoadOp::Clear, "PbrSpherePass", hShadowMap);
 
     if (bUseImGui)
     {

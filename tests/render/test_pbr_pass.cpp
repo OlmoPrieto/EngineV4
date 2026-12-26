@@ -108,6 +108,10 @@ namespace
     {
       return m_spInner->CreateTextureWithMips(oDesc);
     }
+    render::Texture CreateDepthTexture(const render::SDepthTextureDesc &oDesc) override
+    {
+      return m_spInner->CreateDepthTexture(oDesc);
+    }
     void DestroyTexture(render::Texture oTex) override
     {
       m_spInner->DestroyTexture(oTex);
@@ -601,7 +605,10 @@ TEST_CASE("CPbrSphereDemo loads distinct .mat assets and renders multiple frames
     spDevice->EndFrame();
   }
 
-  REQUIRE(oDemo.GetTotalDrawCount() == 4u * 5u);
+  REQUIRE(oDemo.GetTotalDrawCount() == 4u * 6u);
+  REQUIRE(oDemo.GetShadowPass().IsInitialized());
+  REQUIRE(oDemo.GetShadowPass().IsShadowActive());
+  REQUIRE(oDemo.GetShadowPass().GetLastFrameDrawCount() == 5u);
   REQUIRE(oDemo.GetPointLightCount() == 6u);
   REQUIRE(oDemo.GetLightScene().m_uPointLightCount == 6u);
   REQUIRE(oDemo.GetLightSyncStats().m_uActiveDirectionalLights == 1u);
@@ -643,7 +650,9 @@ TEST_CASE("CPbrSphereDemo and CPbrPass support non-bindless fallback without ove
     oBindlessDev.EndFrame();
 
     REQUIRE(oBindlessDev.m_vctBoundTextures.empty());
-    REQUIRE(oDemo.GetTotalDrawCount() == 5u);
+    REQUIRE(oDemo.GetTotalDrawCount() == 6u);
+    REQUIRE(oDemo.GetShadowPass().IsShadowActive());
+    REQUIRE(oDemo.GetShadowPass().GetLastFrameDrawCount() == 5u);
 
     oDemo.Shutdown(oBindlessDev);
     oBindlessDev.Shutdown();
@@ -669,9 +678,12 @@ TEST_CASE("CPbrSphereDemo and CPbrPass support non-bindless fallback without ove
     REQUIRE(oDemo.RenderFrame(oLegacyDev, 1.0f / 60.0f, nullptr));
     oLegacyDev.EndFrame();
 
-    REQUIRE(oDemo.GetTotalDrawCount() == 5u);
-    REQUIRE(oLegacyDev.m_vctDrawCalls.size() == 5u);
-    // All 5 default sphere materials share the same 1x1 white/normal textures, so slots 0..4 bind once per frame,
+    REQUIRE(oDemo.GetTotalDrawCount() == 6u);
+    REQUIRE(oDemo.GetShadowPass().IsShadowActive());
+    REQUIRE(oDemo.GetShadowPass().GetLastFrameDrawCount() == 5u);
+    // 5 shadow caster draws + 6 PBR draws (5 spheres + 1 ground plane).
+    REQUIRE(oLegacyDev.m_vctDrawCalls.size() == 11u);
+    // All 5 default sphere materials and the ground plane share the same 1x1 white/normal textures, so slots 0..4 bind once per frame,
     // plus slot 5 (kPbrMaterialTextureSlotCount) for the non-bindless directional shadow texture/fallback.
     REQUIRE(oLegacyDev.m_vctBoundTextures.size() == render::kPbrMaterialTextureSlotCount + 1u);
     REQUIRE(oLegacyDev.m_vctBoundTextures[0].m_uSlot == render::kPbrMaterialTextureSlotCount);

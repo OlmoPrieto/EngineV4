@@ -115,6 +115,68 @@ namespace render
     return oMesh;
   }
 
+  assets::MeshAsset GeneratePlaneMesh(float fWidth,
+                                      float fDepth,
+                                      std::uint32_t uSubdivisionsX,
+                                      std::uint32_t uSubdivisionsZ)
+  {
+    const float fSafeWidth = std::max(fWidth, 1e-4f);
+    const float fSafeDepth = std::max(fDepth, 1e-4f);
+    const std::uint32_t uCols = std::max(uSubdivisionsX, 1u);
+    const std::uint32_t uRows = std::max(uSubdivisionsZ, 1u);
+
+    assets::MeshAsset oMesh;
+    const std::uint32_t uVertCols = uCols + 1u;
+    const std::uint32_t uVertRows = uRows + 1u;
+    oMesh.m_vctVertices.reserve(uVertCols * uVertRows);
+    oMesh.m_vctIndices.reserve(uCols * uRows * 6u);
+
+    const float fHalfWidth = 0.5f * fSafeWidth;
+    const float fHalfDepth = 0.5f * fSafeDepth;
+
+    for (std::uint32_t uZ = 0u; uZ <= uRows; ++uZ)
+    {
+      const float fV = static_cast<float>(uZ) / static_cast<float>(uRows);
+      const float fPosZ = -fHalfDepth + fV * fSafeDepth;
+
+      for (std::uint32_t uX = 0u; uX <= uCols; ++uX)
+      {
+        const float fU = static_cast<float>(uX) / static_cast<float>(uCols);
+        const float fPosX = -fHalfWidth + fU * fSafeWidth;
+
+        assets::MeshVertex oVtx{};
+        oVtx.m_v3Position = core::math::Vec3(fPosX, 0.0f, fPosZ);
+        oVtx.m_v3Normal = core::math::Vec3(0.0f, 1.0f, 0.0f);
+        oVtx.m_v2Uv = core::math::Vec2(fU, fV);
+        oVtx.m_v4Tangent = core::math::Vec4(1.0f, 0.0f, 0.0f, 1.0f);
+        oMesh.m_vctVertices.push_back(oVtx);
+      }
+    }
+
+    // CCW winding when viewed from +Y in Right-Handed Y-Up coordinates.
+    for (std::uint32_t uZ = 0u; uZ < uRows; ++uZ)
+    {
+      for (std::uint32_t uX = 0u; uX < uCols; ++uX)
+      {
+        const std::uint32_t uI0 = uZ * uVertCols + uX;
+        const std::uint32_t uI1 = uI0 + 1u;
+        const std::uint32_t uI2 = uI0 + uVertCols;
+        const std::uint32_t uI3 = uI2 + 1u;
+
+        oMesh.m_vctIndices.push_back(uI0);
+        oMesh.m_vctIndices.push_back(uI2);
+        oMesh.m_vctIndices.push_back(uI1);
+
+        oMesh.m_vctIndices.push_back(uI1);
+        oMesh.m_vctIndices.push_back(uI2);
+        oMesh.m_vctIndices.push_back(uI3);
+      }
+    }
+
+    oMesh.RecalculateBounds();
+    return oMesh;
+  }
+
   bool CPbrPass::Initialize(IRenderDevice &oDevice, Backend eBackend, std::string *pOutError)
   {
     Shutdown(oDevice);
