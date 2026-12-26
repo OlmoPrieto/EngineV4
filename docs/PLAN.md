@@ -35,7 +35,7 @@
 - [x] **F4-01 — Broadphase (Dynamic BVH en pool contiguo)** `[arch: std]` `[asan]`: BVH dinámico con *fat AABBs* usando índices enteros (sin punteros) y soporte para capas/máscaras de colisión (`CollisionLayer` / `uint32_t mask`). *DoD:* Test headless con 1.000 AABBs coincide 100% con fuerza bruta $O(N^2)$.
 - [x] **F4-02 — Narrowphase de Primitivas** `[arch: std]`: Intersección y `ContactManifold` para Esfera, AABB y Cápsula. *DoD:* Batería de tests unitarios cubriendo casos límite.
 - [ ] **F4-03 — GJK + EPA para Cascos Convexos**:
-  - [ ] **F4-03a** `[arch: deep]`: Implementar GJK para detección de intersección en cascos convexos + tests unitarios.
+  - [x] **F4-03a** `[arch: deep]`: Implementar GJK para detección de intersección en cascos convexos + tests unitarios.
   - [ ] **F4-03b** `[arch: deep]`: Implementar EPA para profundidad de penetración + tests unitarios con cubos rotados y poliedros convexos.
 - [ ] **F4-04 — Solver de Cuerpos Rígidos (SoA + Impulsos Secuenciales)**:
   - [ ] **F4-04a** `[arch: std]`: Pool SoA de cuerpos rígidos (con `CollisionLayer` / `uint32_t mask` para filtrar escombros y raycasts), paso fijo `1/60s`, gravedad y sincronización `PhysicsWorld <-> ECS Transform` vía `PhysicsBodyHandle`.

@@ -204,7 +204,9 @@ add_library(engine_core STATIC
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
   src/physics/CollisionShapes.cpp
+  src/physics/ConvexHull.cpp
   src/physics/DynamicBVH.cpp
+  src/physics/GJK.cpp
   src/physics/Narrowphase.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
@@ -517,5 +519,9 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_narrowphase physics_narrowphase_tests
     tests/physics/test_narrowphase.cpp
+  )
+
+  engine_add_test(test_gjk physics_GJK_tests
+    tests/physics/test_gjk.cpp
   )
 endif()
