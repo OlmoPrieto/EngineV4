@@ -34,6 +34,14 @@ namespace render
     void SetAngles(float fYawRadians, float fPitchRadians) noexcept;
     void SetDistance(float fDistance) noexcept;
     void SetTarget(const core::math::Vec3 &v3Target) noexcept;
+    void SetAutoOrbitEnabled(bool bEnabled) noexcept
+    {
+      m_bAutoOrbitEnabled = bEnabled;
+    }
+    bool IsAutoOrbitEnabled() const noexcept
+    {
+      return m_bAutoOrbitEnabled;
+    }
 
     core::math::Vec3 GetEyePosition() const noexcept;
     core::math::Mat4 GetViewMatrix() const noexcept;
@@ -74,6 +82,7 @@ namespace render
     float m_fNear = 0.1f;
     float m_fFar = 100.0f;
     float m_fAutoOrbitSpeed = 0.65f;
+    bool m_bAutoOrbitEnabled = true;
     bool m_bDragging = false;
     Vec2 m_v2LastMouse{};
   };

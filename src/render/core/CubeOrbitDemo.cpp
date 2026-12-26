@@ -163,7 +163,7 @@ namespace render
       bManualOrbit = true;
     }
 
-    if (!bManualOrbit)
+    if (m_bAutoOrbitEnabled && !bManualOrbit)
       Orbit(m_fAutoOrbitSpeed * fClampedDt, 0.0f);
   }
 
@@ -544,6 +544,12 @@ namespace render
       {
         m_oTransformGizmo.DrawToolbar(m_oGizmoState, true);
 
+        ImGui::Indent(4.0f);
+        const bool bAutoOrbit = m_oCamera.IsAutoOrbitEnabled();
+        if (ImGui::Button(bAutoOrbit ? "Pause Rotation" : "Resume Rotation"))
+          m_oCamera.SetAutoOrbitEnabled(!bAutoOrbit);
+        ImGui::Unindent(4.0f);
+
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
         m_oViewport.RequestResize(static_cast<int>(v2Avail.x), static_cast<int>(v2Avail.y));
         const UiTextureId uTexture = m_oViewport.GetUiTextureId(oDevice);
@@ -593,6 +599,7 @@ namespace render
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
 
     const bool bAllowMouseInput =
+        m_oCamera.IsAutoOrbitEnabled() &&
         !m_oTransformGizmo.IsUsing() &&
         (bUseViewport ? bViewportActive : (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse()));
     const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
