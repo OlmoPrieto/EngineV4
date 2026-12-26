@@ -343,6 +343,9 @@ struct SParsedEntity
 
   bool m_bHasAudioListener = false;
   AudioListener m_oAudioListener{};
+
+  bool m_bHasLight = false;
+  Light m_oLight{};
 };
 
 template <typename TAsset, typename THandle>
@@ -641,6 +644,27 @@ bool CSceneSerializer::SerializeToJsonString(
       oListenerObj["active"] = pListener->m_bActive;
 
       oComponents["AudioListener"] = std::move(oListenerObj);
+    }
+
+    // Light (Directional / Point)
+    if (const Light* pLight = _rRegistry.TryGet<Light>(hEntity))
+    {
+      if (!IsFiniteVec3(pLight->m_v3Color) || !std::isfinite(pLight->m_fIntensity) ||
+          !std::isfinite(pLight->m_fRange))
+      {
+        SetError(_pOutError, "Cannot serialize Light with non-finite color, intensity, or range.");
+        return false;
+      }
+
+      Json oLightObj = Json::object();
+      oLightObj["type"] = (pLight->m_eType == ELightType::Directional) ? "directional" : "point";
+      oLightObj["color"] = Json::array({pLight->m_v3Color.m_fX, pLight->m_v3Color.m_fY, pLight->m_v3Color.m_fZ});
+      oLightObj["intensity"] = pLight->m_fIntensity;
+      oLightObj["range"] = pLight->m_fRange;
+      oLightObj["enabled"] = pLight->m_bEnabled;
+      oLightObj["castShadows"] = pLight->m_bCastShadows;
+
+      oComponents["Light"] = std::move(oLightObj);
     }
 
     oEntityObj["components"] = std::move(oComponents);
@@ -1002,6 +1026,50 @@ bool CSceneSerializer::DeserializeFromJsonString(
           return false;
         }
       }
+
+      // Light
+      if (const auto itLight = itComponents->find("Light");
+          itLight != itComponents->end() && !itLight->is_null())
+      {
+        if (!itLight->is_object())
+        {
+          SetError(_pOutError, "Component 'Light' must be an object.");
+          return false;
+        }
+
+        oParsed.m_bHasLight = true;
+        if (const auto itType = itLight->find("type"); itType != itLight->end() && !itType->is_null())
+        {
+          if (!itType->is_string())
+          {
+            SetError(_pOutError, "Field 'Light.type' must be a string.");
+            return false;
+          }
+          const std::string& sType = itType->get_ref<const std::string&>();
+          if (sType == "directional")
+          {
+            oParsed.m_oLight.m_eType = ELightType::Directional;
+          }
+          else if (sType == "point")
+          {
+            oParsed.m_oLight.m_eType = ELightType::Point;
+          }
+          else
+          {
+            SetError(_pOutError, "Field 'Light.type' must be 'directional' or 'point'.");
+            return false;
+          }
+        }
+
+        if (!ReadOptionalVec3(*itLight, "color", oParsed.m_oLight.m_v3Color, _pOutError) ||
+            !ReadOptionalFloat(*itLight, "intensity", oParsed.m_oLight.m_fIntensity, _pOutError) ||
+            !ReadOptionalFloat(*itLight, "range", oParsed.m_oLight.m_fRange, _pOutError) ||
+            !ReadOptionalBool(*itLight, "enabled", oParsed.m_oLight.m_bEnabled, _pOutError) ||
+            !ReadOptionalBool(*itLight, "castShadows", oParsed.m_oLight.m_bCastShadows, _pOutError))
+        {
+          return false;
+        }
+      }
     }
 
     vctParsedEntities.push_back(std::move(oParsed));
@@ -1164,6 +1232,11 @@ bool CSceneSerializer::DeserializeFromJsonString(
     if (rEntity.m_bHasAudioListener)
     {
       _rRegistry.Emplace<AudioListener>(hEntity, rEntity.m_oAudioListener);
+    }
+
+    if (rEntity.m_bHasLight)
+    {
+      _rRegistry.Emplace<Light>(hEntity, rEntity.m_oLight);
     }
   }
 

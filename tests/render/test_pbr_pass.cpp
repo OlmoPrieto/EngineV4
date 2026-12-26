@@ -589,7 +589,10 @@ TEST_CASE("CPbrSphereDemo loads distinct .mat assets and renders multiple frames
   }
 
   REQUIRE(oDemo.GetTotalDrawCount() == 4u * 5u);
-  REQUIRE(oDemo.GetLightScene().m_uPointLightCount == 0u);
+  REQUIRE(oDemo.GetPointLightCount() == 6u);
+  REQUIRE(oDemo.GetLightScene().m_uPointLightCount == 6u);
+  REQUIRE(oDemo.GetLightSyncStats().m_uActiveDirectionalLights == 1u);
+  REQUIRE(oDemo.GetLightSyncStats().m_uUploadedPointLights == 6u);
   REQUIRE((oDemo.GetLightScene().m_uFlags & render::kGpuLightSceneDirectionalEnabledBit) != 0u);
 
   oDemo.Shutdown(*spDevice);

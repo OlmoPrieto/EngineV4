@@ -3,8 +3,13 @@
 #include "assets/MaterialLoader.h"
 #include "assets/TextureLoader.h"
 #include "core/math/Mat4.h"
+#include "core/math/MathCommon.h"
+#include "core/math/Quat.h"
 #include "render/ImGuiPass.h"
+#include "scene/Light.h"
+#include "scene/SceneComponents.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -24,6 +29,28 @@ namespace render
         "materials/emissive_teal.mat",
         "materials/copper.mat",
         "materials/gold_mirror.mat",
+    };
+
+    struct SPointLightPreset
+    {
+      core::math::Vec3 m_v3Color;
+      float m_fIntensity;
+      float m_fRange;
+      float m_fOrbitRadiusX;
+      float m_fOrbitRadiusZ;
+      float m_fHeightBase;
+      float m_fHeightAmp;
+      float m_fPhaseOffset;
+      float m_fAngularSpeed;
+    };
+
+    constexpr SPointLightPreset kDefaultPointLights[] = {
+        {core::math::Vec3(1.00f, 0.45f, 0.15f), 14.0f, 9.0f, 5.2f, 2.4f, 1.3f, 0.55f, 0.00f, 0.70f},
+        {core::math::Vec3(0.15f, 0.75f, 1.00f), 14.0f, 9.0f, 5.2f, 2.4f, 1.1f, 0.65f, 1.05f, 0.70f},
+        {core::math::Vec3(0.95f, 0.20f, 0.75f), 12.0f, 8.5f, 4.6f, 2.8f, -0.6f, 0.50f, 2.10f, -0.55f},
+        {core::math::Vec3(0.25f, 1.00f, 0.45f), 12.0f, 8.5f, 4.6f, 2.8f, 1.5f, 0.45f, 3.14f, 0.60f},
+        {core::math::Vec3(1.00f, 0.85f, 0.30f), 11.0f, 8.0f, 3.8f, 3.0f, -0.8f, 0.40f, 4.20f, -0.65f},
+        {core::math::Vec3(0.45f, 0.40f, 1.00f), 13.0f, 9.0f, 5.5f, 2.2f, 0.8f, 0.60f, 5.24f, 0.50f},
     };
   } // namespace
 
@@ -128,11 +155,43 @@ namespace render
       m_vctSpheres.push_back(oEntry);
     }
 
-    m_oLightScene = MakeDefaultPbrLightScene();
+    // Initialize ECS registry and spawn 1 directional light + 6 colored orbiting point lights (F3-02).
+    m_oRegistry.Clear();
+    scene::RegisterSceneComponents(m_oRegistry);
+    constexpr std::size_t uPointLightCount = sizeof(kDefaultPointLights) / sizeof(kDefaultPointLights[0]);
+    m_oTransformHierarchy.Reserve(static_cast<std::uint32_t>(uPointLightCount + 4u), 8u);
+
+    m_hDirectionalLightEntity = m_oRegistry.CreateEntity();
+    m_oRegistry.Emplace<scene::Transform>(m_hDirectionalLightEntity);
+    m_oRegistry.Emplace<scene::Light>(
+        m_hDirectionalLightEntity,
+        scene::Light::MakeDirectional(core::math::Vec3(1.0f, 0.98f, 0.94f), 2.4f, true));
+
+    m_vctPointLights.reserve(uPointLightCount);
+    for (std::size_t i = 0u; i < uPointLightCount; ++i)
+    {
+      const SPointLightPreset &rPreset = kDefaultPointLights[i];
+      const ecs::Entity hEntity = m_oRegistry.CreateEntity();
+      m_oRegistry.Emplace<scene::Transform>(hEntity);
+      m_oRegistry.Emplace<scene::Light>(
+          hEntity, scene::Light::MakePoint(rPreset.m_v3Color, rPreset.m_fIntensity, rPreset.m_fRange, false));
+
+      SPointLightOrbit oOrbit{};
+      oOrbit.m_hEntity = hEntity;
+      oOrbit.m_fOrbitRadiusX = rPreset.m_fOrbitRadiusX;
+      oOrbit.m_fOrbitRadiusZ = rPreset.m_fOrbitRadiusZ;
+      oOrbit.m_fHeightBase = rPreset.m_fHeightBase;
+      oOrbit.m_fHeightAmp = rPreset.m_fHeightAmp;
+      oOrbit.m_fPhaseOffset = rPreset.m_fPhaseOffset;
+      oOrbit.m_fAngularSpeed = rPreset.m_fAngularSpeed;
+      m_vctPointLights.push_back(oOrbit);
+    }
+
     m_oCamera.SetTarget(core::math::Vec3(0.0f, 0.0f, 0.0f));
     m_oCamera.SetDistance(8.5f);
     m_uTotalDrawCount = 0u;
     m_fElapsedSeconds = 0.0f;
+    UpdateEcsLights();
     m_bInitialized = true;
     return true;
   }
@@ -151,6 +210,11 @@ namespace render
     m_oMaterialSystem.Shutdown(oDevice);
     m_oAssetManager.UnloadAll();
 
+    m_oRegistry.Clear();
+    m_hDirectionalLightEntity = ecs::Entity::Invalid();
+    m_vctPointLights.clear();
+    m_oLastLightSyncStats = {};
+
     m_oSphereIndexBuffer = {};
     m_oSphereVertexBuffer = {};
     m_vctSpheres.clear();
@@ -158,6 +222,40 @@ namespace render
     m_uTotalDrawCount = 0u;
     m_fElapsedSeconds = 0.0f;
     m_bInitialized = false;
+  }
+
+  void CPbrSphereDemo::UpdateEcsLights() noexcept
+  {
+    // Rotate directional light gently around Y while pitching downward (~-38 degrees).
+    if (scene::Transform *pDirTr = m_oRegistry.TryGet<scene::Transform>(m_hDirectionalLightEntity))
+    {
+      const float fYaw = 0.6f + m_fElapsedSeconds * 0.35f;
+      const core::math::Quat qYaw =
+          core::math::Quat::FromAxisAngle(core::math::Vec3(0.0f, 1.0f, 0.0f), fYaw);
+      const core::math::Quat qPitch =
+          core::math::Quat::FromAxisAngle(core::math::Vec3(1.0f, 0.0f, 0.0f), -0.66f);
+      scene::CTransformHierarchy::SetLocalRotation(*pDirTr, (qYaw * qPitch).Normalize());
+    }
+
+    // Orbit point lights around the sphere row with zero heap allocations.
+    for (const SPointLightOrbit &rOrbit : m_vctPointLights)
+    {
+      if (scene::Transform *pTr = m_oRegistry.TryGet<scene::Transform>(rOrbit.m_hEntity))
+      {
+        const float fAngle = rOrbit.m_fPhaseOffset + m_fElapsedSeconds * rOrbit.m_fAngularSpeed;
+        const float fX = std::cos(fAngle) * rOrbit.m_fOrbitRadiusX;
+        const float fY = rOrbit.m_fHeightBase + std::sin(fAngle * 1.5f) * rOrbit.m_fHeightAmp;
+        const float fZ = std::sin(fAngle) * rOrbit.m_fOrbitRadiusZ;
+        scene::CTransformHierarchy::SetLocalPosition(*pTr, core::math::Vec3(fX, fY, fZ));
+      }
+    }
+
+    m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
+
+    SLightSyncConfig oSyncConfig{};
+    oSyncConfig.m_v3AmbientColor = core::math::Vec3(0.14f, 0.17f, 0.24f);
+    oSyncConfig.m_fAmbientIntensity = 0.10f;
+    m_oLastLightSyncStats = CLightSyncSystem::SyncFromRegistry(m_oRegistry, m_oLightScene, oSyncConfig);
   }
 
   bool CPbrSphereDemo::RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass)
@@ -171,10 +269,7 @@ namespace render
     m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
     m_fElapsedSeconds += std::max(0.0f, fDeltaSeconds);
-    const float fLightAngle = 0.6f + m_fElapsedSeconds * 0.45f;
-    SetDirectionalLight(m_oLightScene,
-                        core::math::Vec3(std::cos(fLightAngle) * 0.75f, 0.65f, std::sin(fLightAngle) * 0.75f),
-                        core::math::Vec3(1.0f, 0.98f, 0.94f), 3.4f, true);
+    UpdateEcsLights();
 
     const int iWidth = oDevice.GetScreenWidth();
     const int iHeight = oDevice.GetScreenHeight();

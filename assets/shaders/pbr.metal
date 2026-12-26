@@ -254,7 +254,7 @@ fragment float4 PbrFragmentMain(PbrVertexOut in [[stage_in]],
     v3Lo += EvaluateCookTorrance(v3N, v3V, v3L, v3Radiance, v4BaseColor.rgb, fMetallic, fRoughness, v3F0);
   }
 
-  // Point lights contribution (cleanly reserved for F3-02; 0 iterations when uPointLightCount == 0).
+  // Point lights contribution (F3-02: up to 64 active point lights synced from ECS).
   const uint uPointCount = min(pLightScene->uPointLightCount, kMaxPointLights);
   for (uint i = 0u; i < uPointCount; ++i)
   {

@@ -34,7 +34,7 @@ TEST_CASE("F1-02 Scene handles, component layouts, and reflection registration",
   // Idempotent re-registration must preserve descriptors cleanly.
   scene::RegisterSceneComponents(oRegistry);
 
-  REQUIRE(oRegistry.GetRegisteredComponents().size() == 5u);
+  REQUIRE(oRegistry.GetRegisteredComponents().size() == 6u);
 
   const ecs::ComponentDescriptor* pTransformDesc =
       oRegistry.GetComponentDescriptor<scene::Transform>();

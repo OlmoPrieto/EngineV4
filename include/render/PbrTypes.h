@@ -146,6 +146,46 @@ namespace render
       rScene.m_uFlags &= ~kGpuLightSceneDirectionalEnabledBit;
   }
 
+  // Sets a single point light slot safely (clamps radius >= 1e-4, intensity >= 0, color >= 0).
+  inline bool SetPointLight(SGpuLightSceneData &rScene,
+                            std::uint32_t uIndex,
+                            const core::math::Vec3 &v3Position,
+                            float fRadius,
+                            const core::math::Vec3 &v3Color,
+                            float fIntensity) noexcept
+  {
+    if (uIndex >= kPbrMaxPointLights)
+      return false;
+
+    SGpuPointLight &rLight = rScene.m_aPointLights[uIndex];
+    rLight.m_afPositionRadius[0] = std::isfinite(v3Position.m_fX) ? v3Position.m_fX : 0.0f;
+    rLight.m_afPositionRadius[1] = std::isfinite(v3Position.m_fY) ? v3Position.m_fY : 0.0f;
+    rLight.m_afPositionRadius[2] = std::isfinite(v3Position.m_fZ) ? v3Position.m_fZ : 0.0f;
+    rLight.m_afPositionRadius[3] = std::isfinite(fRadius) ? std::max(fRadius, 1e-4f) : 1e-4f;
+
+    rLight.m_afColorIntensity[0] = std::isfinite(v3Color.m_fX) ? std::max(0.0f, v3Color.m_fX) : 0.0f;
+    rLight.m_afColorIntensity[1] = std::isfinite(v3Color.m_fY) ? std::max(0.0f, v3Color.m_fY) : 0.0f;
+    rLight.m_afColorIntensity[2] = std::isfinite(v3Color.m_fZ) ? std::max(0.0f, v3Color.m_fZ) : 0.0f;
+    rLight.m_afColorIntensity[3] = std::isfinite(fIntensity) ? std::max(0.0f, fIntensity) : 0.0f;
+    return true;
+  }
+
+  // Appends a point light to rScene if below kPbrMaxPointLights, incrementing m_uPointLightCount.
+  inline bool AddPointLight(SGpuLightSceneData &rScene,
+                            const core::math::Vec3 &v3Position,
+                            float fRadius,
+                            const core::math::Vec3 &v3Color,
+                            float fIntensity) noexcept
+  {
+    if (rScene.m_uPointLightCount >= kPbrMaxPointLights)
+      return false;
+
+    const std::uint32_t uIndex = rScene.m_uPointLightCount;
+    (void)SetPointLight(rScene, uIndex, v3Position, fRadius, v3Color, fIntensity);
+    ++rScene.m_uPointLightCount;
+    return true;
+  }
+
   // Returns a default directional-lit PBR scene (0 point lights, ready for F3-01).
   [[nodiscard]] inline SGpuLightSceneData MakeDefaultPbrLightScene() noexcept
   {
@@ -247,6 +287,89 @@ namespace render
     return core::math::Vec3((v3Diffuse.m_fX + v3Specular.m_fX) * v3LightRadiance.m_fX * fNdotL,
                             (v3Diffuse.m_fY + v3Specular.m_fY) * v3LightRadiance.m_fY * fNdotL,
                             (v3Diffuse.m_fZ + v3Specular.m_fZ) * v3LightRadiance.m_fZ * fNdotL);
+  }
+
+  // Smooth windowed inverse-square point light attenuation, 1:1 parity with pbr.frag / pbr.metal.
+  // Finite at dist == 0 (returns 1.0), smoothly reaches 0.0 at dist == radius, 0.0 beyond radius.
+  [[nodiscard]] inline float ComputePointLightAttenuation(float fDistanceSq, float fRadius) noexcept
+  {
+    const float fSafeRadius = std::max(fRadius, 1e-4f);
+    if (fDistanceSq >= fSafeRadius * fSafeRadius)
+      return 0.0f;
+    const float fSafeDistSq = std::max(fDistanceSq, 0.0f);
+    const float fDist = std::sqrt(std::max(fSafeDistSq, 1e-6f));
+    const float fFalloff = std::clamp(1.0f - (fDist / fSafeRadius), 0.0f, 1.0f);
+    return (fFalloff * fFalloff) / (fSafeDistSq + 1.0f);
+  }
+
+  // Evaluates direct Cook-Torrance radiance contribution for a single SGpuPointLight at v3WorldPos.
+  [[nodiscard]] inline core::math::Vec3 EvaluatePointLightBRDF(const SGpuPointLight &rLight,
+                                                               const core::math::Vec3 &v3WorldPos,
+                                                               const core::math::Vec3 &v3Normal,
+                                                               const core::math::Vec3 &v3ViewDir,
+                                                               const core::math::Vec3 &v3Albedo,
+                                                               float fMetallic,
+                                                               float fRoughness) noexcept
+  {
+    const core::math::Vec3 v3ToLight(rLight.m_afPositionRadius[0] - v3WorldPos.m_fX,
+                                     rLight.m_afPositionRadius[1] - v3WorldPos.m_fY,
+                                     rLight.m_afPositionRadius[2] - v3WorldPos.m_fZ);
+    const float fDistSq = v3ToLight.LengthSquared();
+    const float fRadius = std::max(rLight.m_afPositionRadius[3], 1e-4f);
+    if (fDistSq >= fRadius * fRadius)
+      return core::math::Vec3::Zero();
+
+    const float fDist = std::sqrt(std::max(fDistSq, 1e-6f));
+    const core::math::Vec3 v3L = v3ToLight / fDist;
+    const float fAttenuation = ComputePointLightAttenuation(fDistSq, fRadius);
+    const float fIntensity = std::max(rLight.m_afColorIntensity[3], 0.0f);
+    const core::math::Vec3 v3Radiance(rLight.m_afColorIntensity[0] * fIntensity * fAttenuation,
+                                      rLight.m_afColorIntensity[1] * fIntensity * fAttenuation,
+                                      rLight.m_afColorIntensity[2] * fIntensity * fAttenuation);
+    return EvaluatePbrDirectBRDF(v3Normal, v3ViewDir, v3L, v3Radiance, v3Albedo, fMetallic, fRoughness);
+  }
+
+  // Evaluates full linear PBR lighting (directional + active point lights + ambient) for a surface point,
+  // matching pbr.frag and pbr.metal 1:1.
+  [[nodiscard]] inline core::math::Vec3 EvaluatePbrSceneLighting(const SGpuLightSceneData &rScene,
+                                                                 const core::math::Vec3 &v3WorldPos,
+                                                                 const core::math::Vec3 &v3Normal,
+                                                                 const core::math::Vec3 &v3ViewDir,
+                                                                 const core::math::Vec3 &v3Albedo,
+                                                                 float fMetallic,
+                                                                 float fRoughness) noexcept
+  {
+    core::math::Vec3 v3Lo = core::math::Vec3::Zero();
+
+    if ((rScene.m_uFlags & kGpuLightSceneDirectionalEnabledBit) != 0u)
+    {
+      const core::math::Vec3 v3RawDir(rScene.m_oDirectionalLight.m_afDirectionIntensity[0],
+                                      rScene.m_oDirectionalLight.m_afDirectionIntensity[1],
+                                      rScene.m_oDirectionalLight.m_afDirectionIntensity[2]);
+      const float fDirLenSq = v3RawDir.LengthSquared();
+      const core::math::Vec3 v3L =
+          (fDirLenSq > 1e-8f) ? (v3RawDir / std::sqrt(fDirLenSq)) : core::math::Vec3(0.0f, 1.0f, 0.0f);
+      const float fIntensity = std::max(rScene.m_oDirectionalLight.m_afDirectionIntensity[3], 0.0f);
+      const core::math::Vec3 v3Radiance(rScene.m_oDirectionalLight.m_afColorFlags[0] * fIntensity,
+                                        rScene.m_oDirectionalLight.m_afColorFlags[1] * fIntensity,
+                                        rScene.m_oDirectionalLight.m_afColorFlags[2] * fIntensity);
+      v3Lo += EvaluatePbrDirectBRDF(v3Normal, v3ViewDir, v3L, v3Radiance, v3Albedo, fMetallic, fRoughness);
+    }
+
+    const std::uint32_t uPointCount = std::min(rScene.m_uPointLightCount, kPbrMaxPointLights);
+    for (std::uint32_t i = 0u; i < uPointCount; ++i)
+    {
+      v3Lo += EvaluatePointLightBRDF(rScene.m_aPointLights[i], v3WorldPos, v3Normal, v3ViewDir, v3Albedo, fMetallic,
+                                     fRoughness);
+    }
+
+    const float fM = std::clamp(fMetallic, 0.0f, 1.0f);
+    const float fAmbientIntensity = std::max(rScene.m_afAmbientColorIntensity[3], 0.0f);
+    const float fAmbientScale = fAmbientIntensity * (1.0f - 0.5f * fM);
+    const core::math::Vec3 v3Ambient(v3Albedo.m_fX * rScene.m_afAmbientColorIntensity[0] * fAmbientScale,
+                                     v3Albedo.m_fY * rScene.m_afAmbientColorIntensity[1] * fAmbientScale,
+                                     v3Albedo.m_fZ * rScene.m_afAmbientColorIntensity[2] * fAmbientScale);
+    return v3Ambient + v3Lo;
   }
 
   // ACES Filmic tone mapping curve (Narkowicz 2015 fit), matching pbr.frag / pbr.metal.

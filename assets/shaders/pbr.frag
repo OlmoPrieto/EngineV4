@@ -193,7 +193,7 @@ void main()
     Lo += EvaluateCookTorrance(N, V, L, radiance, baseColor.rgb, metallic, roughness, F0);
   }
 
-  // Point lights contribution (cleanly reserved for F3-02; 0 iterations when pointLightCount == 0).
+  // Point lights contribution (F3-02: up to 64 active point lights synced from ECS).
   uint pointCount = min(lightBuffer.lightScene.pointLightCount, MAX_POINT_LIGHTS);
   for (uint i = 0u; i < pointCount; ++i)
   {

@@ -34,6 +34,17 @@ void RegisterSceneComponents(ecs::CRegistry& _rRegistry)
           ECS_FIELD(MeshRenderer, m_bReceiveShadows, ecs::EFieldType::Bool),
       });
 
+  _rRegistry.RegisterComponent<Light>(
+      "Light",
+      {
+          ECS_FIELD(Light, m_v3Color, ecs::EFieldType::Vec3),
+          ECS_FIELD(Light, m_fIntensity, ecs::EFieldType::Float),
+          ECS_FIELD(Light, m_fRange, ecs::EFieldType::Float),
+          ECS_FIELD(Light, m_eType, ecs::EFieldType::Custom),
+          ECS_FIELD(Light, m_bEnabled, ecs::EFieldType::Bool),
+          ECS_FIELD(Light, m_bCastShadows, ecs::EFieldType::Bool),
+      });
+
   _rRegistry.RegisterComponent<ParticleEmitter>(
       "ParticleEmitter",
       {
