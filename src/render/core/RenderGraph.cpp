@@ -111,6 +111,8 @@ namespace render
     {
       if (oEntry.m_oTarget)
         oDevice.DestroyRenderTexture(oEntry.m_oTarget);
+      if (oEntry.m_oDepthTexture)
+        oDevice.DestroyTexture(oEntry.m_oDepthTexture);
     }
     m_vctTransientPool.clear();
   }
@@ -430,7 +432,7 @@ namespace render
     if (!m_bCompiled)
       return false;
 
-    // 1. Acquire transient render targets for all referenced transient color textures.
+    // 1. Acquire transient render targets for all referenced transient color/depth textures.
     for (SResourceNode &oRes : m_vctResources)
     {
       if (oRes.m_bExternal || oRes.m_uFirstOrder == kInvalidRGPass)
@@ -439,6 +441,10 @@ namespace render
       {
         oRes.m_oRenderTexture = AcquireTransientColorTarget(oDevice, oRes.m_iWidth, oRes.m_iHeight, oRes.m_eFormat);
         oRes.m_oTexture = oRes.m_oRenderTexture.texture;
+      }
+      else if (oRes.m_eKind == ERGResourceKind::DepthTexture && oRes.m_iWidth > 0 && oRes.m_iHeight > 0)
+      {
+        oRes.m_oTexture = AcquireTransientDepthTarget(oDevice, oRes.m_iWidth, oRes.m_iHeight);
       }
     }
 
@@ -594,7 +600,32 @@ namespace render
 
     RenderTexture oCreated = oDevice.CreateRenderTexture(iWidth, iHeight);
     if (oCreated)
-      m_vctTransientPool.push_back({iWidth, iHeight, eFormat, oCreated, true});
+      m_vctTransientPool.push_back({iWidth, iHeight, eFormat, oCreated, {}, true});
+    return oCreated;
+  }
+
+  Texture CRenderGraph::AcquireTransientDepthTarget(IRenderDevice &oDevice, int iWidth, int iHeight)
+  {
+    for (STransientPoolEntry &oEntry : m_vctTransientPool)
+    {
+      if (!oEntry.m_bInUse && oEntry.m_iWidth == iWidth && oEntry.m_iHeight == iHeight &&
+          oEntry.m_eFormat == ETextureFormat::D32Float && oEntry.m_oDepthTexture)
+      {
+        oEntry.m_bInUse = true;
+        return oEntry.m_oDepthTexture;
+      }
+    }
+
+    SDepthTextureDesc oDesc{};
+    oDesc.m_iWidth = iWidth;
+    oDesc.m_iHeight = iHeight;
+    oDesc.m_eFormat = DepthFormat::D32Float;
+    oDesc.m_eFilter = Filter::Nearest;
+    oDesc.m_bSampleable = true;
+    oDesc.m_pName = "RGTransientDepth";
+    Texture oCreated = oDevice.CreateDepthTexture(oDesc);
+    if (oCreated)
+      m_vctTransientPool.push_back({iWidth, iHeight, ETextureFormat::D32Float, {}, oCreated, true});
     return oCreated;
   }
 

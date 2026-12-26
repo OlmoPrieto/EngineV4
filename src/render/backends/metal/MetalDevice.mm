@@ -312,6 +312,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       id<MTLDepthStencilState> pDepthState = nil;
       MTLCullMode eCull = MTLCullModeBack;
       bool bWireframe = false;
+      float fDepthBiasConstant = 0.0f;
+      float fDepthBiasSlope = 0.0f;
+      float fDepthBiasClamp = 0.0f;
     };
 
     struct PushData
@@ -1411,6 +1414,59 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         }
       }
 
+      Texture CreateDepthTexture(const SDepthTextureDesc &oDesc) override
+      {
+        if (!m_bReady || !m_pDevice)
+          return {};
+        const int iWidth = std::max(1, oDesc.m_iWidth);
+        const int iHeight = std::max(1, oDesc.m_iHeight);
+
+        @autoreleasepool
+        {
+          TextureResource oDepth{};
+          try
+          {
+            MTLTextureDescriptor *pDepthDesc =
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kDepthPixelFormat
+                                                                   width:(NSUInteger)iWidth
+                                                                  height:(NSUInteger)iHeight
+                                                               mipmapped:NO];
+            pDepthDesc.usage = MTLTextureUsageRenderTarget | (oDesc.m_bSampleable ? MTLTextureUsageShaderRead : 0);
+            pDepthDesc.storageMode = MTLStorageModePrivate;
+            oDepth.pTexture = [m_pDevice newTextureWithDescriptor:pDepthDesc];
+            if (!oDepth.pTexture)
+              throw std::runtime_error("Failed to create Metal depth texture");
+            oDepth.iWidth = iWidth;
+            oDepth.iHeight = iHeight;
+            if (oDesc.m_bSampleable)
+            {
+              oDepth.pSampler = CreateSampler(oDesc.m_eFilter, false, false);
+              RegisterBindlessTexture(oDepth);
+            }
+
+            const uint64_t uDepthId = ++m_uNextTexture;
+            m_dctTextures.emplace(uDepthId, oDepth);
+            return {uDepthId, iWidth, iHeight, oDepth.uBindlessIndex, 1u};
+          }
+          catch (const std::exception &oError)
+          {
+            DestroyTextureResource(oDepth);
+            std::cerr << "[Metal] CreateDepthTexture error: " << oError.what() << '\n';
+            return {};
+          }
+        }
+      }
+
+      SRhiBarrierStats GetRhiBarrierStats() const noexcept override
+      {
+        return m_oBarrierStats;
+      }
+
+      void ResetRhiBarrierStats() noexcept override
+      {
+        m_oBarrierStats = {};
+      }
+
       // Deferred through DestroyTexture -> m_dqDeferredDeletes: the MTLTextures (and the Bindless slot) are
       // released only once the command buffers that may reference them have completed.
       void DestroyRenderTarget(const SRenderTarget &oTarget) override
@@ -1656,15 +1712,18 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           try
           {
             pVertexLib = LoadMetalLibrary(sVertexPath);
-            if (sFragmentPath == sVertexPath)
-              pFragmentLib = ENGINEV4_RETAIN(pVertexLib);
-            else
-              pFragmentLib = LoadMetalLibrary(sFragmentPath);
-
             pVertexFn = FindShaderFunction(pVertexLib, MTLFunctionTypeVertex,
                                            {"SpriteVertexMain", "VertexMain", "vertexMain", "main0"});
-            pFragmentFn = FindShaderFunction(pFragmentLib, MTLFunctionTypeFragment,
-                                             {"SpriteFragmentMain", "FragmentMain", "fragmentMain", "main0"});
+            if (!sFragmentPath.empty())
+            {
+              if (sFragmentPath == sVertexPath)
+                pFragmentLib = ENGINEV4_RETAIN(pVertexLib);
+              else
+                pFragmentLib = LoadMetalLibrary(sFragmentPath);
+
+              pFragmentFn = FindShaderFunction(pFragmentLib, MTLFunctionTypeFragment,
+                                               {"SpriteFragmentMain", "FragmentMain", "fragmentMain", "main0"});
+            }
 
             // Ownership of the entry points and libraries moves into the resource. The 2D batcher pipelines are
             // built lazily in UseShader so shaders meant for the 3D RHI never need the sprite vertex layout.
@@ -1828,7 +1887,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         if (!m_bReady || oDesc.vertexStride == 0 || oDesc.attributeCount > kMaxVertexAttributes)
           return {};
         auto oShaderIt = m_dctShaders.find(oDesc.shader.id);
-        if (oShaderIt == m_dctShaders.end() || !oShaderIt->second.pVertexFn || !oShaderIt->second.pFragmentFn)
+        if (oShaderIt == m_dctShaders.end() || !oShaderIt->second.pVertexFn)
+          return {};
+        if (oDesc.hasColorAttachment && !oShaderIt->second.pFragmentFn)
           return {};
         @autoreleasepool
         {
@@ -1837,7 +1898,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           {
             MTLRenderPipelineDescriptor *pDesc = [[MTLRenderPipelineDescriptor alloc] init];
             pDesc.vertexFunction = oShaderIt->second.pVertexFn;
-            pDesc.fragmentFunction = oShaderIt->second.pFragmentFn;
+            pDesc.fragmentFunction = oDesc.hasColorAttachment ? oShaderIt->second.pFragmentFn : nil;
 
             MTLVertexDescriptor *pVertexDesc = [MTLVertexDescriptor vertexDescriptor];
             for (uint32_t uIndex = 0; uIndex < oDesc.attributeCount; ++uIndex)
@@ -1872,19 +1933,26 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             pDesc.vertexDescriptor = pVertexDesc;
 
             MTLRenderPipelineColorAttachmentDescriptor *pColor = pDesc.colorAttachments[0];
-            pColor.pixelFormat = kScreenPixelFormat;
-            pColor.writeMask = MTLColorWriteMaskAll;
-            if (oDesc.raster.blend != BlendMode::Opaque)
+            if (oDesc.hasColorAttachment)
             {
-              pColor.blendingEnabled = YES;
-              pColor.rgbBlendOperation = MTLBlendOperationAdd;
-              pColor.alphaBlendOperation = MTLBlendOperationAdd;
-              pColor.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-              pColor.destinationRGBBlendFactor = oDesc.raster.blend == BlendMode::Additive
-                                                     ? MTLBlendFactorOne
-                                                     : MTLBlendFactorOneMinusSourceAlpha;
-              pColor.sourceAlphaBlendFactor = MTLBlendFactorOne;
-              pColor.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+              pColor.pixelFormat = kScreenPixelFormat;
+              pColor.writeMask = MTLColorWriteMaskAll;
+              if (oDesc.raster.blend != BlendMode::Opaque)
+              {
+                pColor.blendingEnabled = YES;
+                pColor.rgbBlendOperation = MTLBlendOperationAdd;
+                pColor.alphaBlendOperation = MTLBlendOperationAdd;
+                pColor.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+                pColor.destinationRGBBlendFactor = oDesc.raster.blend == BlendMode::Additive
+                                                       ? MTLBlendFactorOne
+                                                       : MTLBlendFactorOneMinusSourceAlpha;
+                pColor.sourceAlphaBlendFactor = MTLBlendFactorOne;
+                pColor.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+              }
+            }
+            else
+            {
+              pColor.pixelFormat = MTLPixelFormatInvalid;
             }
             // The 3D pass always has a Depth32Float attachment, so every 3D pipeline declares it.
             pDesc.depthAttachmentPixelFormat = kDepthPixelFormat;
@@ -1916,6 +1984,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                               : oDesc.raster.cull == CullMode::Front ? MTLCullModeFront
                                                                       : MTLCullModeNone;
             oResource.bWireframe = oDesc.raster.wireframe;
+            oResource.fDepthBiasConstant = oDesc.raster.depthBiasConstant;
+            oResource.fDepthBiasSlope = oDesc.raster.depthBiasSlope;
+            oResource.fDepthBiasClamp = oDesc.raster.depthBiasClamp;
             const uint64_t uId = ++m_uNextPipeline3D;
             m_dctPipelines3D.emplace(uId, std::move(oResource));
             return {uId};
@@ -1971,6 +2042,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             const MTLScissorRect oScissor{0, 0, m_uTargetWidth, m_uTargetHeight};
             [m_pActiveEncoder setScissorRect:oScissor];
             [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+            m_pActivePassColorTexture = m_pCurrentDrawable.texture;
+            m_pActivePassDepthTexture = m_apDepthTextures[m_uFrame];
             BindBindlessTable();
             m_bScene3DActive = true;
             m_uBoundPipeline3D = 0;
@@ -1992,6 +2065,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         {
           m_bScene3DActive = false;
           m_uBoundPipeline3D = 0;
+          m_pActivePassColorTexture = nil;
+          m_pActivePassDepthTexture = nil;
           // Resume the 2D pass on the same drawable, preserving what was drawn so far.
           MTLRenderPassDescriptor *pPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
           pPassDesc.colorAttachments[0].texture = m_pCurrentDrawable.texture;
@@ -2008,15 +2083,29 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         }
       }
 
-      void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/) override
+      void EmitRenderGraphBarriers(const RGBarrierDesc *pBarriers, std::uint32_t uCount) override
       {
         // Metal tracks resource hazards automatically across MTLRenderCommandEncoders for private textures.
+        // We still record validated barrier telemetry so cross-backend RenderGraph synchronization is observable.
+        if (!pBarriers || uCount == 0u)
+          return;
+        for (std::uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+        {
+          const RGBarrierDesc &oDesc = pBarriers[uIdx];
+          ++m_oBarrierStats.m_uTotalBarriersEmitted;
+          if (IsDepthAttachmentToShaderReadBarrier(oDesc))
+            ++m_oBarrierStats.m_uDepthAttachmentToShaderReadCount;
+          if (IsToDepthAttachmentBarrier(oDesc))
+            ++m_oBarrierStats.m_uToDepthAttachmentCount;
+        }
       }
 
       bool BeginRenderGraphPass(const RGRenderPassDesc &oDesc) override
       {
         if (!m_bReady || !m_bRecording || m_bRenderTargetRecording || m_bScene3DActive || !m_pActiveCommandBuffer ||
             !m_pCurrentDrawable)
+          return false;
+        if (!oDesc.m_bHasColor && !oDesc.m_bHasDepth)
           return false;
         @autoreleasepool
         {
@@ -2042,10 +2131,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             MTLRenderPassDescriptor *pPassDesc = [MTLRenderPassDescriptor renderPassDescriptor];
             NSUInteger uWidth = m_uTargetWidth;
             NSUInteger uHeight = m_uTargetHeight;
+            id<MTLTexture> pColorTexture = nil;
+            id<MTLTexture> pDepthTexture = nil;
 
             if (oDesc.m_bHasColor)
             {
-              id<MTLTexture> pColorTexture = nil;
               if (oDesc.m_bUseBackbuffer)
               {
                 pColorTexture = m_pCurrentDrawable.texture;
@@ -2071,7 +2161,6 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
             if (oDesc.m_bHasDepth)
             {
-              id<MTLTexture> pDepthTexture = nil;
               if (oDesc.m_oDepthTarget)
               {
                 auto it = m_dctTextures.find(oDesc.m_oDepthTarget.id);
@@ -2083,12 +2172,22 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                 EnsureDepthTexture(m_uFrame);
                 pDepthTexture = m_apDepthTextures[m_uFrame];
               }
-              if (pDepthTexture)
+              if (!pDepthTexture)
+              {
+                if (!oDesc.m_bHasColor)
+                  return false;
+              }
+              else
               {
                 pPassDesc.depthAttachment.texture = pDepthTexture;
                 pPassDesc.depthAttachment.loadAction = fnToLoadAction(oDesc.m_eDepthLoadOp);
                 pPassDesc.depthAttachment.storeAction = fnToStoreAction(oDesc.m_eDepthStoreOp);
                 pPassDesc.depthAttachment.clearDepth = oDesc.m_fClearDepth;
+                if (!oDesc.m_bHasColor)
+                {
+                  uWidth = pDepthTexture.width;
+                  uHeight = pDepthTexture.height;
+                }
               }
             }
 
@@ -2098,8 +2197,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             const MTLScissorRect oScissor{0, 0, uWidth, uHeight};
             [m_pActiveEncoder setScissorRect:oScissor];
             [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
+            m_pActivePassColorTexture = pColorTexture;
+            m_pActivePassDepthTexture = pDepthTexture;
             if (oDesc.m_bHasDepth)
               BindBindlessTable();
+            if (!oDesc.m_bHasColor && oDesc.m_bHasDepth)
+              ++m_oBarrierStats.m_uDepthOnlyPassesBegun;
             m_bScene3DActive = true;
             m_uBoundPipeline3D = 0;
             return true;
@@ -2208,6 +2311,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         [m_pActiveEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
         [m_pActiveEncoder setTriangleFillMode:it->second.bWireframe ? MTLTriangleFillModeLines
                                                                     : MTLTriangleFillModeFill];
+        [m_pActiveEncoder setDepthBias:it->second.fDepthBiasConstant
+                            slopeScale:it->second.fDepthBiasSlope
+                                 clamp:it->second.fDepthBiasClamp];
         m_uBoundPipeline3D = oPipeline.id;
       }
 
@@ -2388,6 +2494,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       uint64_t m_uNextBuffer = 0;
       uint64_t m_uNextPipeline3D = 0;
       uint64_t m_uBoundPipeline3D = 0;
+      id<MTLTexture> m_pActivePassColorTexture = nil;
+      id<MTLTexture> m_pActivePassDepthTexture = nil;
+      SRhiBarrierStats m_oBarrierStats{};
       bool m_bScene3DActive = false;
       bool m_bImGuiInitialized = false;
       bool m_bImGuiOsxInitialized = false;
@@ -2579,7 +2688,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         m_vctBindlessResidency.reserve(m_dctTextures.size());
         for (const auto &oPair : m_dctTextures)
         {
-          if (oPair.second.uBindlessIndex != kInvalidBindlessIndex && oPair.second.pTexture)
+          if (oPair.second.uBindlessIndex != kInvalidBindlessIndex && oPair.second.pTexture &&
+              oPair.second.pTexture != m_pActivePassColorTexture &&
+              oPair.second.pTexture != m_pActivePassDepthTexture)
             m_vctBindlessResidency.push_back(oPair.second.pTexture);
         }
         if (!m_vctBindlessResidency.empty())
@@ -2604,6 +2715,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         m_bScene3DActive = false;
         m_uBoundPipeline3D = 0;
+        m_pActivePassColorTexture = nil;
+        m_pActivePassDepthTexture = nil;
+        m_oBarrierStats = {};
         for (auto &oPair : m_dctPipelines3D)
           DestroyPipeline3DResource(oPair.second);
         m_dctPipelines3D.clear();

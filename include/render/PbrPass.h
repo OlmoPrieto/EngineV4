@@ -61,10 +61,16 @@ namespace render
       return m_bInitialized;
     }
 
-    // Resets per-frame submission lists (without freeing reserved capacity) and latches frame state.
+    // Resets per-frame submission lists (without freeing reserved capacity), resets directional shadow
+    // payload to disabled, and latches frame lighting + camera state.
     void BeginPass(const SGpuLightSceneData &rLightScene,
                    const core::math::Mat4 &rViewProj,
                    const core::math::Vec3 &rCameraPos) noexcept;
+
+    // Latches per-frame directional shadow metadata uploaded to SSBO slot 3 (kPbrShadowStorageSlot)
+    // and optional non-bindless shadow depth texture fallback (F3-03a / F3-03b).
+    void SetDirectionalShadowData(const SGpuDirectionalShadowData &rShadowData,
+                                  Texture oShadowDepthFallback = {}) noexcept;
 
     // Appends a material to the frame's Material SSBO and returns its index (or kInvalidBindlessIndex if full).
     [[nodiscard]] std::uint32_t AddMaterial(const SGpuMaterialData &rMaterial) noexcept;
@@ -74,13 +80,16 @@ namespace render
     bool SubmitDraw(const SPbrDrawItem &rItem) noexcept;
 
     // Registers the PBR graphics pass onto rGraph writing to hColorTarget and hDepthTarget.
+    // When hShadowDepthRead is valid, declares Read(hShadowDepthRead, ShaderRead) so CRenderGraph
+    // schedules the directional shadow pass before PbrPass and emits DEPTH_ATTACHMENT -> SHADER_READ.
     void AddToRenderGraph(CRenderGraph &rGraph,
                           RGResourceHandle hColorTarget,
                           RGResourceHandle hDepthTarget,
                           ELoadOp eColorLoadOp = ELoadOp::Clear,
                           Color oClearColor = Color{18, 22, 30, 255},
                           ELoadOp eDepthLoadOp = ELoadOp::Clear,
-                          const char *pPassName = "PbrPass");
+                          const char *pPassName = "PbrPass",
+                          RGResourceHandle hShadowDepthRead = {});
 
     // Executes all submitted draws (invoked automatically by the RenderGraph pass callback).
     void Execute(IRenderDevice &oDevice);
@@ -100,6 +109,11 @@ namespace render
       return m_uLastFrameDrawCount;
     }
 
+    [[nodiscard]] const SGpuDirectionalShadowData &GetDirectionalShadowData() const noexcept
+    {
+      return m_oShadowData;
+    }
+
   private:
     enum class EPipelineVariant : std::uint8_t
     {
@@ -117,10 +131,13 @@ namespace render
     Buffer m_oInstanceBuffer{};
     Buffer m_oMaterialBuffer{};
     Buffer m_oLightBuffer{};
+    Buffer m_oShadowBuffer{};
     Texture m_oFallbackWhite{};
     Texture m_oFallbackNormal{};
+    Texture m_oShadowDepthFallback{};
 
     SGpuLightSceneData m_oLightScene{};
+    SGpuDirectionalShadowData m_oShadowData{};
     core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();
     core::math::Vec3 m_v3CameraPos = core::math::Vec3::Zero();
 

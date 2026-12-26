@@ -498,4 +498,13 @@ if(ENGINE_BUILD_TESTS)
     src/render/backends/headless/HeadlessDevice.cpp
   )
   target_link_libraries(test_light_system PRIVATE imgui_core)
+
+  engine_add_test(test_shadow_pass shadow_pass_tests
+    tests/render/test_shadow_pass.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/PbrPass.cpp
+    src/render/core/ShadowPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
 endif()

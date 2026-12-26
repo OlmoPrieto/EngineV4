@@ -30,7 +30,7 @@
 - [x] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. Diseñar el layout `std430` / `alignas(16)` dejando hueco limpio para el SSBO de luces de `F3-02`. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.
 - [x] **F3-02 — Sistema de Luces (Direccional + Puntuales)** `[direct]`: Componente `Light` en ECS sincronizado a un SSBO global por frame (1 direccional + hasta 64 puntuales). *DoD:* Escena con múltiples luces puntuales corriendo a 60+ FPS.
 - [ ] **F3-03 — Pase de Shadow Mapping**:
-  - [ ] **F3-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.
+  - [x] **F3-03a** `[arch: deep]`: Añadir el pase de profundidad direccional al `RenderGraph` y verificar las barreras de transición `DEPTH_ATTACHMENT -> SHADER_READ` en Vulkan/Metal.
   - [ ] **F3-03b** `[direct]` `[asan]`: Integrar el muestreo del shadow map en shaders (PCF 3x3 y *normal offset bias*) validando sombras limpias sin *shadow acne* ni errores de sincronización.
 
 ## Fase 4: Físicas y Colisiones Custom (DOD / Headless-first)

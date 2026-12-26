@@ -38,6 +38,7 @@ namespace render
         m_dctBuffers.clear();
         m_dctTextureBindless.clear();
         m_oBindlessAllocator.Reset();
+        m_oBarrierStats = {};
         m_bInFrame = false;
         m_bReady = false;
       }
@@ -245,9 +246,9 @@ namespace render
         oAllocation.pData = it->second.m_vctBytes.data() + uOffset;
         return oAllocation;
       }
-      Shader LoadShader(const std::string &sVertex, const std::string &sFragment) override
+      Shader LoadShader(const std::string &sVertex, const std::string & /*sFragment*/) override
       {
-        if (!m_bReady || sVertex.empty() || sFragment.empty())
+        if (!m_bReady || sVertex.empty())
           return {};
         return {++m_uNextId};
       }
@@ -268,13 +269,52 @@ namespace render
       {
         m_bInRenderGraphPass = false;
       }
-      void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/) override
+      Texture CreateDepthTexture(const SDepthTextureDesc &oDesc) override
       {
+        if (!m_bReady)
+          return {};
+        const int iWidth = std::max(1, oDesc.m_iWidth);
+        const int iHeight = std::max(1, oDesc.m_iHeight);
+        std::uint32_t uBindlessIndex = kInvalidBindlessIndex;
+        const std::uint64_t uId = ++m_uNextId;
+        if (oDesc.m_bSampleable)
+        {
+          uBindlessIndex = m_oBindlessAllocator.Allocate();
+          if (uBindlessIndex != kInvalidBindlessIndex)
+            m_dctTextureBindless.emplace(uId, uBindlessIndex);
+        }
+        return {uId, iWidth, iHeight, uBindlessIndex, 1u};
       }
-      bool BeginRenderGraphPass(const RGRenderPassDesc & /*oDesc*/) override
+      SRhiBarrierStats GetRhiBarrierStats() const noexcept override
+      {
+        return m_oBarrierStats;
+      }
+      void ResetRhiBarrierStats() noexcept override
+      {
+        m_oBarrierStats = {};
+      }
+      void EmitRenderGraphBarriers(const RGBarrierDesc *pBarriers, std::uint32_t uCount) override
+      {
+        if (!m_bInFrame || m_bInRenderGraphPass || !pBarriers || uCount == 0u)
+          return;
+        for (std::uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+        {
+          const RGBarrierDesc &oDesc = pBarriers[uIdx];
+          ++m_oBarrierStats.m_uTotalBarriersEmitted;
+          if (IsDepthAttachmentToShaderReadBarrier(oDesc))
+            ++m_oBarrierStats.m_uDepthAttachmentToShaderReadCount;
+          if (IsToDepthAttachmentBarrier(oDesc))
+            ++m_oBarrierStats.m_uToDepthAttachmentCount;
+        }
+      }
+      bool BeginRenderGraphPass(const RGRenderPassDesc &oDesc) override
       {
         if (!m_bInFrame || m_bInRenderGraphPass)
           return false;
+        if (!oDesc.m_bHasColor && !oDesc.m_bHasDepth)
+          return false;
+        if (!oDesc.m_bHasColor && oDesc.m_bHasDepth)
+          ++m_oBarrierStats.m_uDepthOnlyPassesBegun;
         m_bInRenderGraphPass = true;
         return true;
       }
@@ -338,6 +378,7 @@ namespace render
       std::unordered_set<std::uint64_t> m_setLiveTargets;
       std::vector<SRetiredTarget> m_vctRetiredTargets;
       CBindlessSlotAllocator m_oBindlessAllocator{};
+      SRhiBarrierStats m_oBarrierStats{};
       std::uint32_t m_uFrame = 0;
       int m_iWidth = 800;
       int m_iHeight = 600;

@@ -55,6 +55,12 @@ namespace render
     CullMode cull = CullMode::Back;
     bool wireframe = false;
     BlendMode blend = BlendMode::Opaque;
+    // Optional hardware rasterizer depth bias (disabled when both constant and slope are 0.0f).
+    // Note: in Reverse-Z (near = 1.0, far = 0.0, GreaterOrEqual), pushing caster depth away from
+    // the light source uses negative bias values.
+    float depthBiasConstant = 0.0f;
+    float depthBiasSlope = 0.0f;
+    float depthBiasClamp = 0.0f;
   };
 
   // ---- Buffers --------------------------------------------------------------------------------
@@ -159,6 +165,8 @@ namespace render
     VertexAttribute attributes[kMaxVertexAttributes]{};
     DepthState depth{};
     RasterState raster{};
+    // true: color + depth render pass (default); false: depth-only render pass (e.g. directional shadow map F3-03a).
+    bool hasColorAttachment = true;
   };
 
   // Opaque pipeline handle (id == 0 invalid).
@@ -265,4 +273,45 @@ namespace render
       return m_uId != 0 && (bool)m_oColor && (bool)m_oDepth;
     }
   };
+
+  // ---- Sampleable depth texture & RenderGraph depth-barrier telemetry (F3-03a) ----------------
+  // Descriptor for a standalone depth texture (e.g. D32Float Reverse-Z directional shadow map).
+  // Lifetime is owned by the backend and retired via IRenderDevice::DestroyTexture (deferred
+  // kMaxFramesInFlight frames so in-flight command buffers and Bindless descriptors remain safe).
+  struct SDepthTextureDesc
+  {
+    int m_iWidth = 0;                   // Clamped to >= 1 by the backend (e.g. 2048).
+    int m_iHeight = 0;                  // Clamped to >= 1 by the backend (e.g. 2048).
+    DepthFormat m_eFormat = DepthFormat::D32Float;
+    Filter m_eFilter = Filter::Nearest; // Nearest guarantees Vulkan D32_SFLOAT portability & exact texel fetch for PCF.
+    bool m_bSampleable = true;          // true: DEPTH_ATTACHMENT + SAMPLED + global Bindless table registration.
+    const char *m_pName = nullptr;
+  };
+
+  // Backend-agnostic telemetry counters verifying RenderGraph barrier and depth-only pass execution
+  // across Vulkan (vkCmdPipelineBarrier), Metal (encoder boundary + useResources hazard tracking),
+  // and Headless backends without leaking native API types.
+  struct SRhiBarrierStats
+  {
+    std::uint32_t m_uTotalBarriersEmitted = 0u;
+    std::uint32_t m_uDepthAttachmentToShaderReadCount = 0u;
+    std::uint32_t m_uToDepthAttachmentCount = 0u;
+    std::uint32_t m_uDepthOnlyPassesBegun = 0u;
+  };
+
+  // Validates whether oDesc represents a well-formed DEPTH_ATTACHMENT -> SHADER_READ transition
+  // on a concrete depth texture (the post-shadow-pass synchronization contract for F3-03a).
+  [[nodiscard]] constexpr bool IsDepthAttachmentToShaderReadBarrier(const RGBarrierDesc &oDesc) noexcept
+  {
+    return oDesc.m_bIsDepth && !oDesc.m_bIsBackbuffer && oDesc.m_oTexture.id != 0u &&
+           oDesc.m_eBefore == EResourceState::DepthAttachment && oDesc.m_eAfter == EResourceState::ShaderRead;
+  }
+
+  // Validates whether oDesc transitions a concrete depth texture into DEPTH_ATTACHMENT for writing.
+  [[nodiscard]] constexpr bool IsToDepthAttachmentBarrier(const RGBarrierDesc &oDesc) noexcept
+  {
+    return oDesc.m_bIsDepth && !oDesc.m_bIsBackbuffer && oDesc.m_oTexture.id != 0u &&
+           (oDesc.m_eBefore == EResourceState::Undefined || oDesc.m_eBefore == EResourceState::ShaderRead) &&
+           oDesc.m_eAfter == EResourceState::DepthAttachment;
+  }
 } // namespace render

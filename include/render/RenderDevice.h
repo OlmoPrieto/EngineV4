@@ -164,7 +164,9 @@ namespace render
     virtual void PushScissor(Rect oRect) = 0;
     virtual void PopScissor() = 0;
     virtual void SetBlendMode(BlendMode eMode) = 0;
-    virtual Shader LoadShader(const std::string &, const std::string &)
+    // Loads a vertex + fragment shader pair. For depth-only 3D pipelines (PipelineDesc3D::hasColorAttachment == false),
+    // sFragmentPath may either point to a fragment shader or be empty ("") for vertex-only depth rasterization.
+    virtual Shader LoadShader(const std::string & /*sVertexPath*/, const std::string & /*sFragmentPath*/)
     {
       return {};
     }
@@ -243,7 +245,7 @@ namespace render
     {
       return kInvalidBindlessIndex;
     }
-    // ---- Render Graph execution hooks (F0-05). Defaulted to no-op for unsupported backends. ----
+    // ---- Render Graph execution hooks (F0-05 / F3-03a). Defaulted to no-op for unsupported backends. ----
     virtual void EmitRenderGraphBarriers(const RGBarrierDesc * /*pBarriers*/, std::uint32_t /*uCount*/)
     {
     }
@@ -252,6 +254,26 @@ namespace render
       return false;
     }
     virtual void EndRenderGraphPass()
+    {
+    }
+    // Creates a standalone D32Float depth texture (F3-03a directional shadow map).
+    // When oDesc.m_bSampleable == true:
+    //   - Allocated with DEPTH_ATTACHMENT + SHADER_READ usage and clamp-to-edge sampler.
+    //   - Initialized in EResourceState::ShaderRead (VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL in Vulkan)
+    //     and registered in the global Bindless texture table when SupportsBindless() == true.
+    //   - Destroyed via DestroyTexture(Texture), which retires GPU resources and the Bindless slot after
+    //     kMaxFramesInFlight frames have completed.
+    virtual Texture CreateDepthTexture(const SDepthTextureDesc & /*oDesc*/)
+    {
+      return {};
+    }
+    // Telemetry counters tracking validated RenderGraph barriers (including DEPTH_ATTACHMENT -> SHADER_READ)
+    // and depth-only passes executed on the backend.
+    virtual SRhiBarrierStats GetRhiBarrierStats() const noexcept
+    {
+      return {};
+    }
+    virtual void ResetRhiBarrierStats() noexcept
     {
     }
     // ---- Offscreen render targets (F2-02). Defaulted: invalid / no-op / kInvalidUiTextureId. ----

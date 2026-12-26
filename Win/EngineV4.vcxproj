@@ -218,6 +218,7 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
     <ClCompile Include="..\src\render\core\RenderDevice.cpp" />
     <ClCompile Include="..\src\render\core\RenderGraph.cpp" />
+    <ClCompile Include="..\src\render\core\ShadowPass.cpp" />
     <ClCompile Include="..\src\render\core\Texture.cpp" />
     <ClCompile Include="..\src\render\backends\vulkan\VulkanDevice.cpp" />
     <ClCompile Include="..\src\render\backends\raylib\RaylibDevice.cpp" />

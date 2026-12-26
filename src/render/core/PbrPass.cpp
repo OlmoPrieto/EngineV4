@@ -171,7 +171,13 @@ namespace render
     oLightDesc.ring = true;
     m_oLightBuffer = oDevice.CreateBuffer(oLightDesc);
 
-    if (!m_oInstanceBuffer || !m_oMaterialBuffer || !m_oLightBuffer)
+    BufferDesc oShadowDesc{};
+    oShadowDesc.size = AlignUpU32(static_cast<std::uint32_t>(sizeof(SGpuDirectionalShadowData)), kRingMinAlignment);
+    oShadowDesc.usage = BufferUsage::Storage;
+    oShadowDesc.ring = true;
+    m_oShadowBuffer = oDevice.CreateBuffer(oShadowDesc);
+
+    if (!m_oInstanceBuffer || !m_oMaterialBuffer || !m_oLightBuffer || !m_oShadowBuffer)
     {
       SetError(pOutError, "CPbrPass failed to allocate per-frame storage ring buffers.");
       Shutdown(oDevice);
@@ -194,6 +200,8 @@ namespace render
     m_vctMaterials.reserve(kPbrMaxMaterialsPerFrame);
     m_vctDrawItems.reserve(kPbrMaxDrawsPerFrame);
     m_oLightScene = MakeDefaultPbrLightScene();
+    m_oShadowData = MakeDisabledDirectionalShadowData();
+    m_oShadowDepthFallback = {};
     m_uLastFrameDrawCount = 0u;
     m_bInitialized = true;
     return true;
@@ -212,6 +220,8 @@ namespace render
       oDevice.DestroyTexture(m_oFallbackNormal);
     if (m_oFallbackWhite)
       oDevice.DestroyTexture(m_oFallbackWhite);
+    if (m_oShadowBuffer)
+      oDevice.DestroyBuffer(m_oShadowBuffer);
     if (m_oLightBuffer)
       oDevice.DestroyBuffer(m_oLightBuffer);
     if (m_oMaterialBuffer)
@@ -223,10 +233,13 @@ namespace render
 
     m_oFallbackNormal = {};
     m_oFallbackWhite = {};
+    m_oShadowDepthFallback = {};
+    m_oShadowBuffer = {};
     m_oLightBuffer = {};
     m_oMaterialBuffer = {};
     m_oInstanceBuffer = {};
     m_oShader = {};
+    m_oShadowData = MakeDisabledDirectionalShadowData();
     m_vctMaterials.clear();
     m_vctDrawItems.clear();
     m_uLastFrameDrawCount = 0u;
@@ -238,10 +251,19 @@ namespace render
                            const core::math::Vec3 &rCameraPos) noexcept
   {
     m_oLightScene = rLightScene;
+    m_oShadowData = MakeDisabledDirectionalShadowData();
+    m_oShadowDepthFallback = {};
     m_m4ViewProj = rViewProj;
     m_v3CameraPos = rCameraPos;
     m_vctMaterials.clear();
     m_vctDrawItems.clear();
+  }
+
+  void CPbrPass::SetDirectionalShadowData(const SGpuDirectionalShadowData &rShadowData,
+                                          Texture oShadowDepthFallback) noexcept
+  {
+    m_oShadowData = rShadowData;
+    m_oShadowDepthFallback = oShadowDepthFallback;
   }
 
   std::uint32_t CPbrPass::AddMaterial(const SGpuMaterialData &rMaterial) noexcept
@@ -269,11 +291,15 @@ namespace render
                                   ELoadOp eColorLoadOp,
                                   Color oClearColor,
                                   ELoadOp eDepthLoadOp,
-                                  const char *pPassName)
+                                  const char *pPassName,
+                                  RGResourceHandle hShadowDepthRead)
   {
     rGraph.AddPass(
         pPassName ? pPassName : "PbrPass",
-        [hColorTarget, hDepthTarget, eColorLoadOp, oClearColor, eDepthLoadOp](CRGPassBuilder &oBuilder) {
+        [hColorTarget, hDepthTarget, eColorLoadOp, oClearColor, eDepthLoadOp,
+         hShadowDepthRead](CRGPassBuilder &oBuilder) {
+          if (hShadowDepthRead)
+            oBuilder.Read(hShadowDepthRead, EResourceState::ShaderRead);
           oBuilder.WriteColor(hColorTarget, eColorLoadOp, oClearColor, EStoreOp::Store);
           oBuilder.WriteDepth(hDepthTarget, eDepthLoadOp, kReverseZClearDepth, EStoreOp::DontCare);
         },
@@ -313,9 +339,17 @@ namespace render
       return;
     std::memcpy(oLightAlloc.pData, &m_oLightScene, sizeof(SGpuLightSceneData));
 
+    // Upload the per-frame directional shadow SSBO once per pass (slot 3).
+    const RingAllocation oShadowAlloc =
+        oDevice.RingAllocate(m_oShadowBuffer, static_cast<std::uint32_t>(sizeof(SGpuDirectionalShadowData)), 16u);
+    if (!oShadowAlloc)
+      return;
+    std::memcpy(oShadowAlloc.pData, &m_oShadowData, sizeof(SGpuDirectionalShadowData));
+
     oDevice.BindStorageBuffer(kPbrMaterialStorageSlot,
                               {oMaterialAlloc.buffer, oMaterialAlloc.offset, oMaterialAlloc.size});
     oDevice.BindStorageBuffer(kPbrLightStorageSlot, {oLightAlloc.buffer, oLightAlloc.offset, oLightAlloc.size});
+    oDevice.BindStorageBuffer(kPbrShadowStorageSlot, {oShadowAlloc.buffer, oShadowAlloc.offset, oShadowAlloc.size});
 
     SPbrPushConstants oPush{};
     std::memcpy(oPush.m_afViewProj, m_m4ViewProj.Data(), sizeof(oPush.m_afViewProj));
@@ -324,6 +358,8 @@ namespace render
     oPush.m_afCameraPos[2] = m_v3CameraPos.m_fZ;
 
     const bool bUseBindless = oDevice.SupportsBindless();
+    if (!bUseBindless && m_oShadowDepthFallback)
+      oDevice.BindTexture3D(kPbrMaterialTextureSlotCount, m_oShadowDepthFallback);
     std::uint64_t auBoundTextureIds[kPbrMaterialTextureSlotCount]{};
     std::uint64_t uBoundPipelineId = 0u;
     const std::uint32_t uMaterialCount = static_cast<std::uint32_t>(m_vctMaterials.size());

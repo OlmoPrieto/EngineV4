@@ -18,11 +18,12 @@ namespace render
   //   Slot 0 -> Instances   (mat4 model[])
   //   Slot 1 -> Materials   (SGpuMaterialData[])
   //   Slot 2 -> LightScene  (SGpuLightSceneData: 1 directional + up to 64 point lights for F3-02)
-  //   Slot 3 -> Reserved    (future F3-03 shadows / F5-02 skinning)
+  //   Slot 3 -> Shadows     (SGpuDirectionalShadowData for F3-03a/b; aliased by kPbrReservedStorageSlot)
   inline constexpr std::uint32_t kPbrInstanceStorageSlot = 0u;
   inline constexpr std::uint32_t kPbrMaterialStorageSlot = 1u;
   inline constexpr std::uint32_t kPbrLightStorageSlot = 2u;
-  inline constexpr std::uint32_t kPbrReservedStorageSlot = 3u;
+  inline constexpr std::uint32_t kPbrShadowStorageSlot = 3u;
+  inline constexpr std::uint32_t kPbrReservedStorageSlot = kPbrShadowStorageSlot;
 
   // Maximum point lights reserved in SGpuLightSceneData (F3-02 contract: 1 directional + 64 point).
   inline constexpr std::uint32_t kPbrMaxPointLights = 64u;
@@ -32,6 +33,10 @@ namespace render
 
   // Bitflags for SGpuLightSceneData::m_uFlags.
   inline constexpr std::uint32_t kGpuLightSceneDirectionalEnabledBit = 1u << 0u;
+
+  // Bitflags for SGpuDirectionalShadowData::m_uFlags (F3-03a / F3-03b).
+  inline constexpr std::uint32_t kGpuDirectionalShadowEnabledBit = 1u << 0u;
+  inline constexpr std::uint32_t kGpuDirectionalShadowPcf3x3Bit = 1u << 1u;
 
   // Verify SGpuMaterialData std430 / MSL byte offsets explicitly.
   static_assert(offsetof(SGpuMaterialData, m_afAlbedoFactor) == 0u);
@@ -120,6 +125,48 @@ namespace render
   static_assert(offsetof(SGpuLightSceneData, m_uReserved0) == 56u);
   static_assert(offsetof(SGpuLightSceneData, m_uReserved1) == 60u);
   static_assert(offsetof(SGpuLightSceneData, m_aPointLights) == 64u);
+
+  // Global per-frame directional shadow SSBO bound at kPbrShadowStorageSlot (slot 3, 96 bytes, std430 / MSL).
+  // Populated by CShadowDepthPass (F3-03a) and sampled by PBR shaders in F3-03b (PCF 3x3 + normal offset bias).
+  //
+  // Coordinate & Reverse-Z invariants:
+  //   - m_afLightViewProj: column-major OrthographicReverseZ * LookAt matrix mapping world space -> clip space
+  //     (x, y in [-1, +1] with +Y up; z in [0, 1] with near = 1.0, far = 0.0).
+  //   - Because Vulkan renders 3D/shadow passes with a negative-height viewport (y = H, h = -H) and Metal
+  //     maps +Y-up NDC to top-left texture origin (0, 0), BOTH APIs share the exact same shadow UV transform:
+  //       uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5),  receiverDepth = ndc.z
+  //   - Reverse-Z visibility test: a surface point is lit iff (receiverDepth + depthBias) >= closestCasterDepth.
+  struct alignas(16) SGpuDirectionalShadowData
+  {
+    float m_afLightViewProj[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f};
+    // x = receiver depth bias (>= 0, in [0, 1] Reverse-Z NDC units)
+    // y = world-space normal offset bias scale (>= 0, meters)
+    // z = 1.0f / shadowMapWidth  (texel size U)
+    // w = 1.0f / shadowMapHeight (texel size V)
+    float m_afBiasAndTexelSize[4] = {0.0015f, 0.025f, 1.0f / 2048.0f, 1.0f / 2048.0f};
+    std::uint32_t m_uShadowMapBindlessIndex = kInvalidBindlessIndex;
+    std::uint32_t m_uFlags = 0u;
+    std::uint32_t m_uShadowMapWidth = 0u;
+    std::uint32_t m_uShadowMapHeight = 0u;
+  };
+
+  static_assert(sizeof(SGpuDirectionalShadowData) == 96u, "SGpuDirectionalShadowData must be 96 bytes.");
+  static_assert(alignof(SGpuDirectionalShadowData) == 16u, "SGpuDirectionalShadowData must be 16-byte aligned.");
+  static_assert(offsetof(SGpuDirectionalShadowData, m_afLightViewProj) == 0u);
+  static_assert(offsetof(SGpuDirectionalShadowData, m_afBiasAndTexelSize) == 64u);
+  static_assert(offsetof(SGpuDirectionalShadowData, m_uShadowMapBindlessIndex) == 80u);
+  static_assert(offsetof(SGpuDirectionalShadowData, m_uFlags) == 84u);
+  static_assert(offsetof(SGpuDirectionalShadowData, m_uShadowMapWidth) == 88u);
+  static_assert(offsetof(SGpuDirectionalShadowData, m_uShadowMapHeight) == 92u);
+
+  [[nodiscard]] inline constexpr SGpuDirectionalShadowData MakeDisabledDirectionalShadowData() noexcept
+  {
+    return SGpuDirectionalShadowData{};
+  }
 
   // Sets the directional light fields safely (normalizes direction, clamps intensity >= 0).
   inline void SetDirectionalLight(SGpuLightSceneData &rScene,

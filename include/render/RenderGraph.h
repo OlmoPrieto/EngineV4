@@ -111,6 +111,7 @@ namespace render
                                Color oClearColor = {0, 0, 0, 255}, EStoreOp eStoreOp = EStoreOp::Store);
 
     // Declares a depth attachment write and configures the graphics pass depth target.
+    // Pass eStoreOp = EStoreOp::Store when downstream passes read the depth buffer (e.g. F3-03a shadow map).
     CRGPassBuilder &WriteDepth(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Clear,
                                float fClearDepth = kReverseZClearDepth, EStoreOp eStoreOp = EStoreOp::DontCare);
 
@@ -154,6 +155,10 @@ namespace render
                                    EResourceState eFinalState = EResourceState::Undefined);
 
     // Passing a default-constructed Texture{} represents the backend-managed D32Float depth buffer.
+    // For sampleable external depth targets (e.g. F3-03a shadow map created via CreateDepthTexture),
+    // pass eInitialState = EResourceState::ShaderRead and eFinalState = EResourceState::ShaderRead so
+    // Compile() emits ShaderRead -> DepthAttachment before the writer and DepthAttachment -> ShaderRead
+    // before the first reader (or at frame end if unread).
     RGResourceHandle ImportDepthTexture(const char *pName, Texture oDepthTexture = {},
                                         EResourceState eInitialState = EResourceState::Undefined,
                                         EResourceState eFinalState = EResourceState::Undefined);
@@ -263,6 +268,7 @@ namespace render
       int m_iHeight = 0;
       ETextureFormat m_eFormat = ETextureFormat::RGBA8Unorm;
       RenderTexture m_oTarget{};
+      Texture m_oDepthTexture{};
       bool m_bInUse = false;
     };
 
@@ -276,6 +282,7 @@ namespace render
     bool IsValidResource(RGResourceHandle hResource) const noexcept;
     RenderTexture AcquireTransientColorTarget(IRenderDevice &oDevice, int iWidth, int iHeight,
                                               ETextureFormat eFormat);
+    Texture AcquireTransientDepthTarget(IRenderDevice &oDevice, int iWidth, int iHeight);
     void EmitBarriersForList(IRenderDevice &oDevice, const std::vector<RGCompiledBarrier> &vctBarriers);
 
     std::vector<SResourceNode> m_vctResources;
