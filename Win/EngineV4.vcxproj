@@ -178,6 +178,7 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\ecs\Entity.cpp" />
     <ClCompile Include="..\src\ecs\Registry.cpp" />
     <ClCompile Include="..\src\scene\SceneComponents.cpp" />
+    <ClCompile Include="..\src\scene\SceneSerializer.cpp" />
     <ClCompile Include="..\src\scene\Transform.cpp" />
     <ClCompile Include="..\src\audio\NullAudioBackend.cpp" />
     <ClCompile Include="..\src\assets\AssetManager.cpp" />

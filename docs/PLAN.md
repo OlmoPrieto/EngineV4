@@ -20,16 +20,11 @@
 - [x] **F1-04** (`a`/`b`/`c`) — Importadores de mallas `.obj` (`tinyobjloader`), `.gltf`/`.glb` (`fastgltf`) y `.fbx` (`ufbx`) normalizados a `MeshAsset`.
 - [x] **F1-05** (`a`/`b`) — Esquema JSON `.mat`, loader de texturas (`stb_image` + mipmaps) y subida a tabla Bindless.
 
-## Fase 2: Editor Mínimo Viable (Dear ImGui + ImGuizmo)
+## Fase 2: Editor Mínimo Viable (Dear ImGui + ImGuizmo) (Completada)
 - [x] **F2-01** — Pase de Dear ImGui (docking) en el `RenderGraph` (Vulkan + Metal).
 - [x] **F2-02** — Viewport Offscreen (`CViewport`, textura `Color + Depth` redimensionable con borrado diferido).
-- [x] **F2-03 — Jerarquía, Inspector, Editor de `.mat` y Gizmos**:
-  - [x] **F2-03a** `[direct]`: Paneles de Jerarquía e Inspector automático por reflexión de componentes.
-  - [x] **F2-03b** `[direct]`: Selector de `.mat` y editor de `.mat` en vivo con guardado a disco.
-  - [x] **F2-03c** `[direct]`: Integración de **ImGuizmo** (Trasladar/Rotar/Escalar) actualizando el render en tiempo real.
-- [ ] **F2-04 — Raycast Picking y Serialización de Escenas**:
-  - [x] **F2-04a** `[direct]`: Selección de entidades por rayo desde el viewport contra `AABB` (con feedback visual de selección en Jerarquía/Inspector).
-  - [ ] **F2-04b** `[direct]` `[asan]`: Guardado y carga de escenas ECS en JSON (incluyendo referencias a `.mat`, `.psy` y stubs de audio). *DoD:* Test unitario serializa y deserializa una escena completa con igualdad exacta.
+- [x] **F2-03** (`a`/`b`/`c`) — Paneles de Jerarquía/Inspector por reflexión, editor de `.mat` en vivo e integración de ImGuizmo.
+- [x] **F2-04** (`a`/`b`) — Raycast picking sobre `AABB` en el viewport y serialización/deserialización JSON de escenas ECS.
 
 ## Fase 3: Iluminación PBR y Sombras (sobre Render Graph)
 - [ ] **F3-01 — Pase PBR Metallic-Roughness (GLSL + MSL)** `[direct]`: BRDF Cook-Torrance (GGX, Schlick-Fresnel, Smith) leyendo parámetros de un SSBO de materiales y texturas vía índices Bindless. Diseñar el layout `std430` / `alignas(16)` dejando hueco limpio para el SSBO de luces de `F3-02`. *DoD:* Esferas con distintos `.mat` responden correctamente a luz direccional.

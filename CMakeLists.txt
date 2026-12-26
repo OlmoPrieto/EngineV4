@@ -204,6 +204,7 @@ add_library(engine_core STATIC
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
   src/scene/SceneComponents.cpp
+  src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
 )
 
@@ -335,7 +336,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_math        core_math_tests        tests/core/math/test_math.cpp)
   engine_add_test(test_containers  core_containers_tests  tests/core/containers/test_containers.cpp)
   engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
-  engine_add_test(test_scene       scene_tests            tests/scene/test_scene.cpp)
+  engine_add_test(test_scene            scene_tests            tests/scene/test_scene.cpp)
+  engine_add_test(test_scene_serializer scene_serializer_tests tests/scene/test_scene_serializer.cpp)
   engine_add_test(test_assets      assets_tests           tests/assets/test_assets.cpp)
   engine_add_test(test_mesh_asset     mesh_asset_tests     tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers mesh_importers_tests tests/assets/test_mesh_importers.cpp)
