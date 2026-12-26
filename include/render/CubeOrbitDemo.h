@@ -9,6 +9,7 @@
 #include "editor/InspectorPanel.h"
 #include "editor/MaterialEditorContext.h"
 #include "editor/MaterialEditorPanel.h"
+#include "editor/TransformGizmo.h"
 #include "render/MaterialBindlessSystem.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
@@ -50,6 +51,18 @@ namespace render
     float GetDistance() const noexcept
     {
       return m_fDistance;
+    }
+    float GetFovYRadians() const noexcept
+    {
+      return m_fFovYRadians;
+    }
+    float GetNear() const noexcept
+    {
+      return m_fNear;
+    }
+    float GetFar() const noexcept
+    {
+      return m_fFar;
     }
 
   private:
@@ -138,6 +151,18 @@ namespace render
     {
       return m_oMaterialContext;
     }
+    editor::CTransformGizmoState &GetGizmoState() noexcept
+    {
+      return m_oGizmoState;
+    }
+    const editor::CTransformGizmoState &GetGizmoState() const noexcept
+    {
+      return m_oGizmoState;
+    }
+    const editor::CTransformGizmo &GetTransformGizmo() const noexcept
+    {
+      return m_oTransformGizmo;
+    }
     bool UsesMaterialPipeline() const noexcept
     {
       return m_bUseMaterialPipeline;
@@ -159,6 +184,8 @@ namespace render
     editor::CHierarchyPanel m_oHierarchyPanel;
     editor::CInspectorPanel m_oInspectorPanel;
     editor::CMaterialEditorPanel m_oMaterialEditorPanel;
+    editor::CTransformGizmoState m_oGizmoState;
+    editor::CTransformGizmo m_oTransformGizmo;
     Shader m_oShader{};
     Pipeline3D m_oPipeline{};
     Buffer m_oVertexBuffer{};

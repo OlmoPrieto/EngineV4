@@ -44,6 +44,7 @@ IMGUI_CPP_SOURCES=(
   "$PROJECT_DIR/dependencies/imgui/imgui_draw.cpp"
   "$PROJECT_DIR/dependencies/imgui/imgui_tables.cpp"
   "$PROJECT_DIR/dependencies/imgui/imgui_widgets.cpp"
+  "$PROJECT_DIR/dependencies/ImGuizmo/src/ImGuizmo.cpp"
 )
 IMGUI_MM_SOURCES=(
   "$PROJECT_DIR/dependencies/imgui/backends/imgui_impl_metal.mm"
@@ -193,6 +194,7 @@ clang++ "${ARCH_FLAGS[@]}" "${CPP_SOURCES[@]}" "${OBJCPP_SOURCES[@]}" "${C_OBJEC
   -I"$PROJECT_DIR/include" \
   -I"$PROJECT_DIR/dependencies/imgui" \
   -I"$PROJECT_DIR/dependencies/imgui/backends" \
+  -I"$PROJECT_DIR/dependencies/ImGuizmo/src" \
   -I"$PROJECT_DIR/dependencies/ufbx" \
   -I"$PROJECT_DIR/dependencies/tinyobjloader/src" \
   -I"$PROJECT_DIR/dependencies/json/include" \

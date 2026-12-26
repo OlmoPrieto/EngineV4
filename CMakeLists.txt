@@ -145,7 +145,7 @@ if(NOT TARGET ufbx)
 endif()
 
 # ------------------------------------------------------------------------------
-# Dear ImGui core static library (docking branch, no exceptions, no RTTI)
+# Dear ImGui + ImGuizmo static library (docking branch, no exceptions, no RTTI)
 # ------------------------------------------------------------------------------
 add_library(imgui_core STATIC
   dependencies/imgui/imgui.cpp
@@ -153,10 +153,12 @@ add_library(imgui_core STATIC
   dependencies/imgui/imgui_draw.cpp
   dependencies/imgui/imgui_tables.cpp
   dependencies/imgui/imgui_widgets.cpp
+  dependencies/ImGuizmo/src/ImGuizmo.cpp
 )
 target_include_directories(imgui_core SYSTEM PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui
   ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/imgui/backends
+  ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/ImGuizmo/src
 )
 target_compile_features(imgui_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
 set_target_properties(imgui_core PROPERTIES CXX_EXTENSIONS OFF)
@@ -188,6 +190,7 @@ add_library(engine_core STATIC
   src/editor/EditorContext.cpp
   src/editor/MaterialEditorContext.cpp
   src/editor/ReflectionInspector.cpp
+  src/editor/TransformGizmoContext.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
@@ -349,6 +352,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/MaterialBindlessSystem.cpp
@@ -362,6 +366,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -377,6 +382,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/Viewport.cpp
@@ -399,6 +405,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/MaterialBindlessSystem.cpp
@@ -413,6 +420,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/MaterialBindlessSystem.cpp
@@ -421,4 +429,19 @@ if(ENGINE_BUILD_TESTS)
     src/render/backends/headless/HeadlessDevice.cpp
   )
   target_link_libraries(test_material_editor PRIVATE imgui_core)
+
+  engine_add_test(test_transform_gizmo transform_gizmo_tests
+    tests/editor/test_transform_gizmo.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_transform_gizmo PRIVATE imgui_core)
 endif()

@@ -62,7 +62,7 @@
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_WINSOCK_DEPRECATED_NO_WARNINGS;WIN32_LEAN_AND_MEAN;_GLFW_WIN32;TOBJ_ENABLE_FILE_IO;ENGINE_DISABLE_GLTF_IMPORTER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;..\dependencies\imgui;..\dependencies\imgui\backends;..\dependencies\json\include;..\dependencies\tinyobjloader\src;..\dependencies\ufbx;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;..\dependencies\imgui;..\dependencies\imgui\backends;..\dependencies\ImGuizmo\src;..\dependencies\json\include;..\dependencies\tinyobjloader\src;..\dependencies\ufbx;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
@@ -106,7 +106,7 @@ if errorlevel 1 exit /b 1</Command>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_WIN32;TOBJ_ENABLE_FILE_IO;ENGINE_DISABLE_GLTF_IMPORTER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;..\dependencies\imgui;..\dependencies\imgui\backends;..\dependencies\json\include;..\dependencies\tinyobjloader\src;..\dependencies\ufbx;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;..\dependencies\imgui;..\dependencies\imgui\backends;..\dependencies\ImGuizmo\src;..\dependencies\json\include;..\dependencies\tinyobjloader\src;..\dependencies\ufbx;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
@@ -195,6 +195,8 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\src\editor\MaterialEditorContext.cpp" />
     <ClCompile Include="..\src\editor\MaterialEditorPanel.cpp" />
     <ClCompile Include="..\src\editor\ReflectionInspector.cpp" />
+    <ClCompile Include="..\src\editor\TransformGizmo.cpp" />
+    <ClCompile Include="..\src\editor\TransformGizmoContext.cpp" />
     <ClCompile Include="..\src\render\core\CubeOrbitDemo.cpp" />
     <ClCompile Include="..\src\render\core\Viewport.cpp" />
     <ClCompile Include="..\src\render\core\ImGuiPass.cpp" />
@@ -239,6 +241,7 @@ if errorlevel 1 exit /b 1</Command>
     <ClCompile Include="..\dependencies\imgui\imgui_widgets.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="..\dependencies\imgui\backends\imgui_impl_glfw.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="..\dependencies\imgui\backends\imgui_impl_vulkan.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
+    <ClCompile Include="..\dependencies\ImGuizmo\src\ImGuizmo.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\include\base\maths.h" />

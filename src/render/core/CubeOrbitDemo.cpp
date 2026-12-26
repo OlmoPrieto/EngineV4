@@ -524,6 +524,9 @@ namespace render
     if (bRunImGui)
       bImGuiFrameStarted = pImGuiPass->BeginFrame(oDevice, fDeltaSeconds);
 
+    if (bImGuiFrameStarted)
+      m_oTransformGizmo.BeginFrame();
+
     // With ImGui active the scene goes to an offscreen viewport shown in an ImGui window (F2-02).
     bool bUseViewport = false;
     bool bViewportActive = false;
@@ -539,6 +542,8 @@ namespace render
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
       if (ImGui::Begin("Viewport"))
       {
+        m_oTransformGizmo.DrawToolbar(m_oGizmoState, true);
+
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
         m_oViewport.RequestResize(static_cast<int>(v2Avail.x), static_cast<int>(v2Avail.y));
         const UiTextureId uTexture = m_oViewport.GetUiTextureId(oDevice);
@@ -553,7 +558,25 @@ namespace render
                 ImVec2(v2Cursor.x + v2Avail.x, v2Cursor.y + v2Avail.y));
           }
           ImGui::InvisibleButton("##ViewportCanvas", v2Avail, ImGuiButtonFlags_MouseButtonLeft);
-          bViewportActive = ImGui::IsItemActive();
+
+          const float fViewportAspect = v2Avail.x / v2Avail.y;
+          const core::math::Mat4 m4View = m_oCamera.GetViewMatrix();
+          const core::math::Mat4 m4GizmoProj = editor::BuildGizmoProjectionMatrix(
+              m_oCamera.GetFovYRadians(),
+              fViewportAspect,
+              m_oCamera.GetNear(),
+              m_oCamera.GetFar());
+          const editor::SGizmoViewportRect oGizmoRect{v2Cursor.x, v2Cursor.y, v2Avail.x, v2Avail.y};
+          (void)m_oTransformGizmo.ManipulateSelectedEntity(
+              m_oRegistry,
+              m_oEditorState,
+              m_oGizmoState,
+              m4View,
+              m4GizmoProj,
+              oGizmoRect);
+
+          const bool bGizmoBlocksCamera = m_oTransformGizmo.IsUsing() || m_oTransformGizmo.IsOver();
+          bViewportActive = ImGui::IsItemActive() && !bGizmoBlocksCamera;
         }
       }
       ImGui::End();
@@ -570,7 +593,8 @@ namespace render
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
 
     const bool bAllowMouseInput =
-        bUseViewport ? bViewportActive : (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse());
+        !m_oTransformGizmo.IsUsing() &&
+        (bUseViewport ? bViewportActive : (!bImGuiFrameStarted || !pImGuiPass->WantCaptureMouse()));
     const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
     m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
