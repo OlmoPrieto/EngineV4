@@ -166,7 +166,12 @@ When asked to implement a feature or make a code change, follow this workflow:
 7. Inspect compiler warnings and errors.
 8. Fix errors caused by the changes.
 9. Review the resulting Git diff.
-10. Report what changed and any remaining concerns.
+10. Update `docs/PLAN.md` (mark the task `[x]`), update `docs/STATE.md`, and create an atomic commit (`[TASK-ID] Short description`).
+    - When marking a task `[x]` in `docs/PLAN.md`, check if it is the last pending task (`[ ]`) in its phase. If the entire phase is now complete:
+      - Append `(Completada)` to the phase heading.
+      - Compress each task in that phase to a single summary line (keep the task ID and a brief summary; remove detailed descriptions, *DoD* clauses, and sub-bullets, collapsing subtasks like `F2-03a/b/c` into `F2-03 (a/b/c)`).
+      - Include this `docs/PLAN.md` compaction in the same atomic commit for that final task.
+11. Report what changed and any remaining concerns.
 
 Do not modify unrelated files simply because improvements are possible.
 
