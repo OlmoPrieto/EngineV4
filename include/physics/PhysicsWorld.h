@@ -1,0 +1,279 @@
+#pragma once
+
+#include "core/math/AABB.h"
+#include "core/math/Quat.h"
+#include "core/math/Vec3.h"
+#include "ecs/Entity.h"
+#include "physics/CollisionLayer.h"
+#include "physics/ConvexHull.h"
+#include "physics/DynamicBVH.h"
+#include "physics/PhysicsBody.h"
+#include "physics/RigidBodyPool.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace ecs
+{
+class CRegistry;
+} // namespace ecs
+
+namespace physics
+{
+
+// Configuration for CPhysicsWorld fixed-timestep simulation, broadphase, and solver parameters.
+struct SPhysicsWorldConfig
+{
+  // World-space gravity vector (Right-Handed Y-Up, m/s^2).
+  core::math::Vec3 m_v3Gravity = core::math::Vec3(0.0f, kDefaultGravityY, 0.0f);
+
+  // Fixed simulation substep duration in seconds (default: 1/60s).
+  float m_fFixedTimeStep = kDefaultFixedTimeStep;
+
+  // Upper clamp on incoming frame delta time to prevent spiral-of-death on frame hitches.
+  float m_fMaxFrameDeltaTime = 0.25f;
+
+  // Maximum number of fixed substeps executed within a single Step() call.
+  uint32_t m_uMaxSubSteps = 4u;
+
+  // Initial pool reservations to eliminate heap allocations during hot simulation loops.
+  uint32_t m_uInitialBodyCapacity = 256u;
+  uint32_t m_uInitialConvexHullCapacity = 32u;
+
+  // Broadphase Dynamic BVH configuration (fat AABB margin & predictive displacement).
+  BVHConfig m_oBVHConfig = BVHConfig{};
+
+  // Sequential impulse solver parameters (consumed in F4-04b).
+  uint32_t m_uVelocitySolverIterations = 8u;
+  uint32_t m_uPositionSolverIterations = 3u;
+  float m_fBaumgarteBeta = 0.2f;
+  float m_fPenetrationSlop = 0.005f;
+};
+
+using PhysicsWorldConfig = SPhysicsWorldConfig;
+
+// Telemetry snapshot populated after each Step() or StepFixed() invocation.
+struct SPhysicsStepStats
+{
+  uint32_t m_uSubStepsExecuted = 0u;
+  uint32_t m_uActiveBodyCount = 0u;
+  uint32_t m_uDynamicBodyCount = 0u;
+  uint32_t m_uBroadphasePairCount = 0u;
+  float m_fInterpolationAlpha = 0.0f;
+};
+
+using PhysicsStepStats = SPhysicsStepStats;
+
+// Headless-first, DOD rigid body simulation world.
+//
+// Responsibilities (F4-04a):
+// - Owns the SoA CRigidBodyPool, shared SConvexHull pool, and CDynamicBVH broadphase.
+// - Manages rigid body lifetimes via 32-bit generational PhysicsBodyHandle (zero raw pointers).
+// - Runs deterministic fixed-timestep (1/60s) accumulation, gravity, force/torque integration,
+//   damping, semi-implicit Euler pose integration, and incremental BVH proxy updates.
+// - Synchronizes poses bidirectionally with ecs::CRegistry (scene::Transform + scene::RigidBody).
+// - Completely decoupled from rendering backends (Vulkan/Metal/raylib).
+//
+// Extension points prepared for subsequent tasks:
+// - F4-04b: Narrowphase + sequential impulse solver consuming m_vctBroadphasePairs & CRigidBodyPool.
+// - F4-05a: Raycast & capsule sweep queries against GetBroadphase() + ResolveProxyBody().
+class CPhysicsWorld
+{
+public:
+  explicit CPhysicsWorld(const SPhysicsWorldConfig& _oConfig = SPhysicsWorldConfig{});
+  ~CPhysicsWorld() noexcept = default;
+
+  CPhysicsWorld(const CPhysicsWorld&) = delete;
+  CPhysicsWorld& operator=(const CPhysicsWorld&) = delete;
+
+  CPhysicsWorld(CPhysicsWorld&&) noexcept = default;
+  CPhysicsWorld& operator=(CPhysicsWorld&&) noexcept = default;
+
+  // Preallocates body SoA storage, BVH node pool, broadphase pair scratch, and convex hull pool.
+  void Reserve(uint32_t _uBodyCapacity, uint32_t _uConvexHullCapacity = 32u);
+
+  // Destroys all bodies and resets broadphase/accumulator while retaining allocated capacities.
+  void Clear() noexcept;
+
+  // --- World Configuration ---
+
+  void SetConfig(const SPhysicsWorldConfig& _oConfig) noexcept;
+  [[nodiscard]] const SPhysicsWorldConfig& GetConfig() const noexcept;
+
+  void SetGravity(const core::math::Vec3& _v3Gravity) noexcept;
+  [[nodiscard]] const core::math::Vec3& GetGravity() const noexcept;
+
+  void SetFixedTimeStep(float _fFixedTimeStep) noexcept;
+  [[nodiscard]] float GetFixedTimeStep() const noexcept;
+
+  // --- Shared Convex Hull Pool ---
+
+  // Registers a copy of a valid SConvexHull and returns its pool index for SBodyShape::MakeConvexHull.
+  // Returns kInvalidConvexHullIndex if _oHull is invalid or the 16-bit index table is full.
+  [[nodiscard]] uint16_t RegisterConvexHull(const SConvexHull& _oHull);
+  [[nodiscard]] const SConvexHull* GetConvexHull(uint16_t _uIndex) const noexcept;
+  [[nodiscard]] uint32_t GetConvexHullCount() const noexcept;
+
+  // --- Rigid Body Lifecycle (Generational Handles) ---
+
+  // Creates a rigid body in the SoA pool and inserts its broadphase proxy (if Enabled).
+  // Returns PhysicsBodyHandle::Invalid() if the descriptor/shape is invalid or pool is full.
+  [[nodiscard]] PhysicsBodyHandle CreateBody(const SPhysicsBodyDesc& _oDesc);
+
+  // Removes the body from the broadphase and frees its SoA slot (advancing generation).
+  // Returns false if _hBody is invalid or stale.
+  bool DestroyBody(PhysicsBodyHandle _hBody) noexcept;
+
+  [[nodiscard]] bool IsValidBody(PhysicsBodyHandle _hBody) const noexcept;
+  [[nodiscard]] uint32_t GetBodyCount() const noexcept;
+
+  // --- Per-Body State Accessors & Mutators (O(1), safe on stale handles) ---
+
+  bool SetPosition(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Position) noexcept;
+  [[nodiscard]] bool GetPosition(
+      PhysicsBodyHandle _hBody,
+      core::math::Vec3& _rv3OutPosition) const noexcept;
+
+  bool SetRotation(PhysicsBodyHandle _hBody, const core::math::Quat& _qRotation) noexcept;
+  [[nodiscard]] bool GetRotation(
+      PhysicsBodyHandle _hBody,
+      core::math::Quat& _rqOutRotation) const noexcept;
+
+  // Teleports a body to (_v3Position, _qRotation), resetting prev pose so interpolation and
+  // broadphase predictive displacement do not streak across the teleport.
+  bool SetPose(
+      PhysicsBodyHandle _hBody,
+      const core::math::Vec3& _v3Position,
+      const core::math::Quat& _qRotation) noexcept;
+
+  // Computes linearly/slerp-interpolated pose between previous and current fixed step using _fAlpha in [0, 1].
+  [[nodiscard]] bool GetInterpolatedPose(
+      PhysicsBodyHandle _hBody,
+      float _fAlpha,
+      core::math::Vec3& _rv3OutPosition,
+      core::math::Quat& _rqOutRotation) const noexcept;
+
+  bool SetLinearVelocity(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Velocity) noexcept;
+  [[nodiscard]] bool GetLinearVelocity(
+      PhysicsBodyHandle _hBody,
+      core::math::Vec3& _rv3OutVelocity) const noexcept;
+
+  bool SetAngularVelocity(
+      PhysicsBodyHandle _hBody,
+      const core::math::Vec3& _v3AngularVelocity) noexcept;
+  [[nodiscard]] bool GetAngularVelocity(
+      PhysicsBodyHandle _hBody,
+      core::math::Vec3& _rv3OutAngularVelocity) const noexcept;
+
+  bool ApplyForce(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Force) noexcept;
+  bool ApplyTorque(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Torque) noexcept;
+  bool ApplyImpulse(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Impulse) noexcept;
+  bool ApplyAngularImpulse(
+      PhysicsBodyHandle _hBody,
+      const core::math::Vec3& _v3AngularImpulse) noexcept;
+  bool ClearForces(PhysicsBodyHandle _hBody) noexcept;
+
+  // Updates collision layer/mask in both CRigidBodyPool and CDynamicBVH.
+  bool SetCollisionFilter(PhysicsBodyHandle _hBody, const CollisionFilter& _oFilter) noexcept;
+  [[nodiscard]] bool GetCollisionFilter(
+      PhysicsBodyHandle _hBody,
+      CollisionFilter& _roOutFilter) const noexcept;
+
+  bool SetBodyType(PhysicsBodyHandle _hBody, EBodyType _eType, float _fMass = 1.0f) noexcept;
+  [[nodiscard]] bool GetBodyType(PhysicsBodyHandle _hBody, EBodyType& _reOutType) const noexcept;
+
+  bool SetBodyEnabled(PhysicsBodyHandle _hBody, bool _bEnabled) noexcept;
+  [[nodiscard]] bool IsBodyEnabled(PhysicsBodyHandle _hBody) const noexcept;
+
+  bool SetGravityScale(PhysicsBodyHandle _hBody, float _fGravityScale) noexcept;
+  [[nodiscard]] bool GetGravityScale(
+      PhysicsBodyHandle _hBody,
+      float& _rfOutGravityScale) const noexcept;
+
+  bool SetMaterial(PhysicsBodyHandle _hBody, const SPhysicsMaterial& _oMaterial) noexcept;
+  [[nodiscard]] bool GetMaterial(
+      PhysicsBodyHandle _hBody,
+      SPhysicsMaterial& _roOutMaterial) const noexcept;
+
+  bool SetShape(PhysicsBodyHandle _hBody, const SBodyShape& _oShape, float _fMass = 1.0f) noexcept;
+  [[nodiscard]] bool GetShape(PhysicsBodyHandle _hBody, SBodyShape& _roOutShape) const noexcept;
+
+  bool SetUserEntity(PhysicsBodyHandle _hBody, ecs::Entity _hEntity) noexcept;
+  [[nodiscard]] ecs::Entity GetUserEntity(PhysicsBodyHandle _hBody) const noexcept;
+
+  [[nodiscard]] bool GetBodyWorldBounds(
+      PhysicsBodyHandle _hBody,
+      core::math::AABB& _roOutBounds) const noexcept;
+
+  // --- Fixed-Timestep Simulation (1/60s) ---
+
+  // Accumulates clamped _fFrameDeltaTime and executes up to m_uMaxSubSteps fixed substeps.
+  // Returns the number of fixed substeps executed during this call.
+  uint32_t Step(float _fFrameDeltaTime);
+
+  // Executes a single deterministic fixed simulation substep of duration _fFixedDt (> 0):
+  // 1. Snapshots previous poses for interpolation & predictive BVH displacement.
+  // 2. Integrates gravity, accumulated forces/torques, and damping into velocities.
+  // 3. Integrates positions & normalized quaternions (semi-implicit Euler).
+  // 4. Updates moved proxies in CDynamicBVH and gathers broadphase overlap pairs.
+  // 5. Clears per-step force & torque accumulators.
+  void StepFixed(float _fFixedDt);
+
+  void ResetAccumulator() noexcept;
+  [[nodiscard]] float GetAccumulator() const noexcept;
+  [[nodiscard]] float GetInterpolationAlpha() const noexcept;
+  [[nodiscard]] uint64_t GetTotalFixedSteps() const noexcept;
+  [[nodiscard]] const SPhysicsStepStats& GetLastStepStats() const noexcept;
+
+  // --- Bidirectional ECS Synchronization (CPhysicsWorld <-> ecs::CRegistry) ---
+
+  // Copies poses from ECS scene::Transform -> CPhysicsWorld for entities carrying scene::RigidBody
+  // with m_bSyncFromTransform == true (e.g. Kinematic bodies or editor-moved transforms).
+  void SyncFromECS(ecs::CRegistry& _rRegistry) noexcept;
+
+  // Writes simulated poses from CPhysicsWorld -> ECS scene::Transform for entities carrying
+  // scene::RigidBody with m_bSyncToTransform == true (e.g. Dynamic bodies), preserving local scale
+  // and marking Transform dirty flags for CTransformHierarchy.
+  // Simulated dynamic rigid bodies are expected to be root transforms (!HasParent()).
+  void SyncToECS(ecs::CRegistry& _rRegistry, bool _bUseInterpolation = false) noexcept;
+
+  // Convenience frame update: SyncFromECS -> Step(_fFrameDeltaTime) -> SyncToECS.
+  uint32_t Update(
+      ecs::CRegistry& _rRegistry,
+      float _fFrameDeltaTime,
+      bool _bUseInterpolation = false);
+
+  // --- Internal Subsystem Accessors (for F4-04b Solver, F4-05a Queries, F4-05b Debug) ---
+
+  [[nodiscard]] const CDynamicBVH& GetBroadphase() const noexcept;
+  [[nodiscard]] const CRigidBodyPool& GetBodyPool() const noexcept;
+  [[nodiscard]] CRigidBodyPool& GetBodyPool() noexcept;
+  [[nodiscard]] const std::vector<BVHOverlapPair>& GetBroadphasePairs() const noexcept;
+
+  // Resolves a BVH leaf ProxyId back to its live PhysicsBodyHandle in O(1).
+  // Returns PhysicsBodyHandle::Invalid() if _iProxyId is invalid or stale.
+  [[nodiscard]] PhysicsBodyHandle ResolveProxyBody(ProxyId _iProxyId) const noexcept;
+
+private:
+  void UpdateBodyProxyByDenseIndex(
+      uint32_t _uDenseIndex,
+      const core::math::Vec3& _v3Displacement,
+      bool _bForceReinsert) noexcept;
+
+  [[nodiscard]] core::math::AABB ComputeBodyBoundsByDenseIndex(
+      uint32_t _uDenseIndex) const noexcept;
+
+  CRigidBodyPool m_oBodies;
+  CDynamicBVH m_oBroadphase;
+  std::vector<SConvexHull> m_vctConvexHulls;
+  std::vector<BVHOverlapPair> m_vctBroadphasePairs;
+
+  SPhysicsWorldConfig m_oConfig;
+  float m_fAccumulator = 0.0f;
+  uint64_t m_uTotalFixedSteps = 0ull;
+  SPhysicsStepStats m_oLastStepStats;
+};
+
+using PhysicsWorld = CPhysicsWorld;
+
+} // namespace physics

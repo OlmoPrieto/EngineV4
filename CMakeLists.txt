@@ -209,6 +209,9 @@ add_library(engine_core STATIC
   src/physics/EPA.cpp
   src/physics/GJK.cpp
   src/physics/Narrowphase.cpp
+  src/physics/PhysicsBody.cpp
+  src/physics/PhysicsWorld.cpp
+  src/physics/RigidBodyPool.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
@@ -528,5 +531,9 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_epa physics_EPA_tests
     tests/physics/test_epa.cpp
+  )
+
+  engine_add_test(test_physics_world physics_world_tests
+    tests/physics/test_physics_world.cpp
   )
 endif()

@@ -45,6 +45,15 @@ void RegisterSceneComponents(ecs::CRegistry& _rRegistry)
           ECS_FIELD(Light, m_bCastShadows, ecs::EFieldType::Bool),
       });
 
+  _rRegistry.RegisterComponent<RigidBody>(
+      "RigidBody",
+      {
+          ECS_FIELD(RigidBody, m_hBody, ecs::EFieldType::Handle32),
+          ECS_FIELD(RigidBody, m_bSyncToTransform, ecs::EFieldType::Bool),
+          ECS_FIELD(RigidBody, m_bSyncFromTransform, ecs::EFieldType::Bool),
+          ECS_FIELD(RigidBody, m_bInterpolate, ecs::EFieldType::Bool),
+      });
+
   _rRegistry.RegisterComponent<ParticleEmitter>(
       "ParticleEmitter",
       {
