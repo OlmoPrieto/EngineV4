@@ -206,5 +206,7 @@ namespace render
     bool m_bInitialized = false;
     bool m_bViewportInitFailed = false;
     bool m_bUseMaterialPipeline = false;
+    bool m_bViewportCanvasHovered = false;
+    bool m_bViewportDragging = false;
   };
 } // namespace render

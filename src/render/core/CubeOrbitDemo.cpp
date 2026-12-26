@@ -333,6 +333,8 @@ namespace render
     InitializeDemoScene();
 
     m_uDrawCount = 0;
+    m_bViewportCanvasHovered = false;
+    m_bViewportDragging = false;
     m_bInitialized = true;
     return true;
   }
@@ -438,6 +440,8 @@ namespace render
     m_uIndexCount = 0;
     m_bInitialized = false;
     m_bUseMaterialPipeline = false;
+    m_bViewportCanvasHovered = false;
+    m_bViewportDragging = false;
   }
 
   void CCubeOrbitDemo::RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj)
@@ -539,8 +543,13 @@ namespace render
 
     if (bUseViewport)
     {
+      const ImGuiWindowFlags iViewportFlags =
+          (m_bViewportCanvasHovered || m_bViewportDragging || m_oTransformGizmo.IsUsing() || m_oTransformGizmo.IsOver())
+              ? ImGuiWindowFlags_NoMove
+              : ImGuiWindowFlags_None;
+      m_bViewportCanvasHovered = false;
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-      if (ImGui::Begin("Viewport"))
+      if (ImGui::Begin("Viewport", nullptr, iViewportFlags))
       {
         m_oTransformGizmo.DrawToolbar(m_oGizmoState, true);
 
@@ -563,7 +572,7 @@ namespace render
                 v2Cursor,
                 ImVec2(v2Cursor.x + v2Avail.x, v2Cursor.y + v2Avail.y));
           }
-          ImGui::InvisibleButton("##ViewportCanvas", v2Avail, ImGuiButtonFlags_MouseButtonLeft);
+          ImGui::Dummy(v2Avail);
 
           const float fViewportAspect = v2Avail.x / v2Avail.y;
           const core::math::Mat4 m4View = m_oCamera.GetViewMatrix();
@@ -581,9 +590,27 @@ namespace render
               m4GizmoProj,
               oGizmoRect);
 
+          const bool bCanvasHovered =
+              ImGui::IsWindowHovered(ImGuiHoveredFlags_None) &&
+              ImGui::IsMouseHoveringRect(v2Cursor, ImVec2(v2Cursor.x + v2Avail.x, v2Cursor.y + v2Avail.y));
+          m_bViewportCanvasHovered = bCanvasHovered;
+
           const bool bGizmoBlocksCamera = m_oTransformGizmo.IsUsing() || m_oTransformGizmo.IsOver();
-          bViewportActive = ImGui::IsItemActive() && !bGizmoBlocksCamera;
+          if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || bGizmoBlocksCamera)
+            m_bViewportDragging = false;
+          else if (bCanvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            m_bViewportDragging = true;
+
+          bViewportActive = m_bViewportDragging && !bGizmoBlocksCamera;
         }
+        else
+        {
+          m_bViewportDragging = false;
+        }
+      }
+      else
+      {
+        m_bViewportDragging = false;
       }
       ImGui::End();
       ImGui::PopStyleVar();

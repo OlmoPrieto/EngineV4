@@ -14,6 +14,7 @@
 #include "scene/Transform.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "ImGuizmo.h"
 
 #include <catch2/catch_approx.hpp>
@@ -342,6 +343,107 @@ TEST_CASE("CCubeOrbitDemo runs ImGuizmo toolbar and manipulator headless across 
 
   CHECK(oImGuiPass.GetRenderedFrameCount() == 6u);
   CHECK(oDemo.GetDrawCount() >= 6u);
+
+  oDemo.Shutdown(*pDevice);
+  oImGuiPass.Shutdown(*pDevice);
+  pDevice->Shutdown();
+}
+
+TEST_CASE("CCubeOrbitDemo ImGuizmo drag translates, rotates, and scales selected cube", "[editor][gizmo][headless]")
+{
+  auto pDevice = render::CreateHeadlessDevice();
+  REQUIRE(pDevice != nullptr);
+  render::WindowDesc oWin{};
+  oWin.width = 1280;
+  oWin.height = 720;
+  REQUIRE(pDevice->Initialize(oWin));
+
+  render::CImGuiPass oImGuiPass;
+  render::SImGuiPassConfig oImGuiCfg{};
+  oImGuiCfg.m_pIniFilename = "";
+  REQUIRE(oImGuiPass.Initialize(*pDevice, oImGuiCfg));
+
+  render::CCubeOrbitDemo oDemo;
+  REQUIRE(oDemo.Initialize(*pDevice, render::Backend::Headless));
+  oDemo.GetCamera().SetAutoOrbitEnabled(false);
+
+  const ecs::Entity hSelected = oDemo.GetEditorState().GetSelectedEntity();
+  REQUIRE(hSelected.IsValid());
+
+  auto StepFrame = [&]() {
+    REQUIRE(pDevice->BeginFrame(render::Color{24, 28, 38, 255}));
+    REQUIRE(oDemo.RenderFrame(*pDevice, 1.0f / 60.0f, &oImGuiPass));
+    pDevice->EndFrame();
+  };
+
+  // Warm up one frame so Viewport window exists, then size it large enough for the 3D canvas and gizmo.
+  StepFrame();
+  ImGuiWindow* pViewport = ImGui::FindWindowByName("Viewport");
+  REQUIRE(pViewport != nullptr);
+  ImGui::SetWindowPos(pViewport, ImVec2(20.0f, 20.0f));
+  ImGui::SetWindowSize(pViewport, ImVec2(800.0f, 600.0f));
+  StepFrame();
+  StepFrame();
+
+  const float fCenterX = 0.5f * (pViewport->InnerRect.Min.x + pViewport->InnerRect.Max.x);
+  const float fCenterY = 0.5f * (pViewport->InnerRect.Min.y + 48.0f + pViewport->InnerRect.Max.y);
+
+  auto DragGizmoAndVerify = [&](editor::EGizmoOperation _eOp) {
+    oDemo.GetGizmoState().SetOperation(_eOp);
+    oDemo.GetGizmoState().SetSnapEnabled(false);
+    StepFrame();
+
+    ImGuiIO& rIo = ImGui::GetIO();
+    float fHitX = fCenterX;
+    float fHitY = fCenterY;
+    bool bFoundHit = false;
+
+    for (int iDy = -48; iDy <= 48 && !bFoundHit; iDy += 8)
+    {
+      for (int iDx = -48; iDx <= 48 && !bFoundHit; iDx += 8)
+      {
+        fHitX = fCenterX + static_cast<float>(iDx);
+        fHitY = fCenterY + static_cast<float>(iDy);
+        rIo.AddMousePosEvent(fHitX, fHitY);
+        StepFrame();
+        StepFrame();
+        if (oDemo.GetTransformGizmo().IsOver())
+        {
+          bFoundHit = true;
+        }
+      }
+    }
+    REQUIRE(bFoundHit);
+
+    rIo.AddMouseButtonEvent(0, true);
+    StepFrame();
+    CHECK(oDemo.GetTransformGizmo().IsUsing());
+
+    rIo.AddMousePosEvent(fHitX + 45.0f, fHitY - 30.0f);
+    StepFrame();
+    CHECK(oDemo.GetTransformGizmo().IsUsing());
+
+    rIo.AddMouseButtonEvent(0, false);
+    StepFrame();
+    CHECK_FALSE(oDemo.GetTransformGizmo().IsUsing());
+  };
+
+  // 1. Translate
+  DragGizmoAndVerify(editor::EGizmoOperation::Translate);
+  const scene::Transform* pTr = oDemo.GetRegistry().TryGet<scene::Transform>(hSelected);
+  REQUIRE(pTr != nullptr);
+  const float fPosMoved = pTr->m_v3LocalPosition.Length();
+  CHECK(fPosMoved > 1.0e-3f);
+
+  // 2. Rotate
+  DragGizmoAndVerify(editor::EGizmoOperation::Rotate);
+  const float fRotDot = std::fabs(core::math::Dot(pTr->m_qLocalRotation, core::math::Quat::Identity()));
+  CHECK(fRotDot < 0.9999f);
+
+  // 3. Scale
+  DragGizmoAndVerify(editor::EGizmoOperation::Scale);
+  const float fScaleDelta = (pTr->m_v3LocalScale - core::math::Vec3(1.0f, 1.0f, 1.0f)).Length();
+  CHECK(fScaleDelta > 1.0e-3f);
 
   oDemo.Shutdown(*pDevice);
   oImGuiPass.Shutdown(*pDevice);
