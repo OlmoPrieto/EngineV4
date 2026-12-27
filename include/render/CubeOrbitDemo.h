@@ -86,6 +86,11 @@ namespace render
     bool m_bAutoOrbitEnabled = true;
     bool m_bDragging = false;
     Vec2 m_v2LastMouse{};
+    bool m_bTouchDragging = false;
+    std::int64_t m_iActiveTouchId = -1;
+    Vec2 m_v2LastTouch{};
+    bool m_bPinching = false;
+    float m_fLastPinchDistance = 0.0f;
   };
 
   // Minimal 3D cube + orbital camera demo executed through CRenderGraph (F0-05 DoD).

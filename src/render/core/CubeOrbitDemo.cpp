@@ -139,22 +139,67 @@ namespace render
     const float fClampedDt = std::max(0.0f, std::min(fDeltaSeconds, 0.1f));
     bool bManualOrbit = false;
 
-    if (bAllowMouseInput && oDevice.IsMouseButtonDown(MouseButton::Left))
+    const std::size_t uTouchCount = bAllowMouseInput ? oDevice.GetTouchCount() : 0u;
+    if (uTouchCount >= 2u)
     {
-      const Vec2 v2Mouse = oDevice.GetMousePosition();
-      if (m_bDragging)
+      m_bDragging = false;
+      m_bTouchDragging = false;
+      m_iActiveTouchId = -1;
+
+      const TouchPoint oTouch0 = oDevice.GetTouch(0u);
+      const TouchPoint oTouch1 = oDevice.GetTouch(1u);
+      const float fDx = oTouch1.position.x - oTouch0.position.x;
+      const float fDy = oTouch1.position.y - oTouch0.position.y;
+      const float fPinchDist = std::sqrt(fDx * fDx + fDy * fDy);
+      if (m_bPinching && fPinchDist > 1.0f && m_fLastPinchDistance > 1.0f)
+        SetDistance(m_fDistance - (fPinchDist - m_fLastPinchDistance) * 0.02f);
+
+      m_bPinching = true;
+      m_fLastPinchDistance = fPinchDist;
+      bManualOrbit = true;
+    }
+    else if (uTouchCount == 1u)
+    {
+      m_bDragging = false;
+      m_bPinching = false;
+      m_fLastPinchDistance = 0.0f;
+
+      const TouchPoint oTouch = oDevice.GetTouch(0u);
+      if (m_bTouchDragging && m_iActiveTouchId == oTouch.id)
       {
-        const float fDx = v2Mouse.x - m_v2LastMouse.x;
-        const float fDy = v2Mouse.y - m_v2LastMouse.y;
+        const float fDx = oTouch.position.x - m_v2LastTouch.x;
+        const float fDy = oTouch.position.y - m_v2LastTouch.y;
         Orbit(-fDx * 0.008f, fDy * 0.008f);
       }
-      m_bDragging = true;
-      m_v2LastMouse = v2Mouse;
+      m_bTouchDragging = true;
+      m_iActiveTouchId = oTouch.id;
+      m_v2LastTouch = oTouch.position;
       bManualOrbit = true;
     }
     else
     {
-      m_bDragging = false;
+      m_bTouchDragging = false;
+      m_iActiveTouchId = -1;
+      m_bPinching = false;
+      m_fLastPinchDistance = 0.0f;
+
+      if (bAllowMouseInput && oDevice.IsMouseButtonDown(MouseButton::Left))
+      {
+        const Vec2 v2Mouse = oDevice.GetMousePosition();
+        if (m_bDragging)
+        {
+          const float fDx = v2Mouse.x - m_v2LastMouse.x;
+          const float fDy = v2Mouse.y - m_v2LastMouse.y;
+          Orbit(-fDx * 0.008f, fDy * 0.008f);
+        }
+        m_bDragging = true;
+        m_v2LastMouse = v2Mouse;
+        bManualOrbit = true;
+      }
+      else
+      {
+        m_bDragging = false;
+      }
     }
 
     if (bAllowKeyboardInput && oDevice.IsKeyDown(Key::Left))

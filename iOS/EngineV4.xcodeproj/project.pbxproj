@@ -53,6 +53,35 @@
 		A10000000000000000000053 /* RenderGraph.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000053 /* RenderGraph.cpp */; };
 		A10000000000000000000054 /* AssetManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000054 /* AssetManager.cpp */; };
 		A10000000000000000000055 /* AssetTypes.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000055 /* AssetTypes.cpp */; };
+		A10000000000000000000056 /* PbrSphereDemo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000056 /* PbrSphereDemo.cpp */; };
+		A10000000000000000000057 /* PbrPass.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000057 /* PbrPass.cpp */; };
+		A10000000000000000000058 /* ShadowPass.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000058 /* ShadowPass.cpp */; };
+		A10000000000000000000059 /* LightSyncSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000059 /* LightSyncSystem.cpp */; };
+		A1000000000000000000005A /* MaterialBindlessSystem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005A /* MaterialBindlessSystem.cpp */; };
+		A1000000000000000000005B /* Viewport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005B /* Viewport.cpp */; };
+		A1000000000000000000005C /* ImGuiPass.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005C /* ImGuiPass.cpp */; };
+		A1000000000000000000005D /* MaterialAsset.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005D /* MaterialAsset.cpp */; };
+		A1000000000000000000005E /* MaterialLoader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005E /* MaterialLoader.cpp */; };
+		A1000000000000000000005F /* TextureAsset.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005F /* TextureAsset.cpp */; };
+		A10000000000000000000060 /* TextureLoader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* TextureLoader.cpp */; };
+		A10000000000000000000061 /* MeshAsset.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* MeshAsset.cpp */; };
+		A10000000000000000000062 /* SceneSerializer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000062 /* SceneSerializer.cpp */; };
+		A10000000000000000000063 /* EditorContext.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000063 /* EditorContext.cpp */; };
+		A10000000000000000000064 /* HierarchyPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000064 /* HierarchyPanel.cpp */; };
+		A10000000000000000000065 /* InspectorPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000065 /* InspectorPanel.cpp */; };
+		A10000000000000000000066 /* MaterialEditorContext.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000066 /* MaterialEditorContext.cpp */; };
+		A10000000000000000000067 /* MaterialEditorPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000067 /* MaterialEditorPanel.cpp */; };
+		A10000000000000000000068 /* ReflectionInspector.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000068 /* ReflectionInspector.cpp */; };
+		A10000000000000000000069 /* TransformGizmo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000069 /* TransformGizmo.cpp */; };
+		A1000000000000000000006A /* TransformGizmoContext.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006A /* TransformGizmoContext.cpp */; };
+		A1000000000000000000006B /* ViewportPicking.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006B /* ViewportPicking.cpp */; };
+		A1000000000000000000006C /* imgui.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006C /* imgui.cpp */; };
+		A1000000000000000000006D /* imgui_demo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006D /* imgui_demo.cpp */; };
+		A1000000000000000000006E /* imgui_draw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006E /* imgui_draw.cpp */; };
+		A1000000000000000000006F /* imgui_tables.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006F /* imgui_tables.cpp */; };
+		A10000000000000000000070 /* imgui_widgets.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000070 /* imgui_widgets.cpp */; };
+		A10000000000000000000071 /* imgui_impl_metal.mm in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000071 /* imgui_impl_metal.mm */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
+		A10000000000000000000072 /* ImGuizmo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000072 /* ImGuizmo.cpp */; };
 		A10000000000000000000020 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000020 /* assets */; };
 		A10000000000000000000030 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* Foundation.framework */; };
 		A10000000000000000000031 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031 /* Metal.framework */; };
@@ -109,6 +138,35 @@
 		A20000000000000000000053 /* RenderGraph.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = RenderGraph.cpp; path = ../src/render/core/RenderGraph.cpp; sourceTree = "<group>"; };
 		A20000000000000000000054 /* AssetManager.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = AssetManager.cpp; path = ../src/assets/AssetManager.cpp; sourceTree = "<group>"; };
 		A20000000000000000000055 /* AssetTypes.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = AssetTypes.cpp; path = ../src/assets/AssetTypes.cpp; sourceTree = "<group>"; };
+		A20000000000000000000056 /* PbrSphereDemo.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = PbrSphereDemo.cpp; path = ../src/render/core/PbrSphereDemo.cpp; sourceTree = "<group>"; };
+		A20000000000000000000057 /* PbrPass.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = PbrPass.cpp; path = ../src/render/core/PbrPass.cpp; sourceTree = "<group>"; };
+		A20000000000000000000058 /* ShadowPass.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ShadowPass.cpp; path = ../src/render/core/ShadowPass.cpp; sourceTree = "<group>"; };
+		A20000000000000000000059 /* LightSyncSystem.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = LightSyncSystem.cpp; path = ../src/render/core/LightSyncSystem.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005A /* MaterialBindlessSystem.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MaterialBindlessSystem.cpp; path = ../src/render/core/MaterialBindlessSystem.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005B /* Viewport.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = Viewport.cpp; path = ../src/render/core/Viewport.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005C /* ImGuiPass.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ImGuiPass.cpp; path = ../src/render/core/ImGuiPass.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005D /* MaterialAsset.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MaterialAsset.cpp; path = ../src/assets/MaterialAsset.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005E /* MaterialLoader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MaterialLoader.cpp; path = ../src/assets/MaterialLoader.cpp; sourceTree = "<group>"; };
+		A2000000000000000000005F /* TextureAsset.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = TextureAsset.cpp; path = ../src/assets/TextureAsset.cpp; sourceTree = "<group>"; };
+		A20000000000000000000060 /* TextureLoader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = TextureLoader.cpp; path = ../src/assets/TextureLoader.cpp; sourceTree = "<group>"; };
+		A20000000000000000000061 /* MeshAsset.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MeshAsset.cpp; path = ../src/assets/MeshAsset.cpp; sourceTree = "<group>"; };
+		A20000000000000000000062 /* SceneSerializer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = SceneSerializer.cpp; path = ../src/scene/SceneSerializer.cpp; sourceTree = "<group>"; };
+		A20000000000000000000063 /* EditorContext.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = EditorContext.cpp; path = ../src/editor/EditorContext.cpp; sourceTree = "<group>"; };
+		A20000000000000000000064 /* HierarchyPanel.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = HierarchyPanel.cpp; path = ../src/editor/HierarchyPanel.cpp; sourceTree = "<group>"; };
+		A20000000000000000000065 /* InspectorPanel.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = InspectorPanel.cpp; path = ../src/editor/InspectorPanel.cpp; sourceTree = "<group>"; };
+		A20000000000000000000066 /* MaterialEditorContext.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MaterialEditorContext.cpp; path = ../src/editor/MaterialEditorContext.cpp; sourceTree = "<group>"; };
+		A20000000000000000000067 /* MaterialEditorPanel.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MaterialEditorPanel.cpp; path = ../src/editor/MaterialEditorPanel.cpp; sourceTree = "<group>"; };
+		A20000000000000000000068 /* ReflectionInspector.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ReflectionInspector.cpp; path = ../src/editor/ReflectionInspector.cpp; sourceTree = "<group>"; };
+		A20000000000000000000069 /* TransformGizmo.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = TransformGizmo.cpp; path = ../src/editor/TransformGizmo.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006A /* TransformGizmoContext.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = TransformGizmoContext.cpp; path = ../src/editor/TransformGizmoContext.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006B /* ViewportPicking.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ViewportPicking.cpp; path = ../src/editor/ViewportPicking.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006C /* imgui.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui.cpp; path = ../dependencies/imgui/imgui.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006D /* imgui_demo.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_demo.cpp; path = ../dependencies/imgui/imgui_demo.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006E /* imgui_draw.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_draw.cpp; path = ../dependencies/imgui/imgui_draw.cpp; sourceTree = "<group>"; };
+		A2000000000000000000006F /* imgui_tables.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_tables.cpp; path = ../dependencies/imgui/imgui_tables.cpp; sourceTree = "<group>"; };
+		A20000000000000000000070 /* imgui_widgets.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_widgets.cpp; path = ../dependencies/imgui/imgui_widgets.cpp; sourceTree = "<group>"; };
+		A20000000000000000000071 /* imgui_impl_metal.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = imgui_impl_metal.mm; path = ../dependencies/imgui/backends/imgui_impl_metal.mm; sourceTree = "<group>"; };
+		A20000000000000000000072 /* ImGuizmo.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ImGuizmo.cpp; path = ../dependencies/ImGuizmo/src/ImGuizmo.cpp; sourceTree = "<group>"; };
 		A20000000000000000000020 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = assets; path = ../assets; sourceTree = "<group>"; };
 		A20000000000000000000030 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		A20000000000000000000031 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
@@ -176,6 +234,13 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000052 /* CubeOrbitDemo.cpp */,
+				A20000000000000000000056 /* PbrSphereDemo.cpp */,
+				A20000000000000000000057 /* PbrPass.cpp */,
+				A20000000000000000000058 /* ShadowPass.cpp */,
+				A20000000000000000000059 /* LightSyncSystem.cpp */,
+				A2000000000000000000005A /* MaterialBindlessSystem.cpp */,
+				A2000000000000000000005B /* Viewport.cpp */,
+				A2000000000000000000005C /* ImGuiPass.cpp */,
 				A2000000000000000000000A /* RenderAPI.cpp */,
 				A2000000000000000000000B /* RenderDevice.cpp */,
 				A20000000000000000000053 /* RenderGraph.cpp */,
@@ -210,6 +275,28 @@
 				A20000000000000000000051 /* NullAudioBackend.cpp */,
 				A20000000000000000000054 /* AssetManager.cpp */,
 				A20000000000000000000055 /* AssetTypes.cpp */,
+				A2000000000000000000005D /* MaterialAsset.cpp */,
+				A2000000000000000000005E /* MaterialLoader.cpp */,
+				A2000000000000000000005F /* TextureAsset.cpp */,
+				A20000000000000000000060 /* TextureLoader.cpp */,
+				A20000000000000000000061 /* MeshAsset.cpp */,
+				A20000000000000000000062 /* SceneSerializer.cpp */,
+				A20000000000000000000063 /* EditorContext.cpp */,
+				A20000000000000000000064 /* HierarchyPanel.cpp */,
+				A20000000000000000000065 /* InspectorPanel.cpp */,
+				A20000000000000000000066 /* MaterialEditorContext.cpp */,
+				A20000000000000000000067 /* MaterialEditorPanel.cpp */,
+				A20000000000000000000068 /* ReflectionInspector.cpp */,
+				A20000000000000000000069 /* TransformGizmo.cpp */,
+				A2000000000000000000006A /* TransformGizmoContext.cpp */,
+				A2000000000000000000006B /* ViewportPicking.cpp */,
+				A2000000000000000000006C /* imgui.cpp */,
+				A2000000000000000000006D /* imgui_demo.cpp */,
+				A2000000000000000000006E /* imgui_draw.cpp */,
+				A2000000000000000000006F /* imgui_tables.cpp */,
+				A20000000000000000000070 /* imgui_widgets.cpp */,
+				A20000000000000000000071 /* imgui_impl_metal.mm */,
+				A20000000000000000000072 /* ImGuizmo.cpp */,
 			);
 			name = Core;
 			sourceTree = "<group>";
@@ -370,6 +457,35 @@
 				A10000000000000000000053 /* RenderGraph.cpp in Sources */,
 				A10000000000000000000054 /* AssetManager.cpp in Sources */,
 				A10000000000000000000055 /* AssetTypes.cpp in Sources */,
+				A10000000000000000000056 /* PbrSphereDemo.cpp in Sources */,
+				A10000000000000000000057 /* PbrPass.cpp in Sources */,
+				A10000000000000000000058 /* ShadowPass.cpp in Sources */,
+				A10000000000000000000059 /* LightSyncSystem.cpp in Sources */,
+				A1000000000000000000005A /* MaterialBindlessSystem.cpp in Sources */,
+				A1000000000000000000005B /* Viewport.cpp in Sources */,
+				A1000000000000000000005C /* ImGuiPass.cpp in Sources */,
+				A1000000000000000000005D /* MaterialAsset.cpp in Sources */,
+				A1000000000000000000005E /* MaterialLoader.cpp in Sources */,
+				A1000000000000000000005F /* TextureAsset.cpp in Sources */,
+				A10000000000000000000060 /* TextureLoader.cpp in Sources */,
+				A10000000000000000000061 /* MeshAsset.cpp in Sources */,
+				A10000000000000000000062 /* SceneSerializer.cpp in Sources */,
+				A10000000000000000000063 /* EditorContext.cpp in Sources */,
+				A10000000000000000000064 /* HierarchyPanel.cpp in Sources */,
+				A10000000000000000000065 /* InspectorPanel.cpp in Sources */,
+				A10000000000000000000066 /* MaterialEditorContext.cpp in Sources */,
+				A10000000000000000000067 /* MaterialEditorPanel.cpp in Sources */,
+				A10000000000000000000068 /* ReflectionInspector.cpp in Sources */,
+				A10000000000000000000069 /* TransformGizmo.cpp in Sources */,
+				A1000000000000000000006A /* TransformGizmoContext.cpp in Sources */,
+				A1000000000000000000006B /* ViewportPicking.cpp in Sources */,
+				A1000000000000000000006C /* imgui.cpp in Sources */,
+				A1000000000000000000006D /* imgui_demo.cpp in Sources */,
+				A1000000000000000000006E /* imgui_draw.cpp in Sources */,
+				A1000000000000000000006F /* imgui_tables.cpp in Sources */,
+				A10000000000000000000070 /* imgui_widgets.cpp in Sources */,
+				A10000000000000000000071 /* imgui_impl_metal.mm in Sources */,
+				A10000000000000000000072 /* ImGuizmo.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -453,6 +569,10 @@
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/../include",
 					"$(SRCROOT)/src",
+					"$(SRCROOT)/../dependencies/json/include",
+					"$(SRCROOT)/../dependencies/imgui",
+					"$(SRCROOT)/../dependencies/imgui/backends",
+					"$(SRCROOT)/../dependencies/ImGuizmo/src",
 				);
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -475,6 +595,10 @@
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/../include",
 					"$(SRCROOT)/src",
+					"$(SRCROOT)/../dependencies/json/include",
+					"$(SRCROOT)/../dependencies/imgui",
+					"$(SRCROOT)/../dependencies/imgui/backends",
+					"$(SRCROOT)/../dependencies/ImGuizmo/src",
 				);
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

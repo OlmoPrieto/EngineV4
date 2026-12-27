@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <unistd.h>
 
 namespace
 {
@@ -147,7 +148,7 @@ namespace
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-  return UIInterfaceOrientationMaskPortrait;
+  return UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
 @end
@@ -185,6 +186,10 @@ namespace
   UIView *pMetalView = pController.view;
   if ([pMetalView isKindOfClass:[EngineV4IOSMetalView class]])
     [(EngineV4IOSMetalView *)pMetalView updateDrawableSize];
+
+  NSString *pResourcePath = [[NSBundle mainBundle] resourcePath];
+  if (pResourcePath)
+    chdir([pResourcePath UTF8String]);
 
   render::SetIOSMetalView((__bridge void *)pMetalView);
 

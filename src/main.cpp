@@ -12,7 +12,11 @@
 
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 #define ENGINEV4_IOS 1
+#ifndef ENGINEV4_IOS_PBR_DEMO
+#define ENGINEV4_IOS_PBR_DEMO 1
+#endif
 #include "IOSPlatform.h"
+#include <cstdio>
 #else
 #define ENGINEV4_IOS 0
 #endif
@@ -41,6 +45,56 @@ namespace
 #endif
 
 #if ENGINEV4_IOS
+#if ENGINEV4_IOS_PBR_DEMO
+  render::CPbrSphereDemo s_oIOSPbrDemo;
+
+  bool InitIOSGame()
+  {
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - PBR Metallic-Roughness Spheres (F3-01)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = false;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, render::Backend::Metal))
+      return false;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    std::string sInitError;
+    if (!s_oIOSPbrDemo.Initialize(oDevice, render::Backend::Metal, "assets", &sInitError))
+    {
+      std::fprintf(stderr, "[PbrDemo] Failed to initialize CPbrSphereDemo: %s\n", sInitError.c_str());
+      render::Shutdown();
+      return false;
+    }
+    return true;
+  }
+
+  bool StepIOSGame()
+  {
+    render::IRenderDevice &oDevice = render::Device();
+    if (oDevice.WindowShouldClose())
+      return false;
+    oDevice.PollEvents();
+    if (oDevice.BeginFrame(render::Color{16, 20, 28, 255}))
+    {
+      s_oIOSPbrDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), nullptr);
+      oDevice.EndFrame();
+    }
+    return true;
+  }
+
+  void ShutdownIOSGame()
+  {
+    if (s_oIOSPbrDemo.IsInitialized())
+      s_oIOSPbrDemo.Shutdown(render::Device());
+    render::Shutdown();
+  }
+#else
   bool InitIOSGame()
   {
     render::SelectBackend(render::Backend::Metal);
@@ -65,6 +119,7 @@ namespace
     oGameManager.Destroy();
     render::Shutdown();
   }
+#endif
 #else
   int RunGame()
   {
