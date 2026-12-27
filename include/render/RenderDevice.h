@@ -237,6 +237,9 @@ namespace render
     virtual void SetPushConstants(const void *, std::uint32_t /*uSize*/)
     {
     }
+    virtual void Draw(const DrawDesc &)
+    {
+    }
     virtual void DrawIndexed(const DrawIndexedDesc &)
     {
     }

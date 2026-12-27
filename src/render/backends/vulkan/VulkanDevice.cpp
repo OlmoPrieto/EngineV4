@@ -2180,6 +2180,20 @@ namespace render
         vkCmdPushConstants(m_activeCommand, m_layout3D, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            uSize, pData);
       }
+      void Draw(const DrawDesc &desc) override
+      {
+        if (!m_scene3DActive || !m_boundPipeline3D || desc.vertexCount == 0 || desc.instanceCount == 0)
+          return;
+        auto vi = m_buffers.find(desc.vertices.buffer.id);
+        if (vi == m_buffers.end() || vi->second.usage != BufferUsage::Vertex ||
+            desc.vertices.offset >= vi->second.size)
+          return;
+        if (!PrepareStorageSet())
+          return;
+        VkDeviceSize vertexOffset = desc.vertices.offset;
+        vkCmdBindVertexBuffers(m_activeCommand, 0, 1, &vi->second.buffer, &vertexOffset);
+        vkCmdDraw(m_activeCommand, desc.vertexCount, desc.instanceCount, desc.firstVertex, 0);
+      }
       void DrawIndexed(const DrawIndexedDesc &desc) override
       {
         if (!m_scene3DActive || !m_boundPipeline3D || desc.indexCount == 0 || desc.instanceCount == 0)
@@ -2955,7 +2969,8 @@ namespace render
         vi.vertexAttributeDescriptionCount = desc.attributeCount;
         vi.pVertexAttributeDescriptions = aAttrs;
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        ia.topology = (desc.topology == PrimitiveTopology::LineList) ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST
+                                                                     : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         vp.viewportCount = 1;
         vp.scissorCount = 1;

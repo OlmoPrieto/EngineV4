@@ -380,7 +380,9 @@ namespace render
       return false;
     }
 
+    (void)m_oDebugLinePass.Initialize(oDevice, eBackend, kDefaultDebugLineMaxSegments);
     InitializeDemoScene();
+    InitializePhysicsSandbox();
 
     m_uDrawCount = 0;
     m_bViewportCanvasHovered = false;
@@ -455,6 +457,211 @@ namespace render
     }
 
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
+  }
+
+  void CCubeOrbitDemo::SetPhysicsDebugEnabled(bool bEnabled) noexcept
+  {
+    m_bPhysicsDebugEnabled = bEnabled;
+    if (bEnabled && !m_bPhysicsSandboxInitialized)
+      InitializePhysicsSandbox();
+  }
+
+  void CCubeOrbitDemo::InitializePhysicsSandbox()
+  {
+    m_oPhysicsWorld.Clear();
+    m_oPhysicsWorld.Reserve(32u);
+
+    // 1. Flat ground floor (top surface at y = 0.0).
+    {
+      physics::SPhysicsBodyDesc oFloorDesc{};
+      oFloorDesc.m_eType = physics::EBodyType::Static;
+      oFloorDesc.m_v3Position = core::math::Vec3(0.0f, -0.25f, 0.0f);
+      oFloorDesc.m_oShape = physics::SBodyShape::MakeBox(core::math::Vec3(10.0f, 0.25f, 6.0f));
+      oFloorDesc.m_oFilter = physics::CollisionFilter::FromLayer(physics::ECollisionLayer::Static);
+      (void)m_oPhysicsWorld.CreateBody(oFloorDesc);
+    }
+
+    // 2. Ascending ramp connecting (x = -1.5, y = 0.0) to (x = 1.5, y = 1.2) (~21.8 deg).
+    const float fRampSpanX = 3.0f;
+    const float fRampRiseY = 1.2f;
+    const float fRampAngle = std::atan2(fRampRiseY, fRampSpanX);
+    const float fRampHalfLen = 0.5f * std::sqrt(fRampSpanX * fRampSpanX + fRampRiseY * fRampRiseY);
+    const float fRampHalfThick = 0.1f;
+    const float fSinA = std::sin(fRampAngle);
+    const float fCosA = std::cos(fRampAngle);
+
+    {
+      physics::SPhysicsBodyDesc oRampUpDesc{};
+      oRampUpDesc.m_eType = physics::EBodyType::Static;
+      oRampUpDesc.m_v3Position =
+          core::math::Vec3(fRampHalfThick * fSinA, 0.5f * fRampRiseY - fRampHalfThick * fCosA, 0.0f);
+      oRampUpDesc.m_qRotation = core::math::Quat::FromAxisAngle(core::math::Vec3::UnitZ(), fRampAngle);
+      oRampUpDesc.m_oShape = physics::SBodyShape::MakeBox(core::math::Vec3(fRampHalfLen, fRampHalfThick, 1.8f));
+      oRampUpDesc.m_oFilter = physics::CollisionFilter::FromLayer(physics::ECollisionLayer::Static);
+      (void)m_oPhysicsWorld.CreateBody(oRampUpDesc);
+    }
+
+    // 3. Raised platform at y = 1.2 spanning x in [1.5, 4.5].
+    {
+      physics::SPhysicsBodyDesc oPlatformDesc{};
+      oPlatformDesc.m_eType = physics::EBodyType::Static;
+      oPlatformDesc.m_v3Position = core::math::Vec3(3.0f, 0.6f, 0.0f);
+      oPlatformDesc.m_oShape = physics::SBodyShape::MakeBox(core::math::Vec3(1.5f, 0.6f, 1.8f));
+      oPlatformDesc.m_oFilter = physics::CollisionFilter::FromLayer(physics::ECollisionLayer::Static);
+      (void)m_oPhysicsWorld.CreateBody(oPlatformDesc);
+    }
+
+    // 4. Descending ramp connecting (x = 4.5, y = 1.2) back to (x = 7.5, y = 0.0).
+    {
+      physics::SPhysicsBodyDesc oRampDownDesc{};
+      oRampDownDesc.m_eType = physics::EBodyType::Static;
+      oRampDownDesc.m_v3Position =
+          core::math::Vec3(6.0f - fRampHalfThick * fSinA, 0.5f * fRampRiseY - fRampHalfThick * fCosA, 0.0f);
+      oRampDownDesc.m_qRotation = core::math::Quat::FromAxisAngle(core::math::Vec3::UnitZ(), -fRampAngle);
+      oRampDownDesc.m_oShape = physics::SBodyShape::MakeBox(core::math::Vec3(fRampHalfLen, fRampHalfThick, 1.8f));
+      oRampDownDesc.m_oFilter = physics::CollisionFilter::FromLayer(physics::ECollisionLayer::Static);
+      (void)m_oPhysicsWorld.CreateBody(oRampDownDesc);
+    }
+
+    // 5. Back wall obstacle for wall-slide demonstration.
+    {
+      physics::SPhysicsBodyDesc oWallDesc{};
+      oWallDesc.m_eType = physics::EBodyType::Static;
+      oWallDesc.m_v3Position = core::math::Vec3(2.0f, 1.0f, -3.2f);
+      oWallDesc.m_oShape = physics::SBodyShape::MakeBox(core::math::Vec3(4.0f, 1.0f, 0.25f));
+      oWallDesc.m_oFilter = physics::CollisionFilter::FromLayer(physics::ECollisionLayer::Static);
+      (void)m_oPhysicsWorld.CreateBody(oWallDesc);
+    }
+
+    physics::SCapsuleControllerConfig oCapCfg{};
+    oCapCfg.m_fRadius = 0.35f;
+    oCapCfg.m_fTotalHeight = 1.6f;
+    oCapCfg.m_fMoveSpeed = 3.2f;
+    m_oCapsuleController.SetConfig(oCapCfg);
+    m_oCapsuleController.SetBasePosition(core::math::Vec3(-4.0f, 0.05f, 0.0f));
+    m_fPatrolDirection = 1.0f;
+    m_v3CapsuleFacing = core::math::Vec3::UnitX();
+    m_bPhysicsSandboxInitialized = true;
+  }
+
+  void CCubeOrbitDemo::StepPhysicsSandbox(IRenderDevice &oDevice, float fDeltaSeconds, bool bAllowKeyboardInput)
+  {
+    if (!m_bPhysicsSandboxInitialized)
+      InitializePhysicsSandbox();
+
+    const float fDt = std::clamp(fDeltaSeconds, 0.0f, 0.05f);
+    if (fDt <= 0.0f)
+      return;
+
+    core::math::Vec3 v3MoveInput = core::math::Vec3::Zero();
+    bool bJump = false;
+    bool bManualKey = false;
+
+    (void)oDevice;
+    if (bAllowKeyboardInput && ImGui::GetCurrentContext() != nullptr)
+    {
+      if (ImGui::IsKeyDown(ImGuiKey_W))
+      {
+        v3MoveInput.m_fZ -= 1.0f;
+        bManualKey = true;
+      }
+      if (ImGui::IsKeyDown(ImGuiKey_S))
+      {
+        v3MoveInput.m_fZ += 1.0f;
+        bManualKey = true;
+      }
+      if (ImGui::IsKeyDown(ImGuiKey_A))
+      {
+        v3MoveInput.m_fX -= 1.0f;
+        bManualKey = true;
+      }
+      if (ImGui::IsKeyDown(ImGuiKey_D))
+      {
+        v3MoveInput.m_fX += 1.0f;
+        bManualKey = true;
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Space))
+      {
+        bJump = true;
+        bManualKey = true;
+      }
+    }
+
+    if (bManualKey)
+    {
+      m_bPhysicsAutoPatrol = false;
+      const float fLen = v3MoveInput.Length();
+      if (fLen > 1e-4f)
+        v3MoveInput = v3MoveInput / fLen;
+    }
+    else if (m_bPhysicsAutoPatrol)
+    {
+      const core::math::Vec3 &v3Pos = m_oCapsuleController.GetBasePosition();
+      if (v3Pos.m_fX >= 8.2f)
+        m_fPatrolDirection = -1.0f;
+      else if (v3Pos.m_fX <= -4.2f)
+        m_fPatrolDirection = 1.0f;
+      v3MoveInput = core::math::Vec3(m_fPatrolDirection, 0.0f, 0.0f);
+    }
+
+    if (v3MoveInput.LengthSquared() > 1e-4f)
+      m_v3CapsuleFacing = v3MoveInput.Normalize();
+
+    const core::math::Vec3 v3DesiredVel = v3MoveInput * m_oCapsuleController.GetConfig().m_fMoveSpeed;
+    (void)m_oCapsuleController.Move(m_oPhysicsWorld, v3DesiredVel, bJump, fDt, physics::SQueryFilter::Default());
+  }
+
+  void CCubeOrbitDemo::BuildPhysicsDebugLines()
+  {
+    m_oDebugDraw.Clear();
+
+    if (m_bDebugDrawGrid)
+      m_oDebugDraw.DrawGrid(10.0f, 1.0f, 0.002f, Color{60, 72, 92, 130});
+
+    // Draw BVH fat AABBs, static world colliders, contacts, and velocities.
+    m_oDebugDraw.DrawPhysicsWorld(m_oPhysicsWorld, m_oPhysicsDebugOptions);
+
+    // Draw the walking character capsule collider and its tight world AABB.
+    const physics::SCapsule oCapsule = m_oCapsuleController.GetWorldCapsule();
+    if (m_oPhysicsDebugOptions.m_bDrawColliders)
+    {
+      const Color oCapColor =
+          m_oCapsuleController.IsGrounded() ? Color{95, 255, 130, 255} : Color{255, 215, 70, 255};
+      m_oDebugDraw.DrawCapsule(oCapsule, oCapColor, 16u);
+    }
+    if (m_oPhysicsDebugOptions.m_bDrawBroadphaseAABBs)
+    {
+      m_oDebugDraw.DrawAABB(oCapsule.ComputeBounds(), Color{255, 210, 80, 180});
+    }
+
+    if (m_bDebugDrawVectors)
+    {
+      const core::math::Vec3 v3Center = m_oCapsuleController.GetCenterPosition();
+      const core::math::Vec3 &v3Vel = m_oCapsuleController.GetVelocity();
+      if (v3Vel.LengthSquared() > 1e-4f)
+        m_oDebugDraw.DrawVector(v3Center, v3Vel * 0.35f, Color{90, 175, 255, 255}, 0.22f);
+
+      if (m_oCapsuleController.IsGrounded())
+      {
+        m_oDebugDraw.DrawVector(m_oCapsuleController.GetGroundPoint(),
+                                m_oCapsuleController.GetGroundNormal() * 0.75f,
+                                Color{255, 85, 180, 255}, 0.22f);
+      }
+
+      // Forward look-ahead raycast probe from capsule chest.
+      const physics::SRay oProbeRay(v3Center, m_v3CapsuleFacing, 3.0f);
+      physics::SRaycastHit oRayHit{};
+      if (m_oPhysicsWorld.Raycast(oProbeRay, oRayHit))
+      {
+        (void)m_oDebugDraw.DrawLine(oProbeRay.m_v3Origin, oRayHit.m_v3Point, Color{255, 90, 90, 255});
+        m_oDebugDraw.DrawVector(oRayHit.m_v3Point, oRayHit.m_v3Normal * 0.5f, Color{255, 180, 70, 255}, 0.25f);
+      }
+      else
+      {
+        (void)m_oDebugDraw.DrawLine(oProbeRay.m_v3Origin, oProbeRay.PointAt(oProbeRay.m_fMaxDistance),
+                                    Color{150, 220, 255, 160});
+      }
+    }
   }
 
   bool CCubeOrbitDemo::SaveSceneToFile(const char *_szPath)
@@ -542,6 +749,11 @@ namespace render
     m_oMaterialContext.BindAssetManager(nullptr);
     if (m_oViewport.IsInitialized())
       m_oViewport.Shutdown(oDevice);
+    if (m_oDebugLinePass.IsInitialized())
+      m_oDebugLinePass.Shutdown(oDevice);
+    m_oDebugDraw.Clear();
+    m_oPhysicsWorld.Clear();
+    m_bPhysicsSandboxInitialized = false;
     m_bViewportInitFailed = false;
     m_oRenderGraph.ReleaseTransientResources(oDevice);
     m_oRenderGraph.Reset();
@@ -709,6 +921,12 @@ namespace render
           else
             ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.0f), "%s", m_sSceneStatus.c_str());
         }
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Physics Debug", &m_bPhysicsDebugEnabled))
+        {
+          if (m_bPhysicsDebugEnabled && !m_bPhysicsSandboxInitialized)
+            InitializePhysicsSandbox();
+        }
         ImGui::Unindent(4.0f);
 
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
@@ -860,6 +1078,31 @@ namespace render
       m_oHierarchyPanel.Draw(m_oRegistry, m_oEditorState);
       m_oInspectorPanel.Draw(m_oRegistry, m_oEditorState, "Inspector", &m_oMaterialContext);
       m_oMaterialEditorPanel.Draw(m_oMaterialContext, &m_oRegistry, &m_oEditorState);
+
+      if (m_bPhysicsDebugEnabled && ImGui::Begin("Physics Debug (F4-05b)"))
+      {
+        ImGui::Checkbox("Auto Patrol (Floor & Ramps)", &m_bPhysicsAutoPatrol);
+        ImGui::Checkbox("Draw BVH AABBs", &m_oPhysicsDebugOptions.m_bDrawBroadphaseAABBs);
+        ImGui::Checkbox("Draw Colliders", &m_oPhysicsDebugOptions.m_bDrawColliders);
+        ImGui::Checkbox("Draw Vectors & Raycast", &m_bDebugDrawVectors);
+        ImGui::Checkbox("Draw Reference Grid", &m_bDebugDrawGrid);
+        bool bDepthTest = m_oDebugLinePass.IsDepthTestEnabled();
+        if (ImGui::Checkbox("Depth Test (Reverse-Z)", &bDepthTest))
+          m_oDebugLinePass.SetDepthTestEnabled(bDepthTest);
+        if (ImGui::Button("Reset Capsule"))
+          InitializePhysicsSandbox();
+
+        const core::math::Vec3 &v3Pos = m_oCapsuleController.GetBasePosition();
+        const core::math::Vec3 &v3Normal = m_oCapsuleController.GetGroundNormal();
+        ImGui::Separator();
+        ImGui::Text("Capsule Base: (%.2f, %.2f, %.2f)", v3Pos.m_fX, v3Pos.m_fY, v3Pos.m_fZ);
+        ImGui::Text("Grounded: %s", m_oCapsuleController.IsGrounded() ? "Yes" : "No");
+        ImGui::Text("Ground Normal: (%.2f, %.2f, %.2f)", v3Normal.m_fX, v3Normal.m_fY, v3Normal.m_fZ);
+        ImGui::Text("Debug Segments: %u", m_oDebugDraw.GetSegmentCount());
+        ImGui::TextDisabled("Controls: WASD move, Space jump");
+      }
+      if (m_bPhysicsDebugEnabled)
+        ImGui::End();
     }
 
     m_oTransformHierarchy.UpdateWorldTransforms(m_oRegistry);
@@ -871,6 +1114,13 @@ namespace render
     const bool bAllowKeyboardInput = !bImGuiFrameStarted || !pImGuiPass->WantCaptureKeyboard();
     m_oCamera.Update(fDeltaSeconds, oDevice, bAllowMouseInput, bAllowKeyboardInput);
 
+    const bool bRunDebugLinesPass = m_bPhysicsDebugEnabled && m_oDebugLinePass.IsInitialized();
+    if (bRunDebugLinesPass)
+    {
+      StepPhysicsSandbox(oDevice, fDeltaSeconds, bAllowKeyboardInput);
+      BuildPhysicsDebugLines();
+    }
+
     m_oRenderGraph.Reset();
     const RGResourceHandle hBackbuffer =
         m_oRenderGraph.ImportBackbuffer("Backbuffer", EResourceState::Present, EResourceState::Present);
@@ -880,10 +1130,23 @@ namespace render
     {
       // Applies a pending resize BEFORE the graph is built; the old target is retired by the backend.
       m_oViewport.BeginFrame(oDevice);
+      RGResourceHandle hViewportDepth{};
+      const EStoreOp eDepthStore = bRunDebugLinesPass ? EStoreOp::Store : EStoreOp::DontCare;
       hViewportColor = m_oViewport.AddToRenderGraph(
-          m_oRenderGraph, [this](IRenderDevice &oDev, const CRGPassContext &, const CViewport::SPassInfo &oInfo) {
+          m_oRenderGraph,
+          [this](IRenderDevice &oDev, const CRGPassContext &, const CViewport::SPassInfo &oInfo) {
             RecordCube(oDev, m_oCamera.GetViewProjectionMatrix(oInfo.m_fAspect));
-          });
+          },
+          "OffscreenViewport",
+          eDepthStore,
+          &hViewportDepth);
+
+      if (bRunDebugLinesPass && hViewportColor)
+      {
+        m_oDebugLinePass.SetViewProjection(m_oCamera.GetViewProjectionMatrix(m_oViewport.GetAspect()));
+        m_oDebugLinePass.AddToRenderGraph(m_oRenderGraph, hViewportColor, hViewportDepth, m_oDebugDraw,
+                                          "DebugLinesPass", EStoreOp::DontCare);
+      }
     }
     else
     {
@@ -894,14 +1157,22 @@ namespace render
       const core::math::Mat4 m4ViewProj = m_oCamera.GetViewProjectionMatrix(fAspect);
       const RGResourceHandle hDepth =
           m_oRenderGraph.ImportDepthTexture("MainDepth", {}, EResourceState::Undefined, EResourceState::Undefined);
+      const EStoreOp eDepthStore = bRunDebugLinesPass ? EStoreOp::Store : EStoreOp::DontCare;
 
       m_oRenderGraph.AddPass(
           "Main3DCubePass",
-          [hBackbuffer, hDepth](CRGPassBuilder &oBuilder) {
+          [hBackbuffer, hDepth, eDepthStore](CRGPassBuilder &oBuilder) {
             oBuilder.WriteColor(hBackbuffer, ELoadOp::Clear, Color{24, 28, 38, 255}, EStoreOp::Store);
-            oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, EStoreOp::DontCare);
+            oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, eDepthStore);
           },
           [this, m4ViewProj](IRenderDevice &oDev, const CRGPassContext &) { RecordCube(oDev, m4ViewProj); });
+
+      if (bRunDebugLinesPass)
+      {
+        m_oDebugLinePass.SetViewProjection(m4ViewProj);
+        m_oDebugLinePass.AddToRenderGraph(m_oRenderGraph, hBackbuffer, hDepth, m_oDebugDraw, "DebugLinesPass",
+                                          EStoreOp::DontCare);
+      }
     }
 
     if (bImGuiFrameStarted)

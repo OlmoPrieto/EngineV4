@@ -139,7 +139,7 @@ namespace
     render::Shutdown();
     return 0;
   }
-  int RunCubeOrbitDemo(render::Backend eBackend, bool bEnableImGui = false)
+  int RunCubeOrbitDemo(render::Backend eBackend, bool bEnableImGui = false, bool bEnablePhysicsDebug = false)
   {
 #ifndef __ANDROID__
     SetProjectWorkingDirectory();
@@ -147,7 +147,7 @@ namespace
     render::WindowDesc oWindowDesc{};
     oWindowDesc.width = 1280;
     oWindowDesc.height = 720;
-    oWindowDesc.title = bEnableImGui ? "EngineV4 - Editor (Viewport + Hierarchy + Inspector)"
+    oWindowDesc.title = bEnableImGui ? "EngineV4 - Editor (Viewport + Hierarchy + Inspector + Physics Debug)"
                                      : "EngineV4 - RenderGraph 3D Cube Demo (F0-05)";
     oWindowDesc.resizable = true;
     oWindowDesc.validation = true;
@@ -167,6 +167,15 @@ namespace
 #endif
       render::Shutdown();
       return 1;
+    }
+
+    if (bEnablePhysicsDebug || bEnableImGui)
+    {
+      oDemo.SetPhysicsDebugEnabled(true);
+      oDemo.GetCamera().SetTarget(core::math::Vec3(1.5f, 0.7f, 0.0f));
+      oDemo.GetCamera().SetDistance(12.5f);
+      oDemo.GetCamera().SetAngles(0.35f, 0.35f);
+      oDemo.GetCamera().SetAutoOrbitEnabled(false);
     }
 
     render::CImGuiPass oImGuiPass;
@@ -350,6 +359,7 @@ int main(int argc, char **argv)
   bool bMaterialDemo = false;
   bool bPbrDemo = false;
   bool bImGuiDemo = false;
+  bool bPhysicsDebugDemo = false;
   const char *pDemoMesh = "meshes/cube.obj";
   const char *pDemoMaterial = "materials/default.mat";
   for (int i = 1; i < argc; ++i)
@@ -377,6 +387,12 @@ int main(int argc, char **argv)
     {
       bCubeDemo = true;
       bImGuiDemo = true;
+    }
+    else if (std::strcmp(argv[i], "--demo-physics") == 0)
+    {
+      bCubeDemo = true;
+      bImGuiDemo = true;
+      bPhysicsDebugDemo = true;
     }
     else if (std::strcmp(argv[i], "--imgui") == 0)
     {
@@ -410,7 +426,7 @@ int main(int argc, char **argv)
     if (bPbrDemo)
       return RunPbrSphereDemo(eBackend, bImGuiDemo);
     return bMaterialDemo ? RunMaterialMeshDemo(eBackend, pDemoMesh, pDemoMaterial, bImGuiDemo)
-                         : RunCubeOrbitDemo(eBackend, bImGuiDemo);
+                         : RunCubeOrbitDemo(eBackend, bImGuiDemo, bPhysicsDebugDemo);
   }
   render::SelectBackend(eBackend);
   return RunGame();

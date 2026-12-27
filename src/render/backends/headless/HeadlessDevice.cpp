@@ -258,6 +258,14 @@ namespace render
           return {};
         return {++m_uNextId};
       }
+      void Draw(const DrawDesc &oDesc) override
+      {
+        if (!m_bInRenderGraphPass || oDesc.vertexCount == 0u || oDesc.instanceCount == 0u)
+          return;
+        auto it = m_dctBuffers.find(oDesc.vertices.buffer.id);
+        if (it == m_dctBuffers.end() || oDesc.vertices.offset >= it->second.m_vctBytes.size())
+          return;
+      }
       bool BeginScene3D(Color) override
       {
         if (!m_bInFrame || m_bInRenderGraphPass)

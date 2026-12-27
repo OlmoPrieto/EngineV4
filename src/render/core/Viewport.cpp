@@ -101,14 +101,23 @@ namespace render
     return true;
   }
 
-  RGResourceHandle CViewport::AddToRenderGraph(CRenderGraph &oGraph, RecordCallback fnRecord, const char *pPassName)
+  RGResourceHandle CViewport::AddToRenderGraph(CRenderGraph &oGraph, RecordCallback fnRecord, const char *pPassName,
+                                               EStoreOp eDepthStoreOp, RGResourceHandle *pOutDepth)
   {
     if (!m_bInitialized || !m_oTarget)
+    {
+      if (pOutDepth)
+        *pOutDepth = {};
       return {};
+    }
 
     const CRenderGraph::SImportedRenderTarget oImported = oGraph.ImportRenderTarget("ViewportTarget", m_oTarget);
     if (!oImported.m_hColor || !oImported.m_hDepth)
+    {
+      if (pOutDepth)
+        *pOutDepth = {};
       return {};
+    }
 
     SPassInfo oInfo{};
     oInfo.m_iWidth = m_oTarget.m_iWidth;
@@ -117,11 +126,14 @@ namespace render
 
     const RGResourceHandle hColor = oImported.m_hColor;
     const RGResourceHandle hDepth = oImported.m_hDepth;
+    if (pOutDepth)
+      *pOutDepth = hDepth;
+
     oGraph.AddPass(
         pPassName ? pPassName : "OffscreenViewport",
-        [hColor, hDepth](CRGPassBuilder &oBuilder) {
+        [hColor, hDepth, eDepthStoreOp](CRGPassBuilder &oBuilder) {
           oBuilder.WriteColor(hColor, ELoadOp::Clear, Color{24, 28, 38, 255}, EStoreOp::Store);
-          oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, EStoreOp::DontCare);
+          oBuilder.WriteDepth(hDepth, ELoadOp::Clear, kReverseZClearDepth, eDepthStoreOp);
         },
         [fnRecord = std::move(fnRecord), oInfo](IRenderDevice &oDev, const CRGPassContext &oContext) {
           if (fnRecord)

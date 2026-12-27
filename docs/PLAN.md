@@ -31,18 +31,12 @@
 - [x] **F3-02** — Sistema de Luces (1 direccional + hasta 64 puntuales) sincronizado desde ECS a SSBO global.
 - [x] **F3-03** (`a`/`b`) — Pase de Shadow Mapping direccional Reverse-Z en `RenderGraph` (`DEPTH_ATTACHMENT -> SHADER_READ`), muestreo en shaders GLSL/MSL con PCF 3x3 y *normal offset bias*.
 
-## Fase 4: Físicas y Colisiones Custom (DOD / Headless-first)
-- [x] **F4-01 — Broadphase (Dynamic BVH en pool contiguo)** `[arch: std]` `[asan]`: BVH dinámico con *fat AABBs* usando índices enteros (sin punteros) y soporte para capas/máscaras de colisión (`CollisionLayer` / `uint32_t mask`). *DoD:* Test headless con 1.000 AABBs coincide 100% con fuerza bruta $O(N^2)$.
-- [x] **F4-02 — Narrowphase de Primitivas** `[arch: std]`: Intersección y `ContactManifold` para Esfera, AABB y Cápsula. *DoD:* Batería de tests unitarios cubriendo casos límite.
-- [x] **F4-03 — GJK + EPA para Cascos Convexos**:
-  - [x] **F4-03a** `[arch: deep]`: Implementar GJK para detección de intersección en cascos convexos + tests unitarios.
-  - [x] **F4-03b** `[arch: deep]`: Implementar EPA para profundidad de penetración + tests unitarios con cubos rotados y poliedros convexos.
-- [x] **F4-04 — Solver de Cuerpos Rígidos (SoA + Impulsos Secuenciales)**:
-  - [x] **F4-04a** `[arch: std]`: Pool SoA de cuerpos rígidos (con `CollisionLayer` / `uint32_t mask` para filtrar escombros y raycasts), paso fijo `1/60s`, gravedad y sincronización `PhysicsWorld <-> ECS Transform` vía `PhysicsBodyHandle`.
-  - [x] **F4-04b** `[arch: deep]` `[asan]`: Solver de impulsos secuenciales (restitución, fricción de Coulomb, Baumgarte) + test de pila de 5 cajas estable tras 300 frames simulados.
-- [ ] **F4-05 — Raycasts, Sweeps y Debug Renderer**:
-  - [x] **F4-05a** `[arch: std]`: Consultas de rayo y cápsula (*sweeps*) contra el BVH respetando `CollisionLayer` + tests headless.
-  - [ ] **F4-05b** `[direct]` `[asan]`: Pase de líneas debug en el `RenderGraph` (GLSL + MSL) para visualizar AABBs, colisionadores y vectores. *DoD:* Cápsula caminando sobre suelo y rampas en el editor.
+## Fase 4: Físicas y Colisiones Custom (DOD / Headless-first) (Completada)
+- [x] **F4-01** — Broadphase (`CDynamicBVH` en pool contiguo con *fat AABBs* y `CollisionLayer`/`CollisionMask`).
+- [x] **F4-02** — Narrowphase de Primitivas (Esfera, AABB, OBB y Cápsula con `ContactManifold`).
+- [x] **F4-03** (`a`/`b`) — GJK + EPA para Cascos Convexos (intersección y profundidad de penetración).
+- [x] **F4-04** (`a`/`b`) — Solver de Cuerpos Rígidos SoA (`CPhysicsWorld`) con impulsos secuenciales, fricción de Coulomb y Baumgarte.
+- [x] **F4-05** (`a`/`b`) — Raycasts, Sweeps de cápsula, pase de líneas debug en `RenderGraph` (GLSL + MSL) y controlador de cápsula sobre suelo y rampas.
 
 ## Fase 5: Job System (Multithreading), Animación Esquelética y Partículas (`.psy`)
 - [ ] **F5-00 — Sistema de Jobs y Multithreading (Fork-Join sin asignaciones)**:

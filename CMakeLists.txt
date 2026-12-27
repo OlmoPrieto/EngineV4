@@ -203,6 +203,7 @@ add_library(engine_core STATIC
   src/assets/ObjMeshImporter.cpp
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
+  src/physics/CapsuleController.cpp
   src/physics/CollisionShapes.cpp
   src/physics/ContactSolver.cpp
   src/physics/ConvexHull.cpp
@@ -214,6 +215,7 @@ add_library(engine_core STATIC
   src/physics/PhysicsQueries.cpp
   src/physics/PhysicsWorld.cpp
   src/physics/RigidBodyPool.cpp
+  src/render/core/DebugDraw.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
@@ -369,6 +371,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
@@ -383,6 +386,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
     src/render/core/MaterialBindlessSystem.cpp
@@ -399,6 +403,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
     src/render/core/MaterialBindlessSystem.cpp
@@ -422,6 +427,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
@@ -437,6 +443,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
@@ -452,6 +459,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
@@ -467,6 +475,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
@@ -482,6 +491,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/LightSyncSystem.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/PbrPass.cpp
@@ -500,6 +510,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
     src/render/core/LightSyncSystem.cpp
     src/render/core/MaterialBindlessSystem.cpp
     src/render/core/PbrPass.cpp
@@ -542,4 +553,20 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_physics_queries physics_queries_tests
     tests/physics/test_physics_queries.cpp
   )
+
+  engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests
+    tests/render/test_debug_draw_and_capsule.cpp
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(test_debug_draw_and_capsule PRIVATE imgui_core)
 endif()

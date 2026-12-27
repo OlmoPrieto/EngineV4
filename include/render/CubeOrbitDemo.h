@@ -10,6 +10,10 @@
 #include "editor/MaterialEditorContext.h"
 #include "editor/MaterialEditorPanel.h"
 #include "editor/TransformGizmo.h"
+#include "physics/CapsuleController.h"
+#include "physics/PhysicsWorld.h"
+#include "render/DebugDraw.h"
+#include "render/DebugLinePass.h"
 #include "render/MaterialBindlessSystem.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
@@ -183,8 +187,38 @@ namespace render
       return m_bUseMaterialPipeline;
     }
 
+    // F4-05b: Physics debug lines pass + capsule walking on floor & ramps inside the editor.
+    void SetPhysicsDebugEnabled(bool bEnabled) noexcept;
+    [[nodiscard]] bool IsPhysicsDebugEnabled() const noexcept
+    {
+      return m_bPhysicsDebugEnabled;
+    }
+    void SetPhysicsAutoPatrol(bool bEnabled) noexcept
+    {
+      m_bPhysicsAutoPatrol = bEnabled;
+    }
+    [[nodiscard]] const CDebugDraw &GetDebugDraw() const noexcept
+    {
+      return m_oDebugDraw;
+    }
+    [[nodiscard]] const CDebugLinePass &GetDebugLinePass() const noexcept
+    {
+      return m_oDebugLinePass;
+    }
+    [[nodiscard]] const physics::CPhysicsWorld &GetPhysicsWorld() const noexcept
+    {
+      return m_oPhysicsWorld;
+    }
+    [[nodiscard]] const physics::CCapsuleCharacterController &GetCapsuleController() const noexcept
+    {
+      return m_oCapsuleController;
+    }
+
   private:
     void InitializeDemoScene();
+    void InitializePhysicsSandbox();
+    void StepPhysicsSandbox(IRenderDevice &oDevice, float fDeltaSeconds, bool bAllowKeyboardInput);
+    void BuildPhysicsDebugLines();
     bool SaveSceneToFile(const char *_szPath);
     bool LoadSceneFromFile(const char *_szPath);
     void RecordCube(IRenderDevice &oDevice, const core::math::Mat4 &m4ViewProj);
@@ -192,6 +226,11 @@ namespace render
     CRenderGraph m_oRenderGraph;
     CViewport m_oViewport;
     COrbitCamera m_oCamera;
+    CDebugDraw m_oDebugDraw;
+    CDebugLinePass m_oDebugLinePass;
+    physics::CPhysicsWorld m_oPhysicsWorld;
+    physics::CCapsuleCharacterController m_oCapsuleController;
+    SPhysicsDebugDrawOptions m_oPhysicsDebugOptions{};
     ecs::CRegistry m_oRegistry;
     scene::CTransformHierarchy m_oTransformHierarchy;
     assets::CAssetManager m_oAssetManager;
@@ -226,5 +265,12 @@ namespace render
     char m_acScenePath[256] = "assets/scenes/demo.scene";
     std::string m_sSceneStatus;
     bool m_bSceneStatusError = false;
+    bool m_bPhysicsDebugEnabled = false;
+    bool m_bPhysicsSandboxInitialized = false;
+    bool m_bPhysicsAutoPatrol = true;
+    bool m_bDebugDrawGrid = true;
+    bool m_bDebugDrawVectors = true;
+    float m_fPatrolDirection = 1.0f;
+    core::math::Vec3 m_v3CapsuleFacing = core::math::Vec3::UnitX();
   };
 } // namespace render

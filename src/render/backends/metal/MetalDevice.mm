@@ -311,6 +311,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       id<MTLRenderPipelineState> pPipeline = nil;
       id<MTLDepthStencilState> pDepthState = nil;
       MTLCullMode eCull = MTLCullModeBack;
+      MTLPrimitiveType ePrimitiveType = MTLPrimitiveTypeTriangle;
       bool bWireframe = false;
       float fDepthBiasConstant = 0.0f;
       float fDepthBiasSlope = 0.0f;
@@ -2002,6 +2003,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             oResource.eCull = oDesc.raster.cull == CullMode::Back    ? MTLCullModeBack
                               : oDesc.raster.cull == CullMode::Front ? MTLCullModeFront
                                                                       : MTLCullModeNone;
+            oResource.ePrimitiveType =
+                oDesc.topology == PrimitiveTopology::LineList ? MTLPrimitiveTypeLine : MTLPrimitiveTypeTriangle;
             oResource.bWireframe = oDesc.raster.wireframe;
             oResource.fDepthBiasConstant = oDesc.raster.depthBiasConstant;
             oResource.fDepthBiasSlope = oDesc.raster.depthBiasSlope;
@@ -2369,15 +2372,33 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         [m_pActiveEncoder setFragmentBytes:pData length:uSize atIndex:kPushConstantIndex];
       }
 
+      void Draw(const DrawDesc &oDesc) override
+      {
+        if (!m_bScene3DActive || !m_uBoundPipeline3D || oDesc.vertexCount == 0 || oDesc.instanceCount == 0)
+          return;
+        auto oPipelineIt = m_dctPipelines3D.find(m_uBoundPipeline3D);
+        auto oVertexIt = m_dctBuffers.find(oDesc.vertices.buffer.id);
+        if (oPipelineIt == m_dctPipelines3D.end() || oVertexIt == m_dctBuffers.end() ||
+            oVertexIt->second.eUsage != BufferUsage::Vertex || oDesc.vertices.offset >= oVertexIt->second.uSize)
+          return;
+        [m_pActiveEncoder setVertexBuffer:oVertexIt->second.pBuffer offset:oDesc.vertices.offset atIndex:0];
+        [m_pActiveEncoder drawPrimitives:oPipelineIt->second.ePrimitiveType
+                             vertexStart:oDesc.firstVertex
+                             vertexCount:oDesc.vertexCount
+                           instanceCount:oDesc.instanceCount];
+      }
+
       void DrawIndexed(const DrawIndexedDesc &oDesc) override
       {
         if (!m_bScene3DActive || !m_uBoundPipeline3D || oDesc.indexCount == 0 || oDesc.instanceCount == 0)
           return;
+        auto oPipelineIt = m_dctPipelines3D.find(m_uBoundPipeline3D);
         auto oVertexIt = m_dctBuffers.find(oDesc.vertices.buffer.id);
         auto oIndexIt = m_dctBuffers.find(oDesc.indices.buffer.id);
-        if (oVertexIt == m_dctBuffers.end() || oIndexIt == m_dctBuffers.end() ||
-            oVertexIt->second.eUsage != BufferUsage::Vertex || oIndexIt->second.eUsage != BufferUsage::Index ||
-            oDesc.vertices.offset >= oVertexIt->second.uSize || oDesc.indices.offset >= oIndexIt->second.uSize)
+        if (oPipelineIt == m_dctPipelines3D.end() || oVertexIt == m_dctBuffers.end() ||
+            oIndexIt == m_dctBuffers.end() || oVertexIt->second.eUsage != BufferUsage::Vertex ||
+            oIndexIt->second.eUsage != BufferUsage::Index || oDesc.vertices.offset >= oVertexIt->second.uSize ||
+            oDesc.indices.offset >= oIndexIt->second.uSize)
           return;
         const uint32_t uIndexBytes = oDesc.indexType == IndexType::U16 ? 2u : 4u;
         if ((uint64_t)oDesc.indices.offset + (uint64_t)oDesc.indexCount * uIndexBytes > oIndexIt->second.uSize)
@@ -2386,7 +2407,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           return;
         }
         [m_pActiveEncoder setVertexBuffer:oVertexIt->second.pBuffer offset:oDesc.vertices.offset atIndex:0];
-        [m_pActiveEncoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+        [m_pActiveEncoder drawIndexedPrimitives:oPipelineIt->second.ePrimitiveType
                                      indexCount:oDesc.indexCount
                                       indexType:oDesc.indexType == IndexType::U16 ? MTLIndexTypeUInt16
                                                                                   : MTLIndexTypeUInt32

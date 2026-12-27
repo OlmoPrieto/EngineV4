@@ -157,6 +157,12 @@ namespace render
     std::uint32_t offset = 0;
   };
 
+  enum class PrimitiveTopology : std::uint8_t
+  {
+    TriangleList,
+    LineList
+  };
+
   struct PipelineDesc3D
   {
     Shader shader{};
@@ -165,6 +171,7 @@ namespace render
     VertexAttribute attributes[kMaxVertexAttributes]{};
     DepthState depth{};
     RasterState raster{};
+    PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     // true: color + depth render pass (default); false: depth-only render pass (e.g. directional shadow map F3-03a).
     bool hasColorAttachment = true;
   };
@@ -177,6 +184,14 @@ namespace render
     {
       return id != 0;
     }
+  };
+
+  struct DrawDesc
+  {
+    BufferRange vertices{};
+    std::uint32_t vertexCount = 0;
+    std::uint32_t instanceCount = 1;
+    std::uint32_t firstVertex = 0;
   };
 
   struct DrawIndexedDesc

@@ -65,8 +65,12 @@ namespace render
     // Registers the offscreen 3D pass: WriteColor(Clear) + WriteDepth(Clear, Reverse-Z) on the imported
     // target, leaving color in ShaderRead for the ImGui pass. Returns the color resource so the ImGui
     // pass (or any reader) can declare Read(color) and get the barrier from the graph.
+    // Pass pOutDepth != nullptr and eDepthStoreOp = EStoreOp::Store when a follow-up pass (e.g.
+    // CDebugLinePass) needs to depth-test against the viewport's Reverse-Z depth buffer.
     RGResourceHandle AddToRenderGraph(CRenderGraph &oGraph, RecordCallback fnRecord,
-                                      const char *pPassName = "OffscreenViewport");
+                                      const char *pPassName = "OffscreenViewport",
+                                      EStoreOp eDepthStoreOp = EStoreOp::DontCare,
+                                      RGResourceHandle *pOutDepth = nullptr);
 
     // Opaque ImGui texture token for the CURRENT target; kInvalidUiTextureId if not ready.
     [[nodiscard]] UiTextureId GetUiTextureId(IRenderDevice &oDevice) const;
