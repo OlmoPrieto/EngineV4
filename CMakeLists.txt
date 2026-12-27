@@ -211,6 +211,7 @@ add_library(engine_core STATIC
   src/physics/GJK.cpp
   src/physics/Narrowphase.cpp
   src/physics/PhysicsBody.cpp
+  src/physics/PhysicsQueries.cpp
   src/physics/PhysicsWorld.cpp
   src/physics/RigidBodyPool.cpp
   src/scene/SceneComponents.cpp
@@ -536,5 +537,9 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_physics_world physics_world_tests
     tests/physics/test_physics_world.cpp
+  )
+
+  engine_add_test(test_physics_queries physics_queries_tests
+    tests/physics/test_physics_queries.cpp
   )
 endif()

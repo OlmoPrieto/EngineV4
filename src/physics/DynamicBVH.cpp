@@ -555,7 +555,7 @@ void CDynamicBVH::QueryRayRaw(
     if (rNode.IsLeaf())
     {
       const float fNewMax = _pfncCallback(oEntry.m_iNodeId, fMaxDistance, _pUserContext);
-      if (fNewMax <= 0.0f)
+      if ((fNewMax < 0.0f) || ((fNewMax == 0.0f) && (fMaxDistance > 0.0f)))
       {
         return;
       }
@@ -627,6 +627,31 @@ void CDynamicBVH::QueryRayRaw(
       }
     }
   }
+}
+
+void CDynamicBVH::QueryRay(
+    const BVHRayInput& _oRay,
+    std::vector<ProxyId>& _vctOutProxies) const
+{
+  QuerySweptAABB(_oRay, core::math::Vec3::Zero(), _vctOutProxies);
+}
+
+void CDynamicBVH::QuerySweptAABB(
+    const BVHRayInput& _oRay,
+    const core::math::Vec3& _v3HalfExtents,
+    std::vector<ProxyId>& _vctOutProxies) const
+{
+  _vctOutProxies.clear();
+  QueryRayRaw(
+      _oRay,
+      _v3HalfExtents,
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto* pOut = static_cast<std::vector<ProxyId>*>(_pContext);
+        pOut->push_back(_iProxyId);
+        return _fMaxDistance;
+      },
+      &_vctOutProxies);
 }
 
 uint32_t CDynamicBVH::GetProxyCount() const noexcept

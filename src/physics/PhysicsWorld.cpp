@@ -1151,6 +1151,858 @@ uint32_t CPhysicsWorld::Update(
   return uSubSteps;
 }
 
+// ============================================================================
+// Spatial Queries (Raycast & Capsule Sweep, F4-05a)
+// ============================================================================
+
+namespace
+{
+
+[[nodiscard]] bool BuildNormalizedBVHRay(
+    const SRay& _oRay,
+    CollisionMask _uLayerMask,
+    SRay& _roOutNormalizedRay,
+    BVHRayInput& _roOutBVHRay) noexcept
+{
+  if (!_oRay.IsValid() || (_uLayerMask == kCollisionMaskNone))
+  {
+    return false;
+  }
+
+  const float fLenSq = _oRay.m_v3Direction.LengthSquared();
+  if (!std::isfinite(fLenSq) || (fLenSq <= kDegenerateAxisEpsilonSq))
+  {
+    return false;
+  }
+
+  const core::math::Vec3 v3UnitDir = _oRay.m_v3Direction / std::sqrt(fLenSq);
+  _roOutNormalizedRay = SRay(_oRay.m_v3Origin, v3UnitDir, _oRay.m_fMaxDistance);
+
+  _roOutBVHRay.m_v3Origin = _oRay.m_v3Origin;
+  _roOutBVHRay.m_v3Direction = v3UnitDir;
+  _roOutBVHRay.m_fMaxDistance = _oRay.m_fMaxDistance;
+  _roOutBVHRay.m_uLayerMask = _uLayerMask;
+  return true;
+}
+
+[[nodiscard]] bool BuildNormalizedBVHSweep(
+    const SCapsuleSweep& _oSweep,
+    CollisionMask _uLayerMask,
+    SCapsuleSweep& _roOutNormalizedSweep,
+    BVHRayInput& _roOutBVHRay,
+    core::math::Vec3& _rv3OutHalfExtents) noexcept
+{
+  if (!_oSweep.IsValid() || (_uLayerMask == kCollisionMaskNone))
+  {
+    return false;
+  }
+
+  core::math::Vec3 v3UnitDir(0.0f, -1.0f, 0.0f);
+  if (_oSweep.m_fMaxDistance > 0.0f)
+  {
+    const float fLenSq = _oSweep.m_v3Direction.LengthSquared();
+    if (!std::isfinite(fLenSq) || (fLenSq <= kDegenerateAxisEpsilonSq))
+    {
+      return false;
+    }
+    v3UnitDir = _oSweep.m_v3Direction / std::sqrt(fLenSq);
+  }
+  else
+  {
+    const float fLenSq = _oSweep.m_v3Direction.LengthSquared();
+    if (std::isfinite(fLenSq) && (fLenSq > kDegenerateAxisEpsilonSq))
+    {
+      v3UnitDir = _oSweep.m_v3Direction / std::sqrt(fLenSq);
+    }
+  }
+
+  _roOutNormalizedSweep = SCapsuleSweep(
+      _oSweep.m_oCapsule,
+      v3UnitDir,
+      _oSweep.m_fMaxDistance,
+      _oSweep.m_fSkinWidth);
+
+  core::math::Vec3 v3Origin;
+  _roOutNormalizedSweep.ComputeBroadphaseOriginAndExtents(v3Origin, _rv3OutHalfExtents);
+
+  _roOutBVHRay.m_v3Origin = v3Origin;
+  _roOutBVHRay.m_v3Direction = v3UnitDir;
+  _roOutBVHRay.m_fMaxDistance = _oSweep.m_fMaxDistance;
+  _roOutBVHRay.m_uLayerMask = _uLayerMask;
+  return true;
+}
+
+template <typename THit>
+[[nodiscard]] bool CompareHitDistance(const THit& _rA, const THit& _rB) noexcept
+{
+  if (_rA.m_fDistance != _rB.m_fDistance)
+  {
+    return _rA.m_fDistance < _rB.m_fDistance;
+  }
+  return _rA.m_hBody.Raw() < _rB.m_hBody.Raw();
+}
+
+} // namespace
+
+bool CPhysicsWorld::Raycast(
+    const SRay& _oRay,
+    SRaycastHit& _roOutHit,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  _roOutHit.Reset();
+
+  SRay oNormRay;
+  BVHRayInput oBVHRay;
+  if (!BuildNormalizedBVHRay(_oRay, _oFilter.m_uLayerMask, oNormRay, oBVHRay))
+  {
+    return false;
+  }
+
+  struct SRaycastClosestContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SRay m_oRay;
+    SQueryFilter m_oFilter;
+    SRaycastHit* m_pBestHit;
+    float m_fBestDistance;
+    bool m_bHasHit;
+  };
+
+  SRaycastClosestContext oCtx{
+      this,
+      oNormRay,
+      _oFilter,
+      &_roOutHit,
+      oNormRay.m_fMaxDistance,
+      false};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      core::math::Vec3::Zero(),
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SRaycastClosestContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        const SRay oActiveRay(rCtx.m_oRay.m_v3Origin, rCtx.m_oRay.m_v3Direction, _fMaxDistance);
+        SRaycastHit oCandidate;
+        if (!RaycastBodyShape(
+                oActiveRay,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oCandidate,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          return _fMaxDistance;
+        }
+
+        const bool bBetter =
+            !rCtx.m_bHasHit ||
+            (oCandidate.m_fDistance < rCtx.m_fBestDistance) ||
+            ((oCandidate.m_fDistance == rCtx.m_fBestDistance) &&
+             (hBody.Raw() < rCtx.m_pBestHit->m_hBody.Raw()));
+        if (!bBetter)
+        {
+          return _fMaxDistance;
+        }
+
+        oCandidate.m_hBody = hBody;
+        oCandidate.m_hEntity = rWorld.m_oBodies.Entities()[uDenseIndex];
+        oCandidate.m_iProxyId = _iProxyId;
+        oCandidate.m_uLayerBits = rBodyFilter.m_uCategoryBits;
+        if ((uFlags & EBodyFlags::IsTrigger) != 0u)
+        {
+          oCandidate.m_uFlags |= kQueryHitFlagTrigger;
+        }
+
+        *rCtx.m_pBestHit = oCandidate;
+        rCtx.m_fBestDistance = oCandidate.m_fDistance;
+        rCtx.m_bHasHit = true;
+
+        return (rCtx.m_fBestDistance <= 0.0f) ? -1.0f : rCtx.m_fBestDistance;
+      },
+      &oCtx);
+
+  if (oCtx.m_bHasHit)
+  {
+    _roOutHit.m_fFraction = (oNormRay.m_fMaxDistance > 0.0f)
+        ? core::math::Clamp(_roOutHit.m_fDistance / oNormRay.m_fMaxDistance, 0.0f, 1.0f)
+        : 0.0f;
+  }
+
+  return oCtx.m_bHasHit;
+}
+
+bool CPhysicsWorld::RaycastAny(
+    const SRay& _oRay,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  SRay oNormRay;
+  BVHRayInput oBVHRay;
+  if (!BuildNormalizedBVHRay(_oRay, _oFilter.m_uLayerMask, oNormRay, oBVHRay))
+  {
+    return false;
+  }
+
+  struct SRaycastAnyContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SRay m_oRay;
+    SQueryFilter m_oFilter;
+    bool m_bHit;
+  };
+
+  SRaycastAnyContext oCtx{this, oNormRay, _oFilter, false};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      core::math::Vec3::Zero(),
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SRaycastAnyContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        SRaycastHit oHit;
+        if (RaycastBodyShape(
+                rCtx.m_oRay,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oHit,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          rCtx.m_bHit = true;
+          return -1.0f;
+        }
+
+        return _fMaxDistance;
+      },
+      &oCtx);
+
+  return oCtx.m_bHit;
+}
+
+uint32_t CPhysicsWorld::RaycastAllRaw(
+    const SRay& _oRay,
+    RaycastHitCallbackFn _pfncCallback,
+    void* _pUserContext,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  if (_pfncCallback == nullptr)
+  {
+    return 0u;
+  }
+
+  SRay oNormRay;
+  BVHRayInput oBVHRay;
+  if (!BuildNormalizedBVHRay(_oRay, _oFilter.m_uLayerMask, oNormRay, oBVHRay))
+  {
+    return 0u;
+  }
+
+  struct SRaycastAllContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SRay m_oRay;
+    SQueryFilter m_oFilter;
+    RaycastHitCallbackFn m_pfncCallback;
+    void* m_pUserContext;
+    uint32_t m_uHitCount;
+  };
+
+  SRaycastAllContext oCtx{this, oNormRay, _oFilter, _pfncCallback, _pUserContext, 0u};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      core::math::Vec3::Zero(),
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SRaycastAllContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        SRaycastHit oHit;
+        if (!RaycastBodyShape(
+                rCtx.m_oRay,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oHit,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          return _fMaxDistance;
+        }
+
+        oHit.m_hBody = hBody;
+        oHit.m_hEntity = rWorld.m_oBodies.Entities()[uDenseIndex];
+        oHit.m_iProxyId = _iProxyId;
+        oHit.m_uLayerBits = rBodyFilter.m_uCategoryBits;
+        if ((uFlags & EBodyFlags::IsTrigger) != 0u)
+        {
+          oHit.m_uFlags |= kQueryHitFlagTrigger;
+        }
+
+        ++rCtx.m_uHitCount;
+        if (!rCtx.m_pfncCallback(oHit, rCtx.m_pUserContext))
+        {
+          return -1.0f;
+        }
+
+        return _fMaxDistance;
+      },
+      &oCtx);
+
+  return oCtx.m_uHitCount;
+}
+
+uint32_t CPhysicsWorld::RaycastAll(
+    const SRay& _oRay,
+    SRaycastHit* _pOutHits,
+    uint32_t _uMaxHits,
+    const SQueryFilter& _oFilter,
+    bool _bSortByDistance) const noexcept
+{
+  if ((_pOutHits == nullptr) || (_uMaxHits == 0u))
+  {
+    return 0u;
+  }
+
+  struct SSpanCollectContext
+  {
+    SRaycastHit* m_pData;
+    uint32_t m_uCapacity;
+    uint32_t m_uCount;
+    bool m_bSortByDistance;
+  };
+
+  SSpanCollectContext oCtx{
+      _pOutHits,
+      _uMaxHits,
+      0u,
+      _bSortByDistance};
+
+  (void)RaycastAllRaw(
+      _oRay,
+      [](const SRaycastHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto& rCtx = *static_cast<SSpanCollectContext*>(_pContext);
+        if (rCtx.m_uCount < rCtx.m_uCapacity)
+        {
+          rCtx.m_pData[rCtx.m_uCount++] = _oHit;
+          if (!rCtx.m_bSortByDistance && (rCtx.m_uCount >= rCtx.m_uCapacity))
+          {
+            return false;
+          }
+          return true;
+        }
+
+        // Maintain closest K hits in-place when sorted output exceeds span capacity.
+        uint32_t uWorstIdx = 0u;
+        for (uint32_t uI = 1u; uI < rCtx.m_uCapacity; ++uI)
+        {
+          if (CompareHitDistance(rCtx.m_pData[uWorstIdx], rCtx.m_pData[uI]))
+          {
+            uWorstIdx = uI;
+          }
+        }
+        if (CompareHitDistance(_oHit, rCtx.m_pData[uWorstIdx]))
+        {
+          rCtx.m_pData[uWorstIdx] = _oHit;
+        }
+        return true;
+      },
+      &oCtx,
+      _oFilter);
+
+  if (_bSortByDistance && (oCtx.m_uCount > 1u))
+  {
+    std::sort(
+        oCtx.m_pData,
+        oCtx.m_pData + oCtx.m_uCount,
+        CompareHitDistance<SRaycastHit>);
+  }
+
+  return oCtx.m_uCount;
+}
+
+void CPhysicsWorld::RaycastAll(
+    const SRay& _oRay,
+    std::vector<SRaycastHit>& _vctOutHits,
+    const SQueryFilter& _oFilter,
+    bool _bSortByDistance) const
+{
+  _vctOutHits.clear();
+
+  (void)RaycastAllRaw(
+      _oRay,
+      [](const SRaycastHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto* pOut = static_cast<std::vector<SRaycastHit>*>(_pContext);
+        pOut->push_back(_oHit);
+        return true;
+      },
+      &_vctOutHits,
+      _oFilter);
+
+  if (_bSortByDistance && (_vctOutHits.size() > 1u))
+  {
+    std::sort(
+        _vctOutHits.begin(),
+        _vctOutHits.end(),
+        CompareHitDistance<SRaycastHit>);
+  }
+}
+
+bool CPhysicsWorld::SweepCapsule(
+    const SCapsuleSweep& _oSweep,
+    SSweepHit& _roOutHit,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  _roOutHit.Reset();
+
+  SCapsuleSweep oNormSweep;
+  BVHRayInput oBVHRay;
+  core::math::Vec3 v3HalfExtents;
+  if (!BuildNormalizedBVHSweep(
+          _oSweep,
+          _oFilter.m_uLayerMask,
+          oNormSweep,
+          oBVHRay,
+          v3HalfExtents))
+  {
+    return false;
+  }
+
+  struct SSweepClosestContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SCapsuleSweep m_oSweep;
+    SQueryFilter m_oFilter;
+    SSweepHit* m_pBestHit;
+    float m_fBestDistance;
+    bool m_bHasHit;
+  };
+
+  SSweepClosestContext oCtx{
+      this,
+      oNormSweep,
+      _oFilter,
+      &_roOutHit,
+      oNormSweep.m_fMaxDistance,
+      false};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      v3HalfExtents,
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SSweepClosestContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        const SCapsuleSweep oActiveSweep(
+            rCtx.m_oSweep.m_oCapsule,
+            rCtx.m_oSweep.m_v3Direction,
+            _fMaxDistance,
+            rCtx.m_oSweep.m_fSkinWidth);
+        SSweepHit oCandidate;
+        if (!SweepCapsuleBodyShape(
+                oActiveSweep,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oCandidate,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          return _fMaxDistance;
+        }
+
+        const bool bBetter =
+            !rCtx.m_bHasHit ||
+            (oCandidate.m_fDistance < rCtx.m_fBestDistance) ||
+            ((oCandidate.m_fDistance == rCtx.m_fBestDistance) &&
+             (hBody.Raw() < rCtx.m_pBestHit->m_hBody.Raw()));
+        if (!bBetter)
+        {
+          return _fMaxDistance;
+        }
+
+        oCandidate.m_hBody = hBody;
+        oCandidate.m_hEntity = rWorld.m_oBodies.Entities()[uDenseIndex];
+        oCandidate.m_iProxyId = _iProxyId;
+        oCandidate.m_uLayerBits = rBodyFilter.m_uCategoryBits;
+        if ((uFlags & EBodyFlags::IsTrigger) != 0u)
+        {
+          oCandidate.m_uFlags |= kQueryHitFlagTrigger;
+        }
+
+        *rCtx.m_pBestHit = oCandidate;
+        rCtx.m_fBestDistance = oCandidate.m_fDistance;
+        rCtx.m_bHasHit = true;
+
+        return (rCtx.m_fBestDistance <= 0.0f) ? -1.0f : rCtx.m_fBestDistance;
+      },
+      &oCtx);
+
+  if (oCtx.m_bHasHit)
+  {
+    _roOutHit.m_fFraction = (oNormSweep.m_fMaxDistance > 0.0f)
+        ? core::math::Clamp(_roOutHit.m_fDistance / oNormSweep.m_fMaxDistance, 0.0f, 1.0f)
+        : 0.0f;
+  }
+
+  return oCtx.m_bHasHit;
+}
+
+bool CPhysicsWorld::SweepCapsuleAny(
+    const SCapsuleSweep& _oSweep,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  SCapsuleSweep oNormSweep;
+  BVHRayInput oBVHRay;
+  core::math::Vec3 v3HalfExtents;
+  if (!BuildNormalizedBVHSweep(
+          _oSweep,
+          _oFilter.m_uLayerMask,
+          oNormSweep,
+          oBVHRay,
+          v3HalfExtents))
+  {
+    return false;
+  }
+
+  struct SSweepAnyContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SCapsuleSweep m_oSweep;
+    SQueryFilter m_oFilter;
+    bool m_bHit;
+  };
+
+  SSweepAnyContext oCtx{this, oNormSweep, _oFilter, false};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      v3HalfExtents,
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SSweepAnyContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        SSweepHit oHit;
+        if (SweepCapsuleBodyShape(
+                rCtx.m_oSweep,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oHit,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          rCtx.m_bHit = true;
+          return -1.0f;
+        }
+
+        return _fMaxDistance;
+      },
+      &oCtx);
+
+  return oCtx.m_bHit;
+}
+
+uint32_t CPhysicsWorld::SweepCapsuleAllRaw(
+    const SCapsuleSweep& _oSweep,
+    SweepHitCallbackFn _pfncCallback,
+    void* _pUserContext,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  if (_pfncCallback == nullptr)
+  {
+    return 0u;
+  }
+
+  SCapsuleSweep oNormSweep;
+  BVHRayInput oBVHRay;
+  core::math::Vec3 v3HalfExtents;
+  if (!BuildNormalizedBVHSweep(
+          _oSweep,
+          _oFilter.m_uLayerMask,
+          oNormSweep,
+          oBVHRay,
+          v3HalfExtents))
+  {
+    return 0u;
+  }
+
+  struct SSweepAllContext
+  {
+    const CPhysicsWorld* m_pWorld;
+    SCapsuleSweep m_oSweep;
+    SQueryFilter m_oFilter;
+    SweepHitCallbackFn m_pfncCallback;
+    void* m_pUserContext;
+    uint32_t m_uHitCount;
+  };
+
+  SSweepAllContext oCtx{this, oNormSweep, _oFilter, _pfncCallback, _pUserContext, 0u};
+
+  m_oBroadphase.QueryRayRaw(
+      oBVHRay,
+      v3HalfExtents,
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SSweepAllContext*>(_pContext);
+        const CPhysicsWorld& rWorld = *rCtx.m_pWorld;
+
+        const PhysicsBodyHandle hBody = rWorld.ResolveProxyBody(_iProxyId);
+        uint32_t uDenseIndex = 0u;
+        if (!hBody.IsValid() || !rWorld.m_oBodies.TryGetDenseIndex(hBody, uDenseIndex))
+        {
+          return _fMaxDistance;
+        }
+
+        const uint32_t uFlags = rWorld.m_oBodies.Flags()[uDenseIndex];
+        const CollisionFilter& rBodyFilter = rWorld.m_oBodies.Filters()[uDenseIndex];
+        if (!rCtx.m_oFilter.MatchesBody(hBody, rBodyFilter, uFlags))
+        {
+          return _fMaxDistance;
+        }
+
+        const SBodyShape& rShape = rWorld.m_oBodies.Shapes()[uDenseIndex];
+        const SConvexHull* pHull = (rShape.m_eType == EBodyShapeType::ConvexHull)
+            ? rWorld.GetConvexHull(rShape.m_uConvexHullIndex)
+            : nullptr;
+
+        SSweepHit oHit;
+        if (!SweepCapsuleBodyShape(
+                rCtx.m_oSweep,
+                rShape,
+                rWorld.m_oBodies.Positions()[uDenseIndex],
+                rWorld.m_oBodies.Rotations()[uDenseIndex],
+                pHull,
+                oHit,
+                rCtx.m_oFilter.m_bHitInitialOverlap))
+        {
+          return _fMaxDistance;
+        }
+
+        oHit.m_hBody = hBody;
+        oHit.m_hEntity = rWorld.m_oBodies.Entities()[uDenseIndex];
+        oHit.m_iProxyId = _iProxyId;
+        oHit.m_uLayerBits = rBodyFilter.m_uCategoryBits;
+        if ((uFlags & EBodyFlags::IsTrigger) != 0u)
+        {
+          oHit.m_uFlags |= kQueryHitFlagTrigger;
+        }
+
+        ++rCtx.m_uHitCount;
+        if (!rCtx.m_pfncCallback(oHit, rCtx.m_pUserContext))
+        {
+          return -1.0f;
+        }
+
+        return _fMaxDistance;
+      },
+      &oCtx);
+
+  return oCtx.m_uHitCount;
+}
+
+uint32_t CPhysicsWorld::SweepCapsuleAll(
+    const SCapsuleSweep& _oSweep,
+    SSweepHit* _pOutHits,
+    uint32_t _uMaxHits,
+    const SQueryFilter& _oFilter,
+    bool _bSortByDistance) const noexcept
+{
+  if ((_pOutHits == nullptr) || (_uMaxHits == 0u))
+  {
+    return 0u;
+  }
+
+  struct SSpanCollectContext
+  {
+    SSweepHit* m_pData;
+    uint32_t m_uCapacity;
+    uint32_t m_uCount;
+    bool m_bSortByDistance;
+  };
+
+  SSpanCollectContext oCtx{
+      _pOutHits,
+      _uMaxHits,
+      0u,
+      _bSortByDistance};
+
+  (void)SweepCapsuleAllRaw(
+      _oSweep,
+      [](const SSweepHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto& rCtx = *static_cast<SSpanCollectContext*>(_pContext);
+        if (rCtx.m_uCount < rCtx.m_uCapacity)
+        {
+          rCtx.m_pData[rCtx.m_uCount++] = _oHit;
+          if (!rCtx.m_bSortByDistance && (rCtx.m_uCount >= rCtx.m_uCapacity))
+          {
+            return false;
+          }
+          return true;
+        }
+
+        uint32_t uWorstIdx = 0u;
+        for (uint32_t uI = 1u; uI < rCtx.m_uCapacity; ++uI)
+        {
+          if (CompareHitDistance(rCtx.m_pData[uWorstIdx], rCtx.m_pData[uI]))
+          {
+            uWorstIdx = uI;
+          }
+        }
+        if (CompareHitDistance(_oHit, rCtx.m_pData[uWorstIdx]))
+        {
+          rCtx.m_pData[uWorstIdx] = _oHit;
+        }
+        return true;
+      },
+      &oCtx,
+      _oFilter);
+
+  if (_bSortByDistance && (oCtx.m_uCount > 1u))
+  {
+    std::sort(
+        oCtx.m_pData,
+        oCtx.m_pData + oCtx.m_uCount,
+        CompareHitDistance<SSweepHit>);
+  }
+
+  return oCtx.m_uCount;
+}
+
+void CPhysicsWorld::SweepCapsuleAll(
+    const SCapsuleSweep& _oSweep,
+    std::vector<SSweepHit>& _vctOutHits,
+    const SQueryFilter& _oFilter,
+    bool _bSortByDistance) const
+{
+  _vctOutHits.clear();
+
+  (void)SweepCapsuleAllRaw(
+      _oSweep,
+      [](const SSweepHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto* pOut = static_cast<std::vector<SSweepHit>*>(_pContext);
+        pOut->push_back(_oHit);
+        return true;
+      },
+      &_vctOutHits,
+      _oFilter);
+
+  if (_bSortByDistance && (_vctOutHits.size() > 1u))
+  {
+    std::sort(
+        _vctOutHits.begin(),
+        _vctOutHits.end(),
+        CompareHitDistance<SSweepHit>);
+  }
+}
+
 const CDynamicBVH& CPhysicsWorld::GetBroadphase() const noexcept
 {
   return m_oBroadphase;

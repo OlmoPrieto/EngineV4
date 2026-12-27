@@ -41,7 +41,7 @@
   - [x] **F4-04a** `[arch: std]`: Pool SoA de cuerpos rígidos (con `CollisionLayer` / `uint32_t mask` para filtrar escombros y raycasts), paso fijo `1/60s`, gravedad y sincronización `PhysicsWorld <-> ECS Transform` vía `PhysicsBodyHandle`.
   - [x] **F4-04b** `[arch: deep]` `[asan]`: Solver de impulsos secuenciales (restitución, fricción de Coulomb, Baumgarte) + test de pila de 5 cajas estable tras 300 frames simulados.
 - [ ] **F4-05 — Raycasts, Sweeps y Debug Renderer**:
-  - [ ] **F4-05a** `[arch: std]`: Consultas de rayo y cápsula (*sweeps*) contra el BVH respetando `CollisionLayer` + tests headless.
+  - [x] **F4-05a** `[arch: std]`: Consultas de rayo y cápsula (*sweeps*) contra el BVH respetando `CollisionLayer` + tests headless.
   - [ ] **F4-05b** `[direct]` `[asan]`: Pase de líneas debug en el `RenderGraph` (GLSL + MSL) para visualizar AABBs, colisionadores y vectores. *DoD:* Cápsula caminando sobre suelo y rampas en el editor.
 
 ## Fase 5: Job System (Multithreading), Animación Esquelética y Partículas (`.psy`)

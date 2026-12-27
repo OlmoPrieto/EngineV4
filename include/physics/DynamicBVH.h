@@ -255,14 +255,29 @@ public:
       BVHRayCallbackFn _pfncCallback,
       void* _pUserContext) const noexcept;
 
-  template <typename TCallback>
+  template <
+      typename TCallback,
+      std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int> = 0>
   void QueryRay(const BVHRayInput& _oRay, TCallback&& _fnCallback) const noexcept;
 
-  template <typename TCallback>
+  template <
+      typename TCallback,
+      std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int> = 0>
   void QuerySweptAABB(
       const BVHRayInput& _oRay,
       const core::math::Vec3& _v3HalfExtents,
       TCallback&& _fnCallback) const noexcept;
+
+  // Clears _vctOutProxies (preserving capacity) and appends all candidate leaf proxy IDs
+  // intersected by the ray or swept AABB while respecting _oRay.m_uLayerMask.
+  void QueryRay(
+      const BVHRayInput& _oRay,
+      std::vector<ProxyId>& _vctOutProxies) const;
+
+  void QuerySweptAABB(
+      const BVHRayInput& _oRay,
+      const core::math::Vec3& _v3HalfExtents,
+      std::vector<ProxyId>& _vctOutProxies) const;
 
   // --- Diagnostics & Validation ---
 
@@ -390,13 +405,17 @@ inline void CDynamicBVH::QueryPairs(TCallback&& _fnCallback) const noexcept
       const_cast<void*>(static_cast<const void*>(&_fnCallback)));
 }
 
-template <typename TCallback>
+template <
+    typename TCallback,
+    std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int>>
 inline void CDynamicBVH::QueryRay(const BVHRayInput& _oRay, TCallback&& _fnCallback) const noexcept
 {
   QuerySweptAABB(_oRay, core::math::Vec3::Zero(), static_cast<TCallback&&>(_fnCallback));
 }
 
-template <typename TCallback>
+template <
+    typename TCallback,
+    std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int>>
 inline void CDynamicBVH::QuerySweptAABB(
     const BVHRayInput& _oRay,
     const core::math::Vec3& _v3HalfExtents,

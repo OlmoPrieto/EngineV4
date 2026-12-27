@@ -9,9 +9,14 @@
 #include "physics/ConvexHull.h"
 #include "physics/DynamicBVH.h"
 #include "physics/PhysicsBody.h"
+#include "physics/PhysicsQueries.h"
 #include "physics/RigidBodyPool.h"
 
 #include <cstdint>
+#if __cplusplus >= 202002L
+#include <span>
+#endif
+#include <type_traits>
 #include <vector>
 
 namespace ecs
@@ -260,6 +265,139 @@ public:
       float _fFrameDeltaTime,
       bool _bUseInterpolation = false);
 
+  // --- Spatial Queries (const, thread-safe for concurrent reads, F4-05a) ---
+  //
+  // All world queries traverse CDynamicBVH using conservative subtree layer-mask pruning
+  // (CollisionFilter::Union), narrowphase-test each candidate body's SBodyShape (Sphere,
+  // Box/OBB, Capsule, ConvexHull), and respect SQueryFilter (m_uLayerMask, m_hIgnoreBody,
+  // m_bHitTriggers, m_bHitInitialOverlap).
+  // Closest-hit, Any-hit, Raw, Template-callback, and std::span overloads perform ZERO
+  // heap allocations in the hot path.
+
+  // Casts _oRay against the world and writes the closest hit to _roOutHit.
+  // Dynamically shrinks BVH traversal distance as closer hits are found.
+  [[nodiscard]] bool Raycast(
+      const SRay& _oRay,
+      SRaycastHit& _roOutHit,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Returns true as soon as any matching body intersects _oRay (early-out traversal).
+  [[nodiscard]] bool RaycastAny(
+      const SRay& _oRay,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Visits all matching ray hits via a non-virtual noexcept callback (no heap allocations).
+  // Returns the number of hits reported before traversal finished or stopped early.
+  uint32_t RaycastAllRaw(
+      const SRay& _oRay,
+      RaycastHitCallbackFn _pfncCallback,
+      void* _pUserContext,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  template <
+      typename TCallback,
+      std::enable_if_t<std::is_invocable_v<TCallback&, const SRaycastHit&>, int> = 0>
+  uint32_t RaycastAll(
+      const SRay& _oRay,
+      TCallback&& _fnCallback,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Allocation-free fixed-capacity hit collection into [_pOutHits, _pOutHits + _uMaxHits)
+  // (sorted ascending by m_fDistance when _bSortByDistance is true). Returns the number of
+  // hits written (<= _uMaxHits).
+  uint32_t RaycastAll(
+      const SRay& _oRay,
+      SRaycastHit* _pOutHits,
+      uint32_t _uMaxHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const noexcept;
+
+#if defined(__cpp_lib_span) && (__cpp_lib_span >= 202002L)
+  uint32_t RaycastAll(
+      const SRay& _oRay,
+      std::span<SRaycastHit> _spnOutHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const noexcept
+  {
+    return RaycastAll(
+        _oRay,
+        _spnOutHits.data(),
+        static_cast<uint32_t>(_spnOutHits.size()),
+        _oFilter,
+        _bSortByDistance);
+  }
+#endif
+
+  // Clears _vctOutHits (preserving capacity) and appends all matching hits (optionally
+  // sorted ascending by m_fDistance).
+  void RaycastAll(
+      const SRay& _oRay,
+      std::vector<SRaycastHit>& _vctOutHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const;
+
+  // Sweeps _oSweep.m_oCapsule linearly through the world and writes the closest time-of-impact
+  // hit to _roOutHit. Uses CDynamicBVH::QuerySweptAABB with dynamic distance shrinking.
+  [[nodiscard]] bool SweepCapsule(
+      const SCapsuleSweep& _oSweep,
+      SSweepHit& _roOutHit,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Returns true as soon as any matching body intersects _oSweep (early-out traversal).
+  [[nodiscard]] bool SweepCapsuleAny(
+      const SCapsuleSweep& _oSweep,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Visits all matching capsule sweep hits via a non-virtual noexcept callback (no heap allocations).
+  // Returns the number of hits reported before traversal finished or stopped early.
+  uint32_t SweepCapsuleAllRaw(
+      const SCapsuleSweep& _oSweep,
+      SweepHitCallbackFn _pfncCallback,
+      void* _pUserContext,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  template <
+      typename TCallback,
+      std::enable_if_t<std::is_invocable_v<TCallback&, const SSweepHit&>, int> = 0>
+  uint32_t SweepCapsuleAll(
+      const SCapsuleSweep& _oSweep,
+      TCallback&& _fnCallback,
+      const SQueryFilter& _oFilter = SQueryFilter{}) const noexcept;
+
+  // Allocation-free fixed-capacity sweep hit collection into [_pOutHits, _pOutHits + _uMaxHits)
+  // (sorted ascending by m_fDistance when _bSortByDistance is true). Returns the number of
+  // hits written (<= _uMaxHits).
+  uint32_t SweepCapsuleAll(
+      const SCapsuleSweep& _oSweep,
+      SSweepHit* _pOutHits,
+      uint32_t _uMaxHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const noexcept;
+
+#if defined(__cpp_lib_span) && (__cpp_lib_span >= 202002L)
+  uint32_t SweepCapsuleAll(
+      const SCapsuleSweep& _oSweep,
+      std::span<SSweepHit> _spnOutHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const noexcept
+  {
+    return SweepCapsuleAll(
+        _oSweep,
+        _spnOutHits.data(),
+        static_cast<uint32_t>(_spnOutHits.size()),
+        _oFilter,
+        _bSortByDistance);
+  }
+#endif
+
+  // Clears _vctOutHits (preserving capacity) and appends all matching sweep hits (optionally
+  // sorted ascending by m_fDistance).
+  void SweepCapsuleAll(
+      const SCapsuleSweep& _oSweep,
+      std::vector<SSweepHit>& _vctOutHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      bool _bSortByDistance = true) const;
+
   // --- Internal Subsystem Accessors (for F4-04b Solver, F4-05a Queries, F4-05b Debug) ---
 
   [[nodiscard]] const CDynamicBVH& GetBroadphase() const noexcept;
@@ -299,5 +437,63 @@ private:
 };
 
 using PhysicsWorld = CPhysicsWorld;
+
+// --- Inline template wrappers forwarding to non-virtual raw query entry points ---
+
+template <
+    typename TCallback,
+    std::enable_if_t<std::is_invocable_v<TCallback&, const SRaycastHit&>, int>>
+inline uint32_t CPhysicsWorld::RaycastAll(
+    const SRay& _oRay,
+    TCallback&& _fnCallback,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  using CallbackType = std::remove_reference_t<TCallback>;
+  return RaycastAllRaw(
+      _oRay,
+      [](const SRaycastHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto& rFn = *static_cast<CallbackType*>(_pContext);
+        if constexpr (std::is_same_v<std::invoke_result_t<CallbackType&, const SRaycastHit&>, bool>)
+        {
+          return rFn(_oHit);
+        }
+        else
+        {
+          rFn(_oHit);
+          return true;
+        }
+      },
+      const_cast<void*>(static_cast<const void*>(&_fnCallback)),
+      _oFilter);
+}
+
+template <
+    typename TCallback,
+    std::enable_if_t<std::is_invocable_v<TCallback&, const SSweepHit&>, int>>
+inline uint32_t CPhysicsWorld::SweepCapsuleAll(
+    const SCapsuleSweep& _oSweep,
+    TCallback&& _fnCallback,
+    const SQueryFilter& _oFilter) const noexcept
+{
+  using CallbackType = std::remove_reference_t<TCallback>;
+  return SweepCapsuleAllRaw(
+      _oSweep,
+      [](const SSweepHit& _oHit, void* _pContext) noexcept -> bool
+      {
+        auto& rFn = *static_cast<CallbackType*>(_pContext);
+        if constexpr (std::is_same_v<std::invoke_result_t<CallbackType&, const SSweepHit&>, bool>)
+        {
+          return rFn(_oHit);
+        }
+        else
+        {
+          rFn(_oHit);
+          return true;
+        }
+      },
+      const_cast<void*>(static_cast<const void*>(&_fnCallback)),
+      _oFilter);
+}
 
 } // namespace physics
