@@ -76,6 +76,14 @@ public:
   // Returns Entity::Invalid() if _hDeferred is invalid, before Flush(), or after Clear().
   [[nodiscard]] Entity GetResolvedEntity(DeferredEntity _hDeferred) const noexcept;
 
+  // Sets the deterministic ordering key stamped onto all subsequently recorded commands
+  // until changed or reset on Flush()/Clear(). Used by CRegistry::FlushCommandBuffers()
+  // to merge commands recorded across worker threads in schedule-independent order
+  // (e.g. setting the ParallelFor item index or Entity::Raw() before recording).
+  // Default key is 0 (flushes worker buffers in ascending thread-slot order, FIFO).
+  void SetOrderKey(uint64_t _uOrderKey) noexcept;
+  [[nodiscard]] uint64_t GetOrderKey() const noexcept;
+
   [[nodiscard]] uint32_t CommandCount() const noexcept;
   [[nodiscard]] uint32_t PendingEntityCount() const noexcept;
   [[nodiscard]] size_t ArenaUsedBytes() const noexcept;
@@ -83,6 +91,8 @@ public:
   [[nodiscard]] bool IsEmpty() const noexcept;
 
 private:
+  friend class CRegistry;
+
   enum class ETargetKind : uint8_t
   {
     None = 0,
@@ -106,6 +116,7 @@ private:
         const CommandTarget& _rTarget,
         void* _pPayload) = nullptr;
     void (*m_pfncDiscard)(void* _pPayload) noexcept = nullptr;
+    uint64_t m_uOrderKey = 0ull;
     CommandTarget m_oTarget{};
     void* m_pPayload = nullptr;
   };
@@ -129,7 +140,9 @@ private:
   std::vector<ArenaBlock> m_vctArenaBlocks;
   std::vector<CommandRecord> m_vctCommands;
   std::vector<Entity> m_vctResolvedEntities;
+  uint64_t m_uCurrentOrderKey = 0ull;
   uint32_t m_uPendingDeferredCount = 0u;
+  bool m_bHasNonZeroOrderKey = false;
 };
 
 using CommandBuffer = CCommandBuffer;

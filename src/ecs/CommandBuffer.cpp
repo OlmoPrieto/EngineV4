@@ -54,9 +54,13 @@ CCommandBuffer::CCommandBuffer(CCommandBuffer&& _oOther) noexcept
   : m_vctArenaBlocks(std::move(_oOther.m_vctArenaBlocks))
   , m_vctCommands(std::move(_oOther.m_vctCommands))
   , m_vctResolvedEntities(std::move(_oOther.m_vctResolvedEntities))
+  , m_uCurrentOrderKey(_oOther.m_uCurrentOrderKey)
   , m_uPendingDeferredCount(_oOther.m_uPendingDeferredCount)
+  , m_bHasNonZeroOrderKey(_oOther.m_bHasNonZeroOrderKey)
 {
+  _oOther.m_uCurrentOrderKey = 0ull;
   _oOther.m_uPendingDeferredCount = 0u;
+  _oOther.m_bHasNonZeroOrderKey = false;
   _oOther.m_vctArenaBlocks.clear();
   _oOther.m_vctCommands.clear();
   _oOther.m_vctResolvedEntities.clear();
@@ -72,9 +76,13 @@ CCommandBuffer& CCommandBuffer::operator=(CCommandBuffer&& _oOther) noexcept
     m_vctArenaBlocks = std::move(_oOther.m_vctArenaBlocks);
     m_vctCommands = std::move(_oOther.m_vctCommands);
     m_vctResolvedEntities = std::move(_oOther.m_vctResolvedEntities);
+    m_uCurrentOrderKey = _oOther.m_uCurrentOrderKey;
     m_uPendingDeferredCount = _oOther.m_uPendingDeferredCount;
+    m_bHasNonZeroOrderKey = _oOther.m_bHasNonZeroOrderKey;
 
+    _oOther.m_uCurrentOrderKey = 0ull;
     _oOther.m_uPendingDeferredCount = 0u;
+    _oOther.m_bHasNonZeroOrderKey = false;
     _oOther.m_vctArenaBlocks.clear();
     _oOther.m_vctCommands.clear();
     _oOther.m_vctResolvedEntities.clear();
@@ -141,10 +149,15 @@ DeferredEntity CCommandBuffer::CreateEntity()
   const DeferredEntity hDeferred(uTempIndex);
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::DeferredEntity;
   oRecord.m_oTarget.m_hDeferredEntity = hDeferred;
   oRecord.m_pPayload = nullptr;
   oRecord.m_pfncDiscard = nullptr;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -174,10 +187,15 @@ void CCommandBuffer::DestroyEntity(Entity _hEntity)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::LiveEntity;
   oRecord.m_oTarget.m_hLiveEntity = _hEntity;
   oRecord.m_pPayload = nullptr;
   oRecord.m_pfncDiscard = nullptr;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -205,10 +223,15 @@ void CCommandBuffer::DestroyEntity(DeferredEntity _hDeferred)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::DeferredEntity;
   oRecord.m_oTarget.m_hDeferredEntity = _hDeferred;
   oRecord.m_pPayload = nullptr;
   oRecord.m_pfncDiscard = nullptr;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -258,6 +281,8 @@ void CCommandBuffer::Flush(CRegistry& _rRegistry)
 
   m_vctCommands.clear();
   m_uPendingDeferredCount = 0u;
+  m_uCurrentOrderKey = 0ull;
+  m_bHasNonZeroOrderKey = false;
   ResetArenaOffsetsAndCoalesce();
 }
 
@@ -277,7 +302,19 @@ void CCommandBuffer::Clear() noexcept
   m_vctCommands.clear();
   m_vctResolvedEntities.clear();
   m_uPendingDeferredCount = 0u;
+  m_uCurrentOrderKey = 0ull;
+  m_bHasNonZeroOrderKey = false;
   ResetArenaOffsetsAndCoalesce();
+}
+
+void CCommandBuffer::SetOrderKey(uint64_t _uOrderKey) noexcept
+{
+  m_uCurrentOrderKey = _uOrderKey;
+}
+
+uint64_t CCommandBuffer::GetOrderKey() const noexcept
+{
+  return m_uCurrentOrderKey;
 }
 
 Entity CCommandBuffer::GetResolvedEntity(DeferredEntity _hDeferred) const noexcept

@@ -1,5 +1,8 @@
 #include "physics/DynamicBVH.h"
 
+#include "core/jobs/JobSystem.h"
+
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -652,6 +655,166 @@ void CDynamicBVH::QuerySweptAABB(
         return _fMaxDistance;
       },
       &_vctOutProxies);
+}
+
+bool CDynamicBVH::QueryRayClosest(
+    const BVHRayInput& _oRay,
+    SBVHRayHit& _roOutHit) const noexcept
+{
+  _roOutHit.Reset();
+
+  if (m_iRoot == kNullNode || _oRay.m_uLayerMask == kCollisionMaskNone)
+  {
+    return false;
+  }
+
+  if (_oRay.m_fMaxDistance < 0.0f || !std::isfinite(_oRay.m_fMaxDistance))
+  {
+    return false;
+  }
+
+  if (!std::isfinite(_oRay.m_v3Origin.m_fX) ||
+      !std::isfinite(_oRay.m_v3Origin.m_fY) ||
+      !std::isfinite(_oRay.m_v3Origin.m_fZ) ||
+      !std::isfinite(_oRay.m_v3Direction.m_fX) ||
+      !std::isfinite(_oRay.m_v3Direction.m_fY) ||
+      !std::isfinite(_oRay.m_v3Direction.m_fZ))
+  {
+    return false;
+  }
+
+  const core::math::Vec3 v3InvDir(
+      (std::fabs(_oRay.m_v3Direction.m_fX) >= 1e-12f) ? (1.0f / _oRay.m_v3Direction.m_fX) : 0.0f,
+      (std::fabs(_oRay.m_v3Direction.m_fY) >= 1e-12f) ? (1.0f / _oRay.m_v3Direction.m_fY) : 0.0f,
+      (std::fabs(_oRay.m_v3Direction.m_fZ) >= 1e-12f) ? (1.0f / _oRay.m_v3Direction.m_fZ) : 0.0f);
+
+  struct SClosestRayContext
+  {
+    const CDynamicBVH* m_pBvh;
+    core::math::Vec3 m_v3Origin;
+    core::math::Vec3 m_v3Direction;
+    core::math::Vec3 m_v3InvDirection;
+    SBVHRayHit* m_pOutHit;
+    float m_fBestDistance;
+    bool m_bHasHit;
+  };
+
+  SClosestRayContext oCtx{
+      this,
+      _oRay.m_v3Origin,
+      _oRay.m_v3Direction,
+      v3InvDir,
+      &_roOutHit,
+      _oRay.m_fMaxDistance,
+      false};
+
+  QueryRayRaw(
+      _oRay,
+      core::math::Vec3::Zero(),
+      [](ProxyId _iProxyId, float _fMaxDistance, void* _pContext) noexcept -> float
+      {
+        auto& rCtx = *static_cast<SClosestRayContext*>(_pContext);
+        const BVHNode& rNode = rCtx.m_pBvh->m_vctNodes[static_cast<size_t>(_iProxyId)];
+
+        float fEntryT = 0.0f;
+        if (!IntersectRayAABB(
+                rCtx.m_v3Origin,
+                rCtx.m_v3Direction,
+                rCtx.m_v3InvDirection,
+                rNode.m_oFatBounds,
+                core::math::Vec3::Zero(),
+                _fMaxDistance,
+                fEntryT))
+        {
+          return _fMaxDistance;
+        }
+
+        const bool bBetter =
+            !rCtx.m_bHasHit ||
+            (fEntryT < rCtx.m_fBestDistance) ||
+            ((fEntryT == rCtx.m_fBestDistance) && (_iProxyId < rCtx.m_pOutHit->m_iProxyId));
+        if (!bBetter)
+        {
+          return _fMaxDistance;
+        }
+
+        rCtx.m_pOutHit->m_v3Point = rCtx.m_v3Origin + (rCtx.m_v3Direction * fEntryT);
+        rCtx.m_pOutHit->m_fDistance = fEntryT;
+        rCtx.m_pOutHit->m_uUserData = rNode.m_uUserData;
+        rCtx.m_pOutHit->m_iProxyId = _iProxyId;
+        rCtx.m_pOutHit->m_bHit = 1u;
+        rCtx.m_fBestDistance = fEntryT;
+        rCtx.m_bHasHit = true;
+
+        return (fEntryT <= 0.0f) ? -1.0f : fEntryT;
+      },
+      &oCtx);
+
+  return oCtx.m_bHasHit;
+}
+
+uint32_t CDynamicBVH::QueryRayBatch(
+    const BVHRayInput* _pRays,
+    SBVHRayHit* _pOutHits,
+    uint32_t _uCount) const noexcept
+{
+  if ((_pRays == nullptr) || (_pOutHits == nullptr) || (_uCount == 0u))
+  {
+    return 0u;
+  }
+
+  uint32_t uHitCount = 0u;
+  for (uint32_t uIdx = 0u; uIdx < _uCount; ++uIdx)
+  {
+    if (QueryRayClosest(_pRays[uIdx], _pOutHits[uIdx]))
+    {
+      ++uHitCount;
+    }
+  }
+  return uHitCount;
+}
+
+uint32_t CDynamicBVH::QueryRayBatch(
+    const BVHRayInput* _pRays,
+    SBVHRayHit* _pOutHits,
+    uint32_t _uCount,
+    core::jobs::CJobSystem& _rJobSystem,
+    uint32_t _uBatchSize) const noexcept
+{
+  if ((_pRays == nullptr) || (_pOutHits == nullptr) || (_uCount == 0u))
+  {
+    return 0u;
+  }
+
+  const uint32_t uEffectiveBatch = (_uBatchSize == 0u) ? 1u : _uBatchSize;
+  if (!_rJobSystem.IsInitialized() ||
+      _rJobSystem.IsSingleThreaded() ||
+      (_uCount <= uEffectiveBatch))
+  {
+    return QueryRayBatch(_pRays, _pOutHits, _uCount);
+  }
+
+  std::atomic<uint32_t> oTotalHits{0u};
+  _rJobSystem.ParallelFor(
+      _uCount,
+      uEffectiveBatch,
+      [this, _pRays, _pOutHits, &oTotalHits](uint32_t _uBegin, uint32_t _uEnd) noexcept
+      {
+        uint32_t uLocalHits = 0u;
+        for (uint32_t uIdx = _uBegin; uIdx < _uEnd; ++uIdx)
+        {
+          if (QueryRayClosest(_pRays[uIdx], _pOutHits[uIdx]))
+          {
+            ++uLocalHits;
+          }
+        }
+        if (uLocalHits > 0u)
+        {
+          oTotalHits.fetch_add(uLocalHits, std::memory_order_relaxed);
+        }
+      });
+
+  return oTotalHits.load(std::memory_order_relaxed);
 }
 
 uint32_t CDynamicBVH::GetProxyCount() const noexcept

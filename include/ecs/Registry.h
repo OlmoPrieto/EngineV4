@@ -7,11 +7,14 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <type_traits>
 #include <vector>
 
 namespace ecs
 {
+
+class CCommandBuffer;
 
 // Central DOD Entity-Component registry managing generational Entity lifetimes,
 // heterogeneous CSparseSet<TComponent> storage pools, and RTTI-free reflection metadata.
@@ -27,7 +30,7 @@ class CRegistry
 public:
   static constexpr uint32_t kMaxEntities = ecs::kMaxEntities;
 
-  CRegistry() noexcept = default;
+  CRegistry() noexcept;
   ~CRegistry() noexcept;
 
   CRegistry(const CRegistry&) = delete;
@@ -153,7 +156,57 @@ public:
   template <typename... TComponents>
   [[nodiscard]] CView<const std::remove_const_t<TComponents>...> view() const noexcept;
 
+  // ---------------------------------------------------------------------------
+  // Per-Worker Deferred Command Buffers (Thread-Safe Recording, Deterministic Flush)
+  // ---------------------------------------------------------------------------
+
+  // Allocates _uThreadSlotCount cache-line-isolated (alignas(64)) CCommandBuffer instances
+  // (matching core::jobs::CJobSystem::ThreadSlotCount(): slot 0 = external/main thread,
+  // slots 1..N = worker threads) and pre-reserves per-slot command/arena capacities plus
+  // deterministic merge scratch storage so steady-state recording and flushing incur zero
+  // heap allocations. Must be called on the controlling thread with no worker recording in
+  // flight; discards any previously queued commands before reconfiguring.
+  void ConfigureCommandBuffers(
+      uint32_t _uThreadSlotCount,
+      uint32_t _uCommandCapacityPerSlot = 0u,
+      uint32_t _uArenaBytesPerSlot = 0u);
+
+  [[nodiscard]] uint32_t GetCommandBufferCount() const noexcept;
+
+  // Returns the CCommandBuffer assigned to _uThreadSlot (must be < GetCommandBufferCount()).
+  // Safe to call concurrently from worker threads when each thread accesses only its own
+  // unique _uThreadSlot and no FlushCommandBuffers() / ConfigureCommandBuffers() is running.
+  [[nodiscard]] CCommandBuffer& GetCommandBuffer(uint32_t _uThreadSlot) noexcept;
+  [[nodiscard]] const CCommandBuffer& GetCommandBuffer(uint32_t _uThreadSlot) const noexcept;
+
+  // Sync-point deterministic flush of all per-worker command buffers into this CRegistry.
+  // Must be called on the controlling thread after all worker jobs have completed.
+  // - When all commands carry default order key 0, flushes slots 0 .. N-1 in strict ascending
+  //   slot order (FIFO within each slot) with zero sorting overhead.
+  // - When any command carries a non-zero order key (via CCommandBuffer::SetOrderKey), merges
+  //   all pending commands across all slots in deterministic ascending order of
+  //   (m_uOrderKey, uThreadSlot, uCommandIndex), guaranteeing 100% identical results to
+  //   sequential execution regardless of thread count or work-stealing schedule.
+  // Preserves reserved capacities and per-slot GetResolvedEntity() lookup tables.
+  void FlushCommandBuffers();
+
+  // Discards all pending commands across all worker command buffers, invoking payload
+  // destructors and preserving reserved capacities. Must be called on the controlling thread.
+  void ClearCommandBuffers() noexcept;
+
+  // Returns total pending commands queued across all worker command buffers.
+  [[nodiscard]] uint32_t PendingCommandCount() const noexcept;
+
 private:
+  struct SWorkerCommandBufferSlot;
+
+  struct SFlushCommandRef
+  {
+    uint64_t m_uOrderKey = 0ull;
+    uint32_t m_uSlotIndex = 0u;
+    uint32_t m_uCommandIndex = 0u;
+  };
+
   struct PoolEntry
   {
     void* m_pPool = nullptr;
@@ -175,6 +228,11 @@ private:
   std::vector<ComponentTypeId> m_vctActiveTypeIds;
   // Contiguous reflection descriptors for all registered component types.
   std::vector<ComponentDescriptor> m_vctDescriptors;
+
+  // Cache-line-isolated per-worker command buffers and reusable deterministic flush scratch.
+  std::unique_ptr<SWorkerCommandBufferSlot[]> m_apWorkerCommandBuffers;
+  uint32_t m_uWorkerCommandBufferCount = 0u;
+  std::vector<SFlushCommandRef> m_vctFlushOrderScratch;
 };
 
 using Registry = CRegistry;

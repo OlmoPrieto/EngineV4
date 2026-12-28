@@ -19,6 +19,11 @@
 #include <type_traits>
 #include <vector>
 
+namespace core::jobs
+{
+class CJobSystem;
+} // namespace core::jobs
+
 namespace ecs
 {
 class CRegistry;
@@ -96,6 +101,8 @@ using PhysicsStepStats = SPhysicsStepStats;
 class CPhysicsWorld
 {
 public:
+  static constexpr uint32_t kDefaultParallelRayBatchSize = 32u;
+
   explicit CPhysicsWorld(const SPhysicsWorldConfig& _oConfig = SPhysicsWorldConfig{});
   ~CPhysicsWorld() noexcept = default;
 
@@ -335,6 +342,63 @@ public:
       std::vector<SRaycastHit>& _vctOutHits,
       const SQueryFilter& _oFilter = SQueryFilter{},
       bool _bSortByDistance = true) const;
+
+  // Sequential batch closest-hit world raycasts for _uCount rays into _pOutHits[0.._uCount).
+  // On miss, _pOutHits[i] is reset (m_hBody.IsValid() == false). If _pOutHitFlags is non-null,
+  // writes 1 on hit and 0 on miss. Returns total number of hits. Zero heap allocations.
+  uint32_t RaycastBatch(
+      const SRay* _pRays,
+      SRaycastHit* _pOutHits,
+      uint32_t _uCount,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      uint8_t* _pOutHitFlags = nullptr) const noexcept;
+
+  // Parallel batch closest-hit world raycasts dispatched over _rJobSystem::ParallelFor.
+  // Produces 100% bit-identical results to the sequential RaycastBatch overload.
+  // Zero heap allocations; thread-safe as long as CPhysicsWorld is not mutated concurrently.
+  uint32_t RaycastBatch(
+      const SRay* _pRays,
+      SRaycastHit* _pOutHits,
+      uint32_t _uCount,
+      core::jobs::CJobSystem& _rJobSystem,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      uint8_t* _pOutHitFlags = nullptr,
+      uint32_t _uBatchSize = kDefaultParallelRayBatchSize) const noexcept;
+
+#if defined(__cpp_lib_span) && (__cpp_lib_span >= 202002L)
+  uint32_t RaycastBatch(
+      std::span<const SRay> _spnRays,
+      std::span<SRaycastHit> _spnOutHits,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      std::span<uint8_t> _spnOutHitFlags = {}) const noexcept
+  {
+    const uint32_t uCount = static_cast<uint32_t>(
+        _spnRays.size() < _spnOutHits.size() ? _spnRays.size() : _spnOutHits.size());
+    uint8_t* pHitFlags = (_spnOutHitFlags.size() >= uCount) ? _spnOutHitFlags.data() : nullptr;
+    return RaycastBatch(_spnRays.data(), _spnOutHits.data(), uCount, _oFilter, pHitFlags);
+  }
+
+  uint32_t RaycastBatch(
+      std::span<const SRay> _spnRays,
+      std::span<SRaycastHit> _spnOutHits,
+      core::jobs::CJobSystem& _rJobSystem,
+      const SQueryFilter& _oFilter = SQueryFilter{},
+      std::span<uint8_t> _spnOutHitFlags = {},
+      uint32_t _uBatchSize = kDefaultParallelRayBatchSize) const noexcept
+  {
+    const uint32_t uCount = static_cast<uint32_t>(
+        _spnRays.size() < _spnOutHits.size() ? _spnRays.size() : _spnOutHits.size());
+    uint8_t* pHitFlags = (_spnOutHitFlags.size() >= uCount) ? _spnOutHitFlags.data() : nullptr;
+    return RaycastBatch(
+        _spnRays.data(),
+        _spnOutHits.data(),
+        uCount,
+        _rJobSystem,
+        _oFilter,
+        pHitFlags,
+        _uBatchSize);
+  }
+#endif
 
   // Sweeps _oSweep.m_oCapsule linearly through the world and writes the closest time-of-impact
   // hit to _roOutHit. Uses CDynamicBVH::QuerySweptAABB with dynamic distance shrinking.

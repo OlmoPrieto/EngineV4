@@ -1,11 +1,13 @@
 #include "physics/PhysicsWorld.h"
 
+#include "core/jobs/JobSystem.h"
 #include "core/math/MathCommon.h"
 #include "ecs/Registry.h"
 #include "scene/RigidBody.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace physics
@@ -1611,6 +1613,86 @@ void CPhysicsWorld::RaycastAll(
         _vctOutHits.end(),
         CompareHitDistance<SRaycastHit>);
   }
+}
+
+uint32_t CPhysicsWorld::RaycastBatch(
+    const SRay* _pRays,
+    SRaycastHit* _pOutHits,
+    uint32_t _uCount,
+    const SQueryFilter& _oFilter,
+    uint8_t* _pOutHitFlags) const noexcept
+{
+  if ((_pRays == nullptr) || (_pOutHits == nullptr) || (_uCount == 0u))
+  {
+    return 0u;
+  }
+
+  uint32_t uHitCount = 0u;
+  for (uint32_t uIdx = 0u; uIdx < _uCount; ++uIdx)
+  {
+    const bool bHit = Raycast(_pRays[uIdx], _pOutHits[uIdx], _oFilter);
+    if (_pOutHitFlags != nullptr)
+    {
+      _pOutHitFlags[uIdx] = bHit ? 1u : 0u;
+    }
+    if (bHit)
+    {
+      ++uHitCount;
+    }
+  }
+  return uHitCount;
+}
+
+uint32_t CPhysicsWorld::RaycastBatch(
+    const SRay* _pRays,
+    SRaycastHit* _pOutHits,
+    uint32_t _uCount,
+    core::jobs::CJobSystem& _rJobSystem,
+    const SQueryFilter& _oFilter,
+    uint8_t* _pOutHitFlags,
+    uint32_t _uBatchSize) const noexcept
+{
+  if ((_pRays == nullptr) || (_pOutHits == nullptr) || (_uCount == 0u))
+  {
+    return 0u;
+  }
+
+  const uint32_t uEffectiveBatch = (_uBatchSize == 0u) ? 1u : _uBatchSize;
+  if (!_rJobSystem.IsInitialized() ||
+      _rJobSystem.IsSingleThreaded() ||
+      (_uCount <= uEffectiveBatch))
+  {
+    return RaycastBatch(_pRays, _pOutHits, _uCount, _oFilter, _pOutHitFlags);
+  }
+
+  std::atomic<uint32_t> oTotalHits{0u};
+  _rJobSystem.ParallelFor(
+      _uCount,
+      uEffectiveBatch,
+      [this, _pRays, _pOutHits, _oFilter, _pOutHitFlags, &oTotalHits](
+          uint32_t _uBegin,
+          uint32_t _uEnd) noexcept
+      {
+        uint32_t uLocalHits = 0u;
+        for (uint32_t uIdx = _uBegin; uIdx < _uEnd; ++uIdx)
+        {
+          const bool bHit = Raycast(_pRays[uIdx], _pOutHits[uIdx], _oFilter);
+          if (_pOutHitFlags != nullptr)
+          {
+            _pOutHitFlags[uIdx] = bHit ? 1u : 0u;
+          }
+          if (bHit)
+          {
+            ++uLocalHits;
+          }
+        }
+        if (uLocalHits > 0u)
+        {
+          oTotalHits.fetch_add(uLocalHits, std::memory_order_relaxed);
+        }
+      });
+
+  return oTotalHits.load(std::memory_order_relaxed);
 }
 
 bool CPhysicsWorld::SweepCapsule(

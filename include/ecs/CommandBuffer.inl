@@ -45,9 +45,14 @@ void CCommandBuffer::Emplace(Entity _hEntity, TArgs&&... _oArgs)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::LiveEntity;
   oRecord.m_oTarget.m_hLiveEntity = _hEntity;
   oRecord.m_pPayload = pConstructed;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -110,9 +115,14 @@ void CCommandBuffer::Emplace(DeferredEntity _hDeferred, TArgs&&... _oArgs)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::DeferredEntity;
   oRecord.m_oTarget.m_hDeferredEntity = _hDeferred;
   oRecord.m_pPayload = pConstructed;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -152,10 +162,15 @@ void CCommandBuffer::Remove(Entity _hEntity)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::LiveEntity;
   oRecord.m_oTarget.m_hLiveEntity = _hEntity;
   oRecord.m_pPayload = nullptr;
   oRecord.m_pfncDiscard = nullptr;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,
@@ -189,10 +204,15 @@ void CCommandBuffer::Remove(DeferredEntity _hDeferred)
   }
 
   CommandRecord oRecord{};
+  oRecord.m_uOrderKey = m_uCurrentOrderKey;
   oRecord.m_oTarget.m_eKind = ETargetKind::DeferredEntity;
   oRecord.m_oTarget.m_hDeferredEntity = _hDeferred;
   oRecord.m_pPayload = nullptr;
   oRecord.m_pfncDiscard = nullptr;
+  if (m_uCurrentOrderKey != 0ull)
+  {
+    m_bHasNonZeroOrderKey = true;
+  }
 
   oRecord.m_pfncApply = [](
     CRegistry& _rRegistry,

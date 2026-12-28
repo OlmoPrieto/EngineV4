@@ -10,6 +10,11 @@
 #include <type_traits>
 #include <vector>
 
+namespace core::jobs
+{
+class CJobSystem;
+} // namespace core::jobs
+
 namespace scene
 {
 
@@ -152,6 +157,7 @@ class CTransformHierarchy
 {
 public:
   static constexpr uint32_t kDefaultMaxDepth = 64u;
+  static constexpr uint32_t kDefaultParallelBatchSize = 64u;
 
   CTransformHierarchy() noexcept = default;
   ~CTransformHierarchy() noexcept = default;
@@ -266,6 +272,16 @@ public:
   // 4. Recomputes m_m4WorldMatrix only when Local/World is dirty or the parent updated this pass.
   // 5. Clears m_uDirtyFlags on all processed transforms.
   void UpdateWorldTransforms(ecs::CRegistry& _rRegistry);
+
+  // Parallel top-down depth-sorted propagation dispatched over _rJobSystem (one ParallelFor
+  // barrier per hierarchy depth level 0 .. maxDepth). Every node at depth D reads only finalized
+  // parent matrices from depth D - 1 and writes exclusively to its own Transform slot, avoiding
+  // data races and producing results 100% bit-identical to the sequential overload.
+  // Levels with count <= _uBatchSize (or single-threaded / uninitialized _rJobSystem) run inline.
+  void UpdateWorldTransforms(
+      ecs::CRegistry& _rRegistry,
+      core::jobs::CJobSystem& _rJobSystem,
+      uint32_t _uBatchSize = kDefaultParallelBatchSize);
 
   // Telemetry from the most recent UpdateWorldTransforms() pass (useful for profiling and tests).
   [[nodiscard]] uint32_t LastLocalRecomputeCount() const noexcept;

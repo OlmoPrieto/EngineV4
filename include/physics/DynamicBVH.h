@@ -5,8 +5,16 @@
 #include "physics/CollisionLayer.h"
 
 #include <cstdint>
+#if __cplusplus >= 202002L
+#include <span>
+#endif
 #include <type_traits>
 #include <vector>
+
+namespace core::jobs
+{
+class CJobSystem;
+} // namespace core::jobs
 
 namespace physics
 {
@@ -124,6 +132,46 @@ struct BVHRayInput
   CollisionMask m_uLayerMask = kCollisionMaskAll;
 };
 
+// Closest-hit broadphase (fat AABB) raycast result for single and parallel batch BVH queries
+// (32 bytes, 16-byte aligned, trivially copyable, zero raw pointers).
+struct alignas(16) SBVHRayHit
+{
+  core::math::Vec3 m_v3Point = core::math::Vec3::Zero();
+  float m_fDistance = 0.0f;
+  uint64_t m_uUserData = 0ull;
+  ProxyId m_iProxyId = kNullProxy;
+  uint8_t m_bHit = 0u;
+  uint8_t m_auReserved[3] = {};
+
+  constexpr SBVHRayHit() noexcept = default;
+
+  constexpr void Reset() noexcept
+  {
+    m_v3Point = core::math::Vec3::Zero();
+    m_fDistance = 0.0f;
+    m_uUserData = 0ull;
+    m_iProxyId = kNullProxy;
+    m_bHit = 0u;
+    m_auReserved[0] = 0u;
+    m_auReserved[1] = 0u;
+    m_auReserved[2] = 0u;
+  }
+
+  [[nodiscard]] constexpr bool HasHit() const noexcept
+  {
+    return m_bHit != 0u;
+  }
+};
+
+using BVHRayHit = SBVHRayHit;
+
+static_assert(sizeof(SBVHRayHit) == 32, "SBVHRayHit must be 32 bytes.");
+static_assert(alignof(SBVHRayHit) == 16, "SBVHRayHit must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SBVHRayHit>,
+              "SBVHRayHit must be trivially copyable.");
+static_assert(std::is_standard_layout_v<SBVHRayHit>,
+              "SBVHRayHit must have standard layout.");
+
 // Non-virtual, allocation-free function-pointer callbacks used by raw query entry points.
 // Return false to stop traversal early; return true to continue.
 using BVHQueryCallbackFn = bool (*)(ProxyId _iProxyId, void* _pUserContext) noexcept;
@@ -142,6 +190,8 @@ using BVHRayCallbackFn = float (*)(ProxyId _iProxyId, float _fMaxDistance, void*
 class CDynamicBVH
 {
 public:
+  static constexpr uint32_t kDefaultParallelRayBatchSize = 32u;
+
   explicit CDynamicBVH(const BVHConfig& _oConfig = BVHConfig{});
   ~CDynamicBVH() noexcept = default;
 
@@ -278,6 +328,51 @@ public:
       const BVHRayInput& _oRay,
       const core::math::Vec3& _v3HalfExtents,
       std::vector<ProxyId>& _vctOutProxies) const;
+
+  // Finds the closest leaf proxy whose fat AABB is intersected by _oRay while respecting
+  // _oRay.m_uLayerMask. Zero heap allocations; thread-safe for concurrent read-only calls.
+  [[nodiscard]] bool QueryRayClosest(
+      const BVHRayInput& _oRay,
+      SBVHRayHit& _roOutHit) const noexcept;
+
+  // Sequential batch closest-hit fat-AABB raycasts for _uCount rays into _pOutHits[0.._uCount).
+  // Returns the number of rays that hit a leaf proxy. Zero heap allocations.
+  uint32_t QueryRayBatch(
+      const BVHRayInput* _pRays,
+      SBVHRayHit* _pOutHits,
+      uint32_t _uCount) const noexcept;
+
+  // Parallel batch closest-hit fat-AABB raycasts dispatched over _rJobSystem::ParallelFor.
+  // Produces 100% bit-identical results to the sequential QueryRayBatch overload.
+  // Zero heap allocations; safe as long as CDynamicBVH is not mutated concurrently.
+  uint32_t QueryRayBatch(
+      const BVHRayInput* _pRays,
+      SBVHRayHit* _pOutHits,
+      uint32_t _uCount,
+      core::jobs::CJobSystem& _rJobSystem,
+      uint32_t _uBatchSize = kDefaultParallelRayBatchSize) const noexcept;
+
+#if defined(__cpp_lib_span) && (__cpp_lib_span >= 202002L)
+  uint32_t QueryRayBatch(
+      std::span<const BVHRayInput> _spnRays,
+      std::span<SBVHRayHit> _spnOutHits) const noexcept
+  {
+    const uint32_t uCount = static_cast<uint32_t>(
+        _spnRays.size() < _spnOutHits.size() ? _spnRays.size() : _spnOutHits.size());
+    return QueryRayBatch(_spnRays.data(), _spnOutHits.data(), uCount);
+  }
+
+  uint32_t QueryRayBatch(
+      std::span<const BVHRayInput> _spnRays,
+      std::span<SBVHRayHit> _spnOutHits,
+      core::jobs::CJobSystem& _rJobSystem,
+      uint32_t _uBatchSize = kDefaultParallelRayBatchSize) const noexcept
+  {
+    const uint32_t uCount = static_cast<uint32_t>(
+        _spnRays.size() < _spnOutHits.size() ? _spnRays.size() : _spnOutHits.size());
+    return QueryRayBatch(_spnRays.data(), _spnOutHits.data(), uCount, _rJobSystem, _uBatchSize);
+  }
+#endif
 
   // --- Diagnostics & Validation ---
 

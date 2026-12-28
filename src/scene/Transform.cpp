@@ -1,6 +1,9 @@
 #include "scene/Transform.h"
 
+#include "core/jobs/JobSystem.h"
 #include "ecs/SparseSet.h"
+
+#include <atomic>
 
 namespace scene
 {
@@ -168,6 +171,208 @@ void RecalculateSubtreeDepthOnRepair(
   }
 
   return m4World;
+}
+
+// Pass 1 (orphan/link/depth repair) + Pass 2 (O(N + D) counting sort by m_uDepth).
+// Returns the number of depth buckets (maxDepth + 1).
+[[nodiscard]] uint32_t PrepareDepthBuckets(
+    ecs::CRegistry& _rRegistry,
+    ecs::CSparseSet<Transform>& _rPool,
+    std::vector<uint32_t>& _rvctDepthCounts,
+    std::vector<uint32_t>& _rvctDepthOffsets,
+    std::vector<uint32_t>& _rvctDepthWriteCursors,
+    std::vector<uint32_t>& _rvctSortedDenseIndices,
+    std::vector<uint8_t>& _rvctWorldUpdatedThisPass,
+    uint16_t& _ruOutMaxDepth)
+{
+  const uint32_t uCount = _rPool.Size();
+  const ecs::Entity* pEntities = _rPool.DenseEntities();
+  Transform* pTransforms = _rPool.DenseData();
+
+  // Pass 1: Detect orphaned transforms, broken intrusive sibling links (e.g. direct
+  // CRegistry::DestroyEntity on a middle child), or stale depths, and repair in O(N) if needed.
+  bool bNeedsHierarchyRepair = false;
+  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+  {
+    Transform& rTr = pTransforms[uIdx];
+    const uint32_t uParentDenseIdx =
+        rTr.m_hParent.IsValid() ? _rPool.GetDenseIndex(rTr.m_hParent) : ecs::kInvalidDenseIndex;
+
+    if (rTr.m_hParent.IsValid() && uParentDenseIdx == ecs::kInvalidDenseIndex)
+    {
+      rTr.m_hParent = ecs::Entity::Invalid();
+      rTr.m_hPrevSibling = ecs::Entity::Invalid();
+      rTr.m_hNextSibling = ecs::Entity::Invalid();
+      rTr.m_uDirtyFlags |= ETransformDirtyFlags::World;
+      bNeedsHierarchyRepair = true;
+      continue;
+    }
+
+    const bool bDeadFirstChild =
+        rTr.m_hFirstChild.IsValid() &&
+        (_rPool.GetDenseIndex(rTr.m_hFirstChild) == ecs::kInvalidDenseIndex);
+    const bool bDeadNextSibling =
+        rTr.m_hNextSibling.IsValid() &&
+        (_rPool.GetDenseIndex(rTr.m_hNextSibling) == ecs::kInvalidDenseIndex);
+    const bool bDeadPrevSibling =
+        rTr.m_hPrevSibling.IsValid() &&
+        (_rPool.GetDenseIndex(rTr.m_hPrevSibling) == ecs::kInvalidDenseIndex);
+    const bool bDepthMismatch =
+        (uParentDenseIdx != ecs::kInvalidDenseIndex)
+            ? (rTr.m_uDepth != static_cast<uint16_t>(pTransforms[uParentDenseIdx].m_uDepth + 1u))
+            : (rTr.m_uDepth != 0u);
+
+    if (bDeadFirstChild || bDeadNextSibling || bDeadPrevSibling || bDepthMismatch)
+    {
+      bNeedsHierarchyRepair = true;
+    }
+  }
+
+  if (bNeedsHierarchyRepair)
+  {
+    // Rebuild intrusive child/sibling lists deterministically from authoritative m_hParent links.
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      pTransforms[uIdx].m_hFirstChild = ecs::Entity::Invalid();
+      pTransforms[uIdx].m_hPrevSibling = ecs::Entity::Invalid();
+      pTransforms[uIdx].m_hNextSibling = ecs::Entity::Invalid();
+    }
+
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      Transform& rTr = pTransforms[uIdx];
+      if (!rTr.m_hParent.IsValid())
+      {
+        continue;
+      }
+
+      const uint32_t uParentDenseIdx = _rPool.GetDenseIndex(rTr.m_hParent);
+      if (uParentDenseIdx == ecs::kInvalidDenseIndex)
+      {
+        continue;
+      }
+
+      Transform& rParent = pTransforms[uParentDenseIdx];
+      const ecs::Entity hChild = pEntities[uIdx];
+      const ecs::Entity hOldFirst = rParent.m_hFirstChild;
+
+      rTr.m_hPrevSibling = ecs::Entity::Invalid();
+      rTr.m_hNextSibling = hOldFirst;
+      if (hOldFirst.IsValid())
+      {
+        const uint32_t uOldFirstDenseIdx = _rPool.GetDenseIndex(hOldFirst);
+        if (uOldFirstDenseIdx != ecs::kInvalidDenseIndex)
+        {
+          pTransforms[uOldFirstDenseIdx].m_hPrevSibling = hChild;
+        }
+      }
+      rParent.m_hFirstChild = hChild;
+    }
+
+    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+    {
+      if (!pTransforms[uIdx].m_hParent.IsValid())
+      {
+        RecalculateSubtreeDepthOnRepair(_rRegistry, pEntities[uIdx], 0u);
+      }
+    }
+  }
+
+  uint16_t uMaxDepth = 0u;
+  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+  {
+    if (pTransforms[uIdx].m_uDepth > uMaxDepth)
+    {
+      uMaxDepth = pTransforms[uIdx].m_uDepth;
+    }
+  }
+  _ruOutMaxDepth = uMaxDepth;
+
+  // Pass 2: O(N + D) counting sort by m_uDepth into preallocated scratch buffers.
+  const uint32_t uBucketCount = static_cast<uint32_t>(uMaxDepth) + 1u;
+  _rvctDepthCounts.assign(uBucketCount, 0u);
+  _rvctDepthOffsets.resize(uBucketCount);
+  _rvctDepthWriteCursors.resize(uBucketCount);
+  _rvctSortedDenseIndices.resize(uCount);
+  _rvctWorldUpdatedThisPass.assign(uCount, 0u);
+
+  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+  {
+    ++_rvctDepthCounts[pTransforms[uIdx].m_uDepth];
+  }
+
+  uint32_t uRunningOffset = 0u;
+  for (uint32_t uDepth = 0u; uDepth < uBucketCount; ++uDepth)
+  {
+    _rvctDepthOffsets[uDepth] = uRunningOffset;
+    _rvctDepthWriteCursors[uDepth] = uRunningOffset;
+    uRunningOffset += _rvctDepthCounts[uDepth];
+  }
+
+  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+  {
+    const uint16_t uDepth = pTransforms[uIdx].m_uDepth;
+    const uint32_t uDst = _rvctDepthWriteCursors[uDepth]++;
+    _rvctSortedDenseIndices[uDst] = uIdx;
+  }
+
+  return uBucketCount;
+}
+
+inline void EvaluateTransformRange(
+    const ecs::CSparseSet<Transform>& _rPool,
+    Transform* _pTransforms,
+    const uint32_t* _pSortedDenseIndices,
+    uint8_t* _pWorldUpdatedThisPass,
+    uint32_t _uSortedBegin,
+    uint32_t _uSortedEnd,
+    uint32_t& _ruOutLocalCount,
+    uint32_t& _ruOutWorldCount) noexcept
+{
+  uint32_t uLocalCount = 0u;
+  uint32_t uWorldCount = 0u;
+
+  for (uint32_t uSortedIdx = _uSortedBegin; uSortedIdx < _uSortedEnd; ++uSortedIdx)
+  {
+    const uint32_t uDenseIdx = _pSortedDenseIndices[uSortedIdx];
+    Transform& rTr = _pTransforms[uDenseIdx];
+
+    const bool bLocalDirty = rTr.IsLocalDirty();
+    if (bLocalDirty)
+    {
+      rTr.m_m4LocalMatrix = core::math::Mat4::TRS(
+          rTr.m_v3LocalPosition,
+          rTr.m_qLocalRotation,
+          rTr.m_v3LocalScale);
+      ++uLocalCount;
+    }
+
+    const uint32_t uParentDenseIdx =
+        rTr.m_hParent.IsValid() ? _rPool.GetDenseIndex(rTr.m_hParent) : ecs::kInvalidDenseIndex;
+    const bool bParentUpdated =
+        (uParentDenseIdx != ecs::kInvalidDenseIndex) &&
+        (_pWorldUpdatedThisPass[uParentDenseIdx] != 0u);
+
+    if (bLocalDirty || rTr.IsWorldDirty() || bParentUpdated)
+    {
+      if (uParentDenseIdx != ecs::kInvalidDenseIndex)
+      {
+        rTr.m_m4WorldMatrix = _pTransforms[uParentDenseIdx].m_m4WorldMatrix * rTr.m_m4LocalMatrix;
+      }
+      else
+      {
+        rTr.m_m4WorldMatrix = rTr.m_m4LocalMatrix;
+      }
+
+      _pWorldUpdatedThisPass[uDenseIdx] = 1u;
+      ++uWorldCount;
+    }
+
+    rTr.m_uDirtyFlags = ToDirtyMask(ETransformDirtyFlags::None);
+  }
+
+  _ruOutLocalCount = uLocalCount;
+  _ruOutWorldCount = uWorldCount;
 }
 
 } // namespace
@@ -634,175 +839,132 @@ void CTransformHierarchy::UpdateWorldTransforms(ecs::CRegistry& _rRegistry)
     return;
   }
 
-  const uint32_t uCount = pPool->Size();
-  const ecs::Entity* pEntities = pPool->DenseEntities();
-  Transform* pTransforms = pPool->DenseData();
+  (void)PrepareDepthBuckets(
+      _rRegistry,
+      *pPool,
+      m_vctDepthCounts,
+      m_vctDepthOffsets,
+      m_vctDepthWriteCursors,
+      m_vctSortedDenseIndices,
+      m_vctWorldUpdatedThisPass,
+      m_uLastMaxDepth);
 
-  // Pass 1: Detect orphaned transforms, broken intrusive sibling links (e.g. direct
-  // CRegistry::DestroyEntity on a middle child), or stale depths, and repair in O(N) if needed.
-  bool bNeedsHierarchyRepair = false;
-  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
+  // Pass 3: Top-down matrix evaluation and dirty-flag propagation from depth 0 .. uMaxDepth.
+  EvaluateTransformRange(
+      *pPool,
+      pPool->DenseData(),
+      m_vctSortedDenseIndices.data(),
+      m_vctWorldUpdatedThisPass.data(),
+      0u,
+      pPool->Size(),
+      m_uLastLocalRecomputeCount,
+      m_uLastWorldRecomputeCount);
+}
+
+void CTransformHierarchy::UpdateWorldTransforms(
+    ecs::CRegistry& _rRegistry,
+    core::jobs::CJobSystem& _rJobSystem,
+    uint32_t _uBatchSize)
+{
+  if (!_rJobSystem.IsInitialized() || _rJobSystem.IsSingleThreaded())
   {
-    Transform& rTr = pTransforms[uIdx];
-    const uint32_t uParentDenseIdx =
-        rTr.m_hParent.IsValid() ? pPool->GetDenseIndex(rTr.m_hParent) : ecs::kInvalidDenseIndex;
+    UpdateWorldTransforms(_rRegistry);
+    return;
+  }
 
-    if (rTr.m_hParent.IsValid() && uParentDenseIdx == ecs::kInvalidDenseIndex)
+  m_uLastLocalRecomputeCount = 0u;
+  m_uLastWorldRecomputeCount = 0u;
+  m_uLastMaxDepth = 0u;
+
+  ecs::CSparseSet<Transform>* pPool = _rRegistry.TryGetPool<Transform>();
+  if (pPool == nullptr || pPool->IsEmpty())
+  {
+    return;
+  }
+
+  const uint32_t uBucketCount = PrepareDepthBuckets(
+      _rRegistry,
+      *pPool,
+      m_vctDepthCounts,
+      m_vctDepthOffsets,
+      m_vctDepthWriteCursors,
+      m_vctSortedDenseIndices,
+      m_vctWorldUpdatedThisPass,
+      m_uLastMaxDepth);
+
+  const uint32_t uEffectiveBatch = (_uBatchSize == 0u) ? 1u : _uBatchSize;
+  Transform* pTransforms = pPool->DenseData();
+  const uint32_t* pSortedIndices = m_vctSortedDenseIndices.data();
+  uint8_t* pWorldUpdated = m_vctWorldUpdatedThisPass.data();
+
+  // Pass 3: Dispatch one ParallelFor barrier per depth level (0 .. maxDepth).
+  // Every node at depth D reads only finalized parent matrices from depth D - 1 and writes
+  // exclusively to its own Transform and m_vctWorldUpdatedThisPass entry.
+  for (uint32_t uDepth = 0u; uDepth < uBucketCount; ++uDepth)
+  {
+    const uint32_t uLevelOffset = m_vctDepthOffsets[uDepth];
+    const uint32_t uLevelCount = m_vctDepthCounts[uDepth];
+    if (uLevelCount == 0u)
     {
-      rTr.m_hParent = ecs::Entity::Invalid();
-      rTr.m_hPrevSibling = ecs::Entity::Invalid();
-      rTr.m_hNextSibling = ecs::Entity::Invalid();
-      rTr.m_uDirtyFlags |= ETransformDirtyFlags::World;
-      bNeedsHierarchyRepair = true;
       continue;
     }
 
-    const bool bDeadFirstChild =
-        rTr.m_hFirstChild.IsValid() &&
-        (pPool->GetDenseIndex(rTr.m_hFirstChild) == ecs::kInvalidDenseIndex);
-    const bool bDeadNextSibling =
-        rTr.m_hNextSibling.IsValid() &&
-        (pPool->GetDenseIndex(rTr.m_hNextSibling) == ecs::kInvalidDenseIndex);
-    const bool bDeadPrevSibling =
-        rTr.m_hPrevSibling.IsValid() &&
-        (pPool->GetDenseIndex(rTr.m_hPrevSibling) == ecs::kInvalidDenseIndex);
-    const bool bDepthMismatch =
-        (uParentDenseIdx != ecs::kInvalidDenseIndex)
-            ? (rTr.m_uDepth != static_cast<uint16_t>(pTransforms[uParentDenseIdx].m_uDepth + 1u))
-            : (rTr.m_uDepth != 0u);
-
-    if (bDeadFirstChild || bDeadNextSibling || bDeadPrevSibling || bDepthMismatch)
+    if (uLevelCount <= uEffectiveBatch)
     {
-      bNeedsHierarchyRepair = true;
-    }
-  }
-
-  if (bNeedsHierarchyRepair)
-  {
-    // Rebuild intrusive child/sibling lists deterministically from authoritative m_hParent links.
-    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-    {
-      pTransforms[uIdx].m_hFirstChild = ecs::Entity::Invalid();
-      pTransforms[uIdx].m_hPrevSibling = ecs::Entity::Invalid();
-      pTransforms[uIdx].m_hNextSibling = ecs::Entity::Invalid();
+      uint32_t uLocalCount = 0u;
+      uint32_t uWorldCount = 0u;
+      EvaluateTransformRange(
+          *pPool,
+          pTransforms,
+          pSortedIndices,
+          pWorldUpdated,
+          uLevelOffset,
+          uLevelOffset + uLevelCount,
+          uLocalCount,
+          uWorldCount);
+      m_uLastLocalRecomputeCount += uLocalCount;
+      m_uLastWorldRecomputeCount += uWorldCount;
+      continue;
     }
 
-    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-    {
-      Transform& rTr = pTransforms[uIdx];
-      if (!rTr.m_hParent.IsValid())
-      {
-        continue;
-      }
+    std::atomic<uint32_t> oLevelLocalCount{0u};
+    std::atomic<uint32_t> oLevelWorldCount{0u};
 
-      const uint32_t uParentDenseIdx = pPool->GetDenseIndex(rTr.m_hParent);
-      if (uParentDenseIdx == ecs::kInvalidDenseIndex)
-      {
-        continue;
-      }
-
-      Transform& rParent = pTransforms[uParentDenseIdx];
-      const ecs::Entity hChild = pEntities[uIdx];
-      const ecs::Entity hOldFirst = rParent.m_hFirstChild;
-
-      rTr.m_hPrevSibling = ecs::Entity::Invalid();
-      rTr.m_hNextSibling = hOldFirst;
-      if (hOldFirst.IsValid())
-      {
-        const uint32_t uOldFirstDenseIdx = pPool->GetDenseIndex(hOldFirst);
-        if (uOldFirstDenseIdx != ecs::kInvalidDenseIndex)
+    _rJobSystem.ParallelFor(
+        uLevelCount,
+        uEffectiveBatch,
+        [pPool,
+         pTransforms,
+         pSortedIndices,
+         pWorldUpdated,
+         uLevelOffset,
+         &oLevelLocalCount,
+         &oLevelWorldCount](uint32_t _uBegin, uint32_t _uEnd) noexcept
         {
-          pTransforms[uOldFirstDenseIdx].m_hPrevSibling = hChild;
-        }
-      }
-      rParent.m_hFirstChild = hChild;
-    }
+          uint32_t uLocalCount = 0u;
+          uint32_t uWorldCount = 0u;
+          EvaluateTransformRange(
+              *pPool,
+              pTransforms,
+              pSortedIndices,
+              pWorldUpdated,
+              uLevelOffset + _uBegin,
+              uLevelOffset + _uEnd,
+              uLocalCount,
+              uWorldCount);
 
-    for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-    {
-      if (!pTransforms[uIdx].m_hParent.IsValid())
-      {
-        RecalculateSubtreeDepthOnRepair(_rRegistry, pEntities[uIdx], 0u);
-      }
-    }
-  }
+          if (uLocalCount > 0u)
+          {
+            oLevelLocalCount.fetch_add(uLocalCount, std::memory_order_relaxed);
+          }
+          if (uWorldCount > 0u)
+          {
+            oLevelWorldCount.fetch_add(uWorldCount, std::memory_order_relaxed);
+          }
+        });
 
-  uint16_t uMaxDepth = 0u;
-  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-  {
-    if (pTransforms[uIdx].m_uDepth > uMaxDepth)
-    {
-      uMaxDepth = pTransforms[uIdx].m_uDepth;
-    }
-  }
-  m_uLastMaxDepth = uMaxDepth;
-
-  // Pass 2: O(N + D) counting sort by m_uDepth into preallocated scratch buffers.
-  const uint32_t uBucketCount = static_cast<uint32_t>(uMaxDepth) + 1u;
-  m_vctDepthCounts.assign(uBucketCount, 0u);
-  m_vctDepthOffsets.resize(uBucketCount);
-  m_vctDepthWriteCursors.resize(uBucketCount);
-  m_vctSortedDenseIndices.resize(uCount);
-  m_vctWorldUpdatedThisPass.assign(uCount, 0u);
-
-  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-  {
-    ++m_vctDepthCounts[pTransforms[uIdx].m_uDepth];
-  }
-
-  uint32_t uRunningOffset = 0u;
-  for (uint32_t uDepth = 0u; uDepth < uBucketCount; ++uDepth)
-  {
-    m_vctDepthOffsets[uDepth] = uRunningOffset;
-    m_vctDepthWriteCursors[uDepth] = uRunningOffset;
-    uRunningOffset += m_vctDepthCounts[uDepth];
-  }
-
-  for (uint32_t uIdx = 0u; uIdx < uCount; ++uIdx)
-  {
-    const uint16_t uDepth = pTransforms[uIdx].m_uDepth;
-    const uint32_t uDst = m_vctDepthWriteCursors[uDepth]++;
-    m_vctSortedDenseIndices[uDst] = uIdx;
-  }
-
-  // Pass 3: Top-down matrix evaluation and dirty-flag propagation from depth 0 .. uMaxDepth.
-  for (uint32_t uSortedIdx = 0u; uSortedIdx < uCount; ++uSortedIdx)
-  {
-    const uint32_t uDenseIdx = m_vctSortedDenseIndices[uSortedIdx];
-    Transform& rTr = pTransforms[uDenseIdx];
-
-    const bool bLocalDirty = rTr.IsLocalDirty();
-    if (bLocalDirty)
-    {
-      rTr.m_m4LocalMatrix = core::math::Mat4::TRS(
-          rTr.m_v3LocalPosition,
-          rTr.m_qLocalRotation,
-          rTr.m_v3LocalScale);
-      ++m_uLastLocalRecomputeCount;
-    }
-
-    const uint32_t uParentDenseIdx =
-        rTr.m_hParent.IsValid() ? pPool->GetDenseIndex(rTr.m_hParent) : ecs::kInvalidDenseIndex;
-    const bool bParentUpdated =
-        (uParentDenseIdx != ecs::kInvalidDenseIndex) &&
-        (m_vctWorldUpdatedThisPass[uParentDenseIdx] != 0u);
-
-    if (bLocalDirty || rTr.IsWorldDirty() || bParentUpdated)
-    {
-      if (uParentDenseIdx != ecs::kInvalidDenseIndex)
-      {
-        rTr.m_m4WorldMatrix = pTransforms[uParentDenseIdx].m_m4WorldMatrix * rTr.m_m4LocalMatrix;
-      }
-      else
-      {
-        rTr.m_m4WorldMatrix = rTr.m_m4LocalMatrix;
-      }
-
-      m_vctWorldUpdatedThisPass[uDenseIdx] = 1u;
-      ++m_uLastWorldRecomputeCount;
-    }
-
-    rTr.m_uDirtyFlags = ToDirtyMask(ETransformDirtyFlags::None);
+    m_uLastLocalRecomputeCount += oLevelLocalCount.load(std::memory_order_relaxed);
+    m_uLastWorldRecomputeCount += oLevelWorldCount.load(std::memory_order_relaxed);
   }
 }
 
