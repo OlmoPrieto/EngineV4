@@ -174,6 +174,7 @@ endif()
 # ------------------------------------------------------------------------------
 add_library(engine_core STATIC
   src/core/containers/Containers.cpp
+  src/core/jobs/JobSystem.cpp
   src/core/math/AABB.cpp
   src/core/math/Frustum.cpp
   src/core/math/Mat4.cpp
@@ -348,6 +349,7 @@ if(ENGINE_BUILD_TESTS)
 
   engine_add_test(test_math        core_math_tests        tests/core/math/test_math.cpp)
   engine_add_test(test_containers  core_containers_tests  tests/core/containers/test_containers.cpp)
+  engine_add_test(test_job_system  F5_00_JobSystem_tests  tests/core/jobs/test_job_system.cpp)
   engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
   engine_add_test(test_scene            scene_tests            tests/scene/test_scene.cpp)
   engine_add_test(test_scene_serializer scene_serializer_tests tests/scene/test_scene_serializer.cpp)
