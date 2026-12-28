@@ -34,6 +34,15 @@ public:
   // without inserting anything into CAssetManager's handle cache.
   [[nodiscard]] virtual bool Load(const AssetLoadContext& _rContext, TAsset& _rOutAsset) = 0;
 
+  // Optional main-thread finalization / GPU upload hook invoked during FlushPendingUploads()
+  // after background CPU decoding completes. Returning false transitions the asset to Failed.
+  [[nodiscard]] virtual bool FinalizeUpload(const AssetLoadContext& _rContext, TAsset& _rAsset)
+  {
+    (void)_rContext;
+    (void)_rAsset;
+    return true;
+  }
+
   // Optional deterministic cleanup hook invoked right before an asset is removed from its pool.
   virtual void Unload(TAsset& _rAsset) noexcept
   {

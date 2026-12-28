@@ -423,6 +423,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_render_bindless        render_bindless_tests        tests/render/test_bindless.cpp)
   engine_add_test(test_render_graph           render_graph_tests           tests/render/test_render_graph.cpp)
   engine_add_test(test_texture_bindless       texture_bindless_tests       tests/assets/test_texture_and_material_bindless.cpp)
+  engine_add_test(test_async_assets           F5_00c_AsyncAssets_tests     tests/assets/test_async_assets.cpp)
   engine_add_test(test_imgui_pass             imgui_pass_tests             tests/render/test_imgui_pass.cpp)
   engine_add_test(test_viewport               viewport_tests               tests/render/test_viewport.cpp)
   engine_add_test(test_editor_panels          editor_panels_tests          tests/editor/test_editor_panels.cpp)
@@ -439,6 +440,7 @@ if(ENGINE_BUILD_TESTS)
     test_render_bindless
     test_render_graph
     test_texture_bindless
+    test_async_assets
     test_imgui_pass
     test_viewport
     test_editor_panels

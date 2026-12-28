@@ -64,6 +64,15 @@ enum class EAssetLoadStatus : uint8_t
   PoolFull
 };
 
+// Residency/loading lifecycle state of an asset handle in CAssetManager.
+enum class EAssetState : uint8_t
+{
+  Unloaded = 0u,
+  Loading,
+  Loaded,
+  Failed
+};
+
 // Maps an asset C++ type to its generational Handle tag type.
 // Specialize this trait (or use ASSETS_BIND_HANDLE_TAG) for engine asset types
 // (e.g. MeshAsset -> scene::MeshTag) so AssetHandle<MeshAsset> is identical to scene::MeshHandle.

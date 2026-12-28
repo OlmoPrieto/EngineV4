@@ -1,12 +1,11 @@
 # Estado del Motor 3D
 
 - **Fase actual:** Fase 5 (Job System, Animación Esquelética y Partículas)
-- **Siguiente tarea:** F5-00c (Carga asíncrona en `CAssetManager` vía `CJobSystem` y `FlushPendingUploads()` en hilo principal)
-- **Estado:** EN PROGRESO (Fases 0, 1, 2, 3 y 4 completas; F5-00a y F5-00b completadas)
+- **Siguiente tarea:** F5-01a (Definir `SkeletonAsset` y `AnimationClip` y extracción desde `fastgltf`)
+- **Estado:** EN PROGRESO (Fases 0, 1, 2, 3 y 4 completas; F5-00a, F5-00b y F5-00c completadas)
 - **Último Error:** Ninguno
-- **Notas para la siguiente sesión:** Completada `F5-00b` (`[arch: std]` `[asan]`):
-  - `ecs::CCommandBuffer` (`include/ecs/CommandBuffer.h`, `include/ecs/CommandBuffer.inl`, `src/ecs/CommandBuffer.cpp`) con `SetOrderKey`/`GetOrderKey`, y `ecs::CRegistry` (`include/ecs/Registry.h`, `src/ecs/Registry.cpp`) con slots `alignas(64)` por worker thread (`ConfigureCommandBuffers`, `GetCommandBuffer`, `FlushCommandBuffers`, `ClearCommandBuffers`, `PendingCommandCount`), fast-path ascendente por slot y merge-path determinista por `(m_uOrderKey, m_uSlotIndex, m_uCommandIndex)` sin asignaciones en estado estacionario.
-  - `scene::CTransformHierarchy::UpdateWorldTransforms(..., core::jobs::CJobSystem&, uint32_t)` (`include/scene/Transform.h`, `src/scene/Transform.cpp`) paralelizado por nivel de profundidad (`ParallelFor` por nivel con fallback inline).
-  - `physics::CDynamicBVH::QueryRayClosest`/`QueryRayBatch` (`include/physics/DynamicBVH.h`, `src/physics/DynamicBVH.cpp`) y `physics::CPhysicsWorld::RaycastBatch` (`include/physics/PhysicsWorld.h`, `src/physics/PhysicsWorld.cpp`) paralelizados con `CJobSystem::ParallelFor` y sobrecargas `std::span` protegidas para `ENGINE_LEGACY_CPP17`.
-  - Documentado en `docs/ARCHITECTURE.md` y cubierto por `tests/core/jobs/test_parallel_systems.cpp` (`F5_00b_ParallelSystems_tests` en `CMakeLists.txt`, 5 test cases / 117.742 assertions en C++20 y 113.840 en C++17).
-  - Verificado en macOS (`cmake`/`ctest` no instalados): `bash Mac/build_mac.sh` PASS (exit 0, 0 warnings nuevos), `test_parallel_systems` PASS en Debug, ASan+UBSan y TSan (0 warnings, 0 leaks/UB/data races), y suite headless completa (31/31 en Debug; 30/31 en ASan+UBSan con el único fallo preexistente en `tests/assets/test_assets.cpp:85`).
+- **Notas para la siguiente sesión:** Completada `F5-00c` (`[direct]`):
+  - `assets::EAssetState` (`Unloaded`, `Loading`, `Loaded`, `Failed`) en `include/assets/AssetTypes.h`, `IAssetLoader<T>::FinalizeUpload()` en `include/assets/AssetLoader.h`.
+  - Carga asíncrona en `assets::CAssetManager` (`include/assets/AssetManager.h`, `src/assets/AssetManager.cpp`) despachando decodificación CPU en `core::jobs::CJobSystem`, devolviendo `Handle<T>` en estado `Loading`, y subiendo/finalizando en el hilo principal vía `FlushPendingUploads()`.
+  - Cubierto por `tests/assets/test_async_assets.cpp` (`test_async_assets` en `CMakeLists.txt`).
+  - Verificado con `/usr/local/bin/cmake --build --preset debug` (0 warnings nuevos) y `/usr/local/bin/ctest --preset debug -Q --output-on-failure` (PASS).

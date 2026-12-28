@@ -5,16 +5,28 @@ namespace assets
 
 CAssetManager::~CAssetManager() noexcept
 {
+  WaitForAsyncLoads();
+  DiscardPendingUploads();
   UnloadAll();
   DestroyAllStorages();
 }
 
 CAssetManager::CAssetManager(CAssetManager&& _oOther) noexcept
-  : m_sAssetRoot(std::move(_oOther.m_sAssetRoot))
-  , m_vctStorages(std::move(_oOther.m_vctStorages))
-  , m_dctExtensionLoaders(std::move(_oOther.m_dctExtensionLoaders))
-  , m_dctIdToRecord(std::move(_oOther.m_dctIdToRecord))
 {
+  _oOther.WaitForAsyncLoads();
+
+  m_sAssetRoot = std::move(_oOther.m_sAssetRoot);
+  m_pJobSystem = _oOther.m_pJobSystem;
+  {
+    std::lock_guard<std::mutex> oLock(_oOther.m_oUploadMutex);
+    m_dqPendingUploads = std::move(_oOther.m_dqPendingUploads);
+    _oOther.m_dqPendingUploads.clear();
+  }
+  m_vctStorages = std::move(_oOther.m_vctStorages);
+  m_dctExtensionLoaders = std::move(_oOther.m_dctExtensionLoaders);
+  m_dctIdToRecord = std::move(_oOther.m_dctIdToRecord);
+
+  _oOther.m_pJobSystem = nullptr;
   _oOther.m_vctStorages.clear();
   _oOther.m_dctExtensionLoaders.clear();
   _oOther.m_dctIdToRecord.clear();
@@ -24,14 +36,25 @@ CAssetManager& CAssetManager::operator=(CAssetManager&& _oOther) noexcept
 {
   if (this != &_oOther)
   {
+    WaitForAsyncLoads();
+    DiscardPendingUploads();
     UnloadAll();
     DestroyAllStorages();
 
+    _oOther.WaitForAsyncLoads();
+
     m_sAssetRoot = std::move(_oOther.m_sAssetRoot);
+    m_pJobSystem = _oOther.m_pJobSystem;
+    {
+      std::lock_guard<std::mutex> oLock(_oOther.m_oUploadMutex);
+      m_dqPendingUploads = std::move(_oOther.m_dqPendingUploads);
+      _oOther.m_dqPendingUploads.clear();
+    }
     m_vctStorages = std::move(_oOther.m_vctStorages);
     m_dctExtensionLoaders = std::move(_oOther.m_dctExtensionLoaders);
     m_dctIdToRecord = std::move(_oOther.m_dctIdToRecord);
 
+    _oOther.m_pJobSystem = nullptr;
     _oOther.m_vctStorages.clear();
     _oOther.m_dctExtensionLoaders.clear();
     _oOther.m_dctIdToRecord.clear();
@@ -82,6 +105,103 @@ std::string CAssetManager::ResolvePath(std::string_view _sVirtualPath) const
   return sResolved;
 }
 
+void CAssetManager::SetJobSystem(core::jobs::CJobSystem* _pJobSystem) noexcept
+{
+  m_pJobSystem = _pJobSystem;
+}
+
+core::jobs::CJobSystem* CAssetManager::GetJobSystem() const noexcept
+{
+  return m_pJobSystem;
+}
+
+uint32_t CAssetManager::FlushPendingUploads(uint32_t _uMaxUploads) noexcept
+{
+  if (_uMaxUploads == 0u)
+  {
+    return 0u;
+  }
+
+  std::vector<SPendingUpload> vctBatch;
+  {
+    std::lock_guard<std::mutex> oLock(m_oUploadMutex);
+    const size_t uAvailable = m_dqPendingUploads.size();
+    const size_t uCount = (static_cast<size_t>(_uMaxUploads) < uAvailable)
+                              ? static_cast<size_t>(_uMaxUploads)
+                              : uAvailable;
+    vctBatch.reserve(uCount);
+    for (size_t uIndex = 0u; uIndex < uCount; ++uIndex)
+    {
+      vctBatch.push_back(std::move(m_dqPendingUploads.front()));
+      m_dqPendingUploads.pop_front();
+    }
+  }
+
+  for (SPendingUpload& rUpload : vctBatch)
+  {
+    if (rUpload.m_pfncApply != nullptr)
+    {
+      rUpload.m_pfncApply(this, rUpload);
+    }
+    if (rUpload.m_pPayload != nullptr && rUpload.m_pfncDestroyPayload != nullptr)
+    {
+      rUpload.m_pfncDestroyPayload(rUpload.m_pPayload);
+      rUpload.m_pPayload = nullptr;
+    }
+  }
+
+  return static_cast<uint32_t>(vctBatch.size());
+}
+
+void CAssetManager::WaitForAsyncLoads() noexcept
+{
+  if (m_pJobSystem != nullptr && m_pJobSystem->IsInitialized())
+  {
+    m_pJobSystem->Wait(m_oAsyncCounter);
+  }
+}
+
+uint32_t CAssetManager::PendingUploadCount() const noexcept
+{
+  std::lock_guard<std::mutex> oLock(m_oUploadMutex);
+  return static_cast<uint32_t>(m_dqPendingUploads.size());
+}
+
+uint32_t CAssetManager::InFlightDecodeCount() const noexcept
+{
+  const int32_t iPending = m_oAsyncCounter.m_iPending.load(std::memory_order_acquire);
+  return (iPending > 0) ? static_cast<uint32_t>(iPending) : 0u;
+}
+
+uint32_t CAssetManager::PendingAsyncCount() const noexcept
+{
+  return InFlightDecodeCount() + PendingUploadCount();
+}
+
+void CAssetManager::EnqueuePendingUpload(SPendingUpload&& _rUpload)
+{
+  std::lock_guard<std::mutex> oLock(m_oUploadMutex);
+  m_dqPendingUploads.push_back(std::move(_rUpload));
+}
+
+void CAssetManager::DiscardPendingUploads() noexcept
+{
+  std::deque<SPendingUpload> dqLocal;
+  {
+    std::lock_guard<std::mutex> oLock(m_oUploadMutex);
+    dqLocal.swap(m_dqPendingUploads);
+  }
+
+  for (SPendingUpload& rUpload : dqLocal)
+  {
+    if (rUpload.m_pPayload != nullptr && rUpload.m_pfncDestroyPayload != nullptr)
+    {
+      rUpload.m_pfncDestroyPayload(rUpload.m_pPayload);
+      rUpload.m_pPayload = nullptr;
+    }
+  }
+}
+
 bool CAssetManager::UnregisterLoader(std::string_view _sExtension)
 {
   const std::string sNormalized = NormalizeAssetExtension(_sExtension);
@@ -128,7 +248,25 @@ bool CAssetManager::IsLoaded(AssetID _uAssetId) const noexcept
     return false;
   }
 
-  return m_dctIdToRecord.find(_uAssetId) != m_dctIdToRecord.end();
+  const auto itRecord = m_dctIdToRecord.find(_uAssetId);
+  if (itRecord == m_dctIdToRecord.end())
+  {
+    return false;
+  }
+
+  const CachedAssetRecord& rRecord = itRecord->second;
+  if (rRecord.m_uTypeId >= m_vctStorages.size())
+  {
+    return false;
+  }
+
+  const StorageSlot& rSlot = m_vctStorages[rRecord.m_uTypeId];
+  if (rSlot.m_pStorage == nullptr || rSlot.m_oOps.m_pfncIsRawLoaded == nullptr)
+  {
+    return false;
+  }
+
+  return rSlot.m_oOps.m_pfncIsRawLoaded(rSlot.m_pStorage, rRecord.m_hRawHandle);
 }
 
 bool CAssetManager::UnloadById(AssetID _uAssetId) noexcept
@@ -163,6 +301,9 @@ bool CAssetManager::UnloadById(AssetID _uAssetId) noexcept
 
 void CAssetManager::UnloadAll() noexcept
 {
+  WaitForAsyncLoads();
+  DiscardPendingUploads();
+
   for (StorageSlot& rSlot : m_vctStorages)
   {
     if (rSlot.m_pStorage != nullptr && rSlot.m_oOps.m_pfncUnloadAll != nullptr)
