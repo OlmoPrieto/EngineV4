@@ -294,6 +294,8 @@ if(ENGINE_BUILD_TESTS)
   set(CATCH_CONFIG_DISABLE_EXCEPTIONS ON CACHE BOOL "" FORCE)
 
   add_subdirectory(dependencies/Catch2)
+  target_compile_features(Catch2 PUBLIC ${ENGINE_CXX_STD_FEATURE})
+  target_compile_features(Catch2WithMain PRIVATE ${ENGINE_CXX_STD_FEATURE})
 
   if(MSVC)
     target_compile_options(Catch2 PRIVATE /EHs-c- /GR-)
@@ -347,229 +349,107 @@ if(ENGINE_BUILD_TESTS)
     add_test(NAME ${TEST_NAME} COMMAND ${TARGET_NAME})
   endfunction()
 
-  engine_add_test(test_math        core_math_tests        tests/core/math/test_math.cpp)
-  engine_add_test(test_containers  core_containers_tests  tests/core/containers/test_containers.cpp)
+  # ----------------------------------------------------------------------------
+  # Shared headless render & editor static library for tests
+  # Avoids recompiling the same render/editor translation units per test target.
+  # ----------------------------------------------------------------------------
+  add_library(engine_headless_render STATIC
+    src/editor/HierarchyPanel.cpp
+    src/editor/InspectorPanel.cpp
+    src/editor/MaterialEditorPanel.cpp
+    src/editor/TransformGizmo.cpp
+    src/render/core/RenderGraph.cpp
+    src/render/core/CubeOrbitDemo.cpp
+    src/render/core/DebugLinePass.cpp
+    src/render/core/LightSyncSystem.cpp
+    src/render/core/MaterialBindlessSystem.cpp
+    src/render/core/MaterialMeshDemo.cpp
+    src/render/core/PbrPass.cpp
+    src/render/core/PbrSphereDemo.cpp
+    src/render/core/ShadowPass.cpp
+    src/render/core/Viewport.cpp
+    src/render/core/ImGuiPass.cpp
+    src/render/backends/headless/HeadlessDevice.cpp
+  )
+  target_link_libraries(engine_headless_render PUBLIC
+    engine_core
+    imgui_core
+  )
+  target_compile_features(engine_headless_render PUBLIC ${ENGINE_CXX_STD_FEATURE})
+  set_target_properties(engine_headless_render PROPERTIES CXX_EXTENSIONS OFF)
+  if(MSVC)
+    target_compile_options(engine_headless_render PRIVATE
+      /W4
+      /permissive-
+      /EHs-c-
+      /GR-
+    )
+    target_compile_definitions(engine_headless_render PRIVATE
+      _HAS_EXCEPTIONS=0
+    )
+  else()
+    target_compile_options(engine_headless_render PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+      -fno-exceptions
+      -fno-rtti
+    )
+  endif()
+
+  # Core, ECS, Scene & Assets tests
+  engine_add_test(test_math             core_math_tests              tests/core/math/test_math.cpp)
+  engine_add_test(test_containers       core_containers_tests        tests/core/containers/test_containers.cpp)
   engine_add_test(test_job_system       F5_00_JobSystem_tests        tests/core/jobs/test_job_system.cpp)
   engine_add_test(test_parallel_systems F5_00b_ParallelSystems_tests tests/core/jobs/test_parallel_systems.cpp)
-  engine_add_test(test_ecs         ecs_tests              tests/ecs/test_ecs.cpp)
-  engine_add_test(test_scene            scene_tests            tests/scene/test_scene.cpp)
-  engine_add_test(test_scene_serializer scene_serializer_tests tests/scene/test_scene_serializer.cpp)
-  engine_add_test(test_assets      assets_tests           tests/assets/test_assets.cpp)
-  engine_add_test(test_mesh_asset     mesh_asset_tests     tests/assets/test_mesh_asset.cpp)
-  engine_add_test(test_mesh_importers mesh_importers_tests tests/assets/test_mesh_importers.cpp)
-  engine_add_test(test_material_asset material_asset_tests tests/assets/test_material_asset.cpp)
-  engine_add_test(test_render_ring render_ring_tests
-    tests/render/test_ring.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  engine_add_test(test_render_bindless render_bindless_tests
-    tests/render/test_bindless.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  engine_add_test(test_render_graph render_graph_tests
-    tests/render/test_render_graph.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_render_graph PRIVATE imgui_core)
-  engine_add_test(test_texture_bindless texture_bindless_tests
-    tests/assets/test_texture_and_material_bindless.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/MaterialMeshDemo.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_texture_bindless PRIVATE imgui_core)
+  engine_add_test(test_ecs              ecs_tests                    tests/ecs/test_ecs.cpp)
+  engine_add_test(test_scene            scene_tests                  tests/scene/test_scene.cpp)
+  engine_add_test(test_scene_serializer scene_serializer_tests       tests/scene/test_scene_serializer.cpp)
+  engine_add_test(test_assets           assets_tests                 tests/assets/test_assets.cpp)
+  engine_add_test(test_mesh_asset       mesh_asset_tests             tests/assets/test_mesh_asset.cpp)
+  engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
+  engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)
 
-  engine_add_test(test_imgui_pass imgui_pass_tests
-    tests/render/test_imgui_pass.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/MaterialMeshDemo.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_imgui_pass PRIVATE imgui_core)
+  # Physics tests
+  engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
+  engine_add_test(test_narrowphase      physics_narrowphase_tests    tests/physics/test_narrowphase.cpp)
+  engine_add_test(test_gjk              physics_GJK_tests            tests/physics/test_gjk.cpp)
+  engine_add_test(test_epa              physics_EPA_tests            tests/physics/test_epa.cpp)
+  engine_add_test(test_physics_world    physics_world_tests          tests/physics/test_physics_world.cpp)
+  engine_add_test(test_physics_queries  physics_queries_tests        tests/physics/test_physics_queries.cpp)
 
-  engine_add_test(test_viewport viewport_tests
-    tests/render/test_viewport.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/Viewport.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
+  # Render & Editor headless tests (linked against shared engine_headless_render)
+  engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)
+  engine_add_test(test_render_bindless        render_bindless_tests        tests/render/test_bindless.cpp)
+  engine_add_test(test_render_graph           render_graph_tests           tests/render/test_render_graph.cpp)
+  engine_add_test(test_texture_bindless       texture_bindless_tests       tests/assets/test_texture_and_material_bindless.cpp)
+  engine_add_test(test_imgui_pass             imgui_pass_tests             tests/render/test_imgui_pass.cpp)
+  engine_add_test(test_viewport               viewport_tests               tests/render/test_viewport.cpp)
+  engine_add_test(test_editor_panels          editor_panels_tests          tests/editor/test_editor_panels.cpp)
+  engine_add_test(test_material_editor        material_editor_tests        tests/editor/test_material_editor.cpp)
+  engine_add_test(test_transform_gizmo        transform_gizmo_tests        tests/editor/test_transform_gizmo.cpp)
+  engine_add_test(test_viewport_picking       viewport_picking_tests       tests/editor/test_viewport_picking.cpp)
+  engine_add_test(test_pbr_pass               pbr_pass_tests               tests/render/test_pbr_pass.cpp)
+  engine_add_test(test_light_system           light_system_tests           tests/render/test_light_system.cpp)
+  engine_add_test(test_shadow_pass            shadow_pass_tests            tests/render/test_shadow_pass.cpp)
+  engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests tests/render/test_debug_draw_and_capsule.cpp)
 
-  engine_add_test(test_editor_panels editor_panels_tests
-    tests/editor/test_editor_panels.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
+  foreach(_render_test
+    test_render_ring
+    test_render_bindless
+    test_render_graph
+    test_texture_bindless
+    test_imgui_pass
+    test_viewport
+    test_editor_panels
+    test_material_editor
+    test_transform_gizmo
+    test_viewport_picking
+    test_pbr_pass
+    test_light_system
+    test_shadow_pass
+    test_debug_draw_and_capsule
   )
-  target_link_libraries(test_editor_panels PRIVATE imgui_core)
-
-  engine_add_test(test_material_editor material_editor_tests
-    tests/editor/test_material_editor.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_material_editor PRIVATE imgui_core)
-
-  engine_add_test(test_transform_gizmo transform_gizmo_tests
-    tests/editor/test_transform_gizmo.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_transform_gizmo PRIVATE imgui_core)
-
-  engine_add_test(test_viewport_picking viewport_picking_tests
-    tests/editor/test_viewport_picking.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_viewport_picking PRIVATE imgui_core)
-
-  engine_add_test(test_pbr_pass pbr_pass_tests
-    tests/render/test_pbr_pass.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/LightSyncSystem.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/PbrPass.cpp
-    src/render/core/PbrSphereDemo.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_pbr_pass PRIVATE imgui_core)
-
-  engine_add_test(test_light_system light_system_tests
-    tests/render/test_light_system.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/LightSyncSystem.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/PbrPass.cpp
-    src/render/core/PbrSphereDemo.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_light_system PRIVATE imgui_core)
-
-  engine_add_test(test_shadow_pass shadow_pass_tests
-    tests/render/test_shadow_pass.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/PbrPass.cpp
-    src/render/core/ShadowPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-
-  engine_add_test(test_dynamic_bvh physics_dynamic_bvh_tests
-    tests/physics/test_dynamic_bvh.cpp
-  )
-
-  engine_add_test(test_narrowphase physics_narrowphase_tests
-    tests/physics/test_narrowphase.cpp
-  )
-
-  engine_add_test(test_gjk physics_GJK_tests
-    tests/physics/test_gjk.cpp
-  )
-
-  engine_add_test(test_epa physics_EPA_tests
-    tests/physics/test_epa.cpp
-  )
-
-  engine_add_test(test_physics_world physics_world_tests
-    tests/physics/test_physics_world.cpp
-  )
-
-  engine_add_test(test_physics_queries physics_queries_tests
-    tests/physics/test_physics_queries.cpp
-  )
-
-  engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests
-    tests/render/test_debug_draw_and_capsule.cpp
-    src/editor/HierarchyPanel.cpp
-    src/editor/InspectorPanel.cpp
-    src/editor/MaterialEditorPanel.cpp
-    src/editor/TransformGizmo.cpp
-    src/render/core/RenderGraph.cpp
-    src/render/core/CubeOrbitDemo.cpp
-    src/render/core/DebugLinePass.cpp
-    src/render/core/MaterialBindlessSystem.cpp
-    src/render/core/Viewport.cpp
-    src/render/core/ImGuiPass.cpp
-    src/render/backends/headless/HeadlessDevice.cpp
-  )
-  target_link_libraries(test_debug_draw_and_capsule PRIVATE imgui_core)
+    target_link_libraries(${_render_test} PRIVATE engine_headless_render)
+  endforeach()
 endif()

@@ -115,11 +115,19 @@ struct SMoveOnlyEvent
   SMoveOnlyEvent& operator=(SMoveOnlyEvent&& _oOther) noexcept = default;
 };
 
+template <typename TLhs, typename TRhs, typename = void>
+struct SComparableHandles : std::false_type {};
+
 template <typename TLhs, typename TRhs>
-concept CComparableHandles = requires(TLhs _oLhs, TRhs _oRhs)
-{
-  { _oLhs == _oRhs };
-};
+struct SComparableHandles<
+    TLhs, TRhs,
+    std::void_t<
+        decltype(std::declval<TLhs>() == std::declval<TRhs>()),
+        decltype(std::declval<TLhs>() != std::declval<TRhs>())>>
+    : std::true_type {};
+
+template <typename TLhs, typename TRhs>
+inline constexpr bool CComparableHandles = SComparableHandles<TLhs, TRhs>::value;
 
 } // namespace
 

@@ -488,7 +488,12 @@ TEST_CASE("CPhysicsWorld Raycast & SweepCapsule filtering, triggers, ignoreBody,
 
   // Fixed-capacity span with size 2 sorted -> must keep the 2 closest (hTrigger, hDynamicBox).
   std::array<SRaycastHit, 2> aTopTwo;
+#if defined(__cpp_lib_span) && (__cpp_lib_span >= 202002L)
   const uint32_t uSpanCount = oWorld.RaycastAll(oRay, aTopTwo, SQueryFilter::All(), true);
+#else
+  const uint32_t uSpanCount = oWorld.RaycastAll(
+      oRay, aTopTwo.data(), static_cast<uint32_t>(aTopTwo.size()), SQueryFilter::All(), true);
+#endif
   REQUIRE(uSpanCount == 2u);
   REQUIRE(aTopTwo[0].m_hBody == hTrigger);
   REQUIRE(aTopTwo[1].m_hBody == hDynamicBox);

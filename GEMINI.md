@@ -144,12 +144,10 @@ Also:
 ## 4. Build
 
 When a build is required for verification:
-
-- Use CMake only if it's available.
-- Use the Visual Studio developer command-line environment and MSBuild.
-- Build the existing Visual Studio solution/project configuration.
-- Prefer building only the affected project/configuration rather than the entire solution, when practical.
-- If MSBuild is unavailable in the current shell, do not spend time trying CMake as a fallback if CMake isn't available. Report that the build could not be run.
+- Use CMake presets (`cmake --build --preset debug`).
+- Si estás en macOS y `cmake` no aparece en el `PATH`, usa `/Applications/CMake.app/Contents/bin/cmake` (y `ctest` en esa misma carpeta) en lugar de compilar tests manualmente con `clang++`.
+- Do not run `cmake --preset debug` unless `build/debug` does not exist yet.
+- Prefer building only the affected test target (`--target <target>`) during development.
 
 ---
 
@@ -185,10 +183,14 @@ Verify changes whenever practical.
 
 At minimum, when applicable:
 
-- Compile the affected code using MSBuild first, not CMake (only as fallback and only if it exists).
+- Build using `cmake --build --preset debug` (with `--target <target>` during `cpp_dev`).
 - Run tests efficiently to save time and tokens:
-  - During implementation (`cpp_dev`), run ONLY the tests relevant to the current task using `-R` and quiet mode:
-    `ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
+  - During implementation (`cpp_dev`), run ONLY the tests relevant to the current task:
+    `cmake --build --preset debug --target <TestTarget> && ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
+  - During final verification (`qa_agent`), run the full `debug` suite in quiet mode:
+    `cmake --build --preset debug && ctest --preset debug -Q --output-on-failure`
+  - Run `debug-asan` ONLY if the task has `[asan]` in `docs/PLAN.md` (or touches manual memory/concurrency), and ONLY for the affected target:
+    `cmake --build --preset debug-asan --target <TestTarget> && ctest --preset debug-asan -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
   - During final verification (`qa_agent`), run the full suite in quiet mode:
     `ctest --preset debug -Q --output-on-failure` (and `ctest --preset debug-asan -Q --output-on-failure` only if the task has the `[asan]` tag in `docs/PLAN.md`).
 - Inspect compiler warnings and errors.
@@ -247,3 +249,4 @@ When a task is complete, provide a concise summary containing:
 - For trivial or single-line changes, resolve them directly in the main session without spawning subagents.
 - Always prioritize token quota efficiency: avoid launching redundant subagents or passing excessive context.
 - If the exact model specified in the `.md` file fails or is unavailable, fall back to `inherit` and notify the user.
+- When invoking `qa_agent.md`, pass the task ID, the exact `--target` / `-R` filter (only if `[asan]` applies), and the list of files to commit. Never instruct `qa_agent` to run sanitizers on unrelated legacy tests.
