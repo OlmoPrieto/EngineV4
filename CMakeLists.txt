@@ -194,14 +194,17 @@ add_library(engine_core STATIC
   src/editor/TransformGizmoContext.cpp
   src/editor/ViewportPicking.cpp
   src/audio/NullAudioBackend.cpp
+  src/assets/AnimationClip.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
   src/assets/FbxMeshImporter.cpp
+  src/assets/GltfAnimationImporter.cpp
   src/assets/GltfMeshImporter.cpp
   src/assets/MaterialAsset.cpp
   src/assets/MaterialLoader.cpp
   src/assets/MeshAsset.cpp
   src/assets/ObjMeshImporter.cpp
+  src/assets/SkeletonAsset.cpp
   src/assets/TextureAsset.cpp
   src/assets/TextureLoader.cpp
   src/physics/CapsuleController.cpp
@@ -409,6 +412,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_mesh_asset       mesh_asset_tests             tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)
+  engine_add_test(test_skeletal_animation F5_01a_SkeletalAnimation_tests tests/assets/test_skeletal_animation.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
