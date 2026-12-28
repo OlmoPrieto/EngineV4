@@ -187,8 +187,6 @@ At minimum, when applicable:
 - Run tests efficiently to save time and tokens:
   - During implementation (`cpp_dev`), run ONLY the tests relevant to the current task:
     `cmake --build --preset debug --target <TestTarget> && ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
-  - During final verification (`qa_agent`), run the full `debug` suite in quiet mode:
-    `cmake --build --preset debug && ctest --preset debug -Q --output-on-failure`
   - Run `debug-asan` ONLY if the task has `[asan]` in `docs/PLAN.md` (or touches manual memory/concurrency), and ONLY for the affected target:
     `cmake --build --preset debug-asan --target <TestTarget> && ctest --preset debug-asan -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
   - During final verification (`qa_agent`), run the full suite in quiet mode:
