@@ -2,8 +2,11 @@
 
 #include "assets/MaterialAsset.h"
 #include "assets/MeshAsset.h"
+#include "core/jobs/JobSystem.h"
+#include "core/math/AABB.h"
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
+#include "render/FrustumCuller.h"
 #include "render/MaterialBindlessSystem.h"
 #include "render/PbrTypes.h"
 #include "render/RenderDevice.h"
@@ -38,6 +41,11 @@ namespace render
     bool m_bSkinned = false;
     // Optional resolved textures used only on non-bindless fallback devices (ignored when Bindless is active).
     SMaterialTextureSet m_oTextures{};
+    // Optional world-space bounding box for CPU frustum culling (F5-03a).
+    // When m_bHasWorldBounds is true and frustum culling is enabled on CPbrPass,
+    // draws outside the camera frustum are skipped before GPU submission.
+    core::math::AABB m_oWorldBounds{};
+    bool m_bHasWorldBounds = false;
   };
 
   // Generates a Right-Handed, Y-Up, CCW-wound UV sphere mesh with unit normals,
@@ -90,6 +98,15 @@ namespace render
     // (kPbrSkinningStorageSlot) during Execute(). Memory must remain valid until Execute() returns.
     void SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept;
 
+    // Enables or disables CPU frustum culling (F5-03a) for submitted draws with m_bHasWorldBounds == true.
+    // Optional pJobSystem enables ParallelFor evaluation for large draw lists.
+    void SetFrustumCullingEnabled(bool bEnabled, core::jobs::CJobSystem *pJobSystem = nullptr) noexcept;
+
+    [[nodiscard]] bool IsFrustumCullingEnabled() const noexcept
+    {
+      return m_bFrustumCullingEnabled;
+    }
+
     // Appends a material to the frame's Material SSBO and returns its index (or kInvalidBindlessIndex if full).
     [[nodiscard]] std::uint32_t AddMaterial(const SGpuMaterialData &rMaterial) noexcept;
 
@@ -125,6 +142,11 @@ namespace render
     [[nodiscard]] std::uint32_t GetLastFrameDrawCount() const noexcept
     {
       return m_uLastFrameDrawCount;
+    }
+
+    [[nodiscard]] std::uint32_t GetLastFrameCulledDrawCount() const noexcept
+    {
+      return m_uLastFrameCulledDrawCount;
     }
 
     [[nodiscard]] const SGpuDirectionalShadowData &GetDirectionalShadowData() const noexcept
@@ -168,8 +190,14 @@ namespace render
 
     std::vector<SGpuMaterialData> m_vctMaterials;
     std::vector<SPbrDrawItem> m_vctDrawItems;
+    SCullBoundsSoA m_oCullBounds;
+    CFrustumCuller m_oFrustumCuller;
+    std::vector<std::uint32_t> m_vctCullItemMap;
+    core::jobs::CJobSystem *m_pCullJobSystem = nullptr;
 
     std::uint32_t m_uLastFrameDrawCount = 0u;
+    std::uint32_t m_uLastFrameCulledDrawCount = 0u;
+    bool m_bFrustumCullingEnabled = false;
     bool m_bInitialized = false;
   };
 } // namespace render

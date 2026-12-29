@@ -47,13 +47,10 @@
   - [x] **F5-01a** `[arch: std]`: Definir `SkeletonAsset` y `AnimationClip` e implementar extracción desde `fastgltf` + test headless evaluando pose en $t = 0.5s$ sin NaNs.
   - [x] **F5-01b** `[direct]`: Implementar extracción desde `ufbx` al formato interno unificado + test headless en $t = 0.5s$ sin NaNs.
 - [x] **F5-02 — Skinning en GPU** `[arch: std]`: Atributos `JOINTS_0`/`WEIGHTS_0`, evaluación paralela de poses/paletas de huesos con `ParallelFor`, subida a SSBO y skinning en Vertex Shader. *DoD:* Personaje animado corriendo en PC y móvil.
-- [ ] **F5-03 — Base del Sistema de Partículas (`.psy`)**:
-  - [ ] **F5-03a** `[arch: deep]` `[asan]`: Implementar loader `.psy` y estructura de datos SoA del simulador de partículas (sin asignaciones por frame, actualización vía `ParallelFor`).
-  - [ ] **F5-03b** `[direct]`: Implementar pase de render instanciado/billboard en el `RenderGraph` con emisor `.psy` de prueba.
-- [ ] **F5-04 — Frustum Culling y Optimización Móvil**:
-  - [ ] **F5-04a** `[direct]`: Frustum Culling en CPU (SIMD-friendly sobre array contiguo de AABBs repartido con `ParallelFor`) + test headless.
-  - [ ] **F5-04b** `[direct]`: Soporte de texturas comprimidas en RHI/loader (BC7 en PC, ASTC en móvil).
-  - [ ] **F5-04c** `[direct]` `[asan]`: Panel de métricas en ImGui (draw calls, triángulos, tiempos de pase y ocupación de workers). *DoD:* Reducción medible de draw calls al girar la cámara fuera de la escena.
+- [ ] **F5-03 — Frustum Culling y Optimización Móvil**:
+  - [x] **F5-03a** `[direct]`: Frustum Culling en CPU (SIMD-friendly sobre array contiguo de AABBs repartido con `ParallelFor`) + test headless.
+  - [ ] **F5-03b** `[direct]`: Soporte de texturas comprimidas en RHI/loader (BC7 en PC, ASTC en móvil).
+  - [ ] **F5-03c** `[direct]` `[asan]`: Panel de métricas en ImGui (draw calls, triángulos, tiempos de pase y ocupación de workers). *DoD:* Reducción medible de draw calls al girar la cámara fuera de la escena.
 
 ## Fase 6: Destrucción de Entornos (2.5D + Pre-Fracturados) y Pathfinding Dinámico
 - [ ] **F6-01 — Terreno Deformable 2.5D (Heightmap + Colisión)**:
@@ -65,3 +62,8 @@
 - [ ] **F6-03 — Props Pre-Fracturados (Destrucción en Runtime)**:
   - [ ] **F6-03a** `[arch: std]`: Asset/componente `DestructibleProp` (malla intacta + sub-chunks pre-fracturados) con transición vía `CommandBuffer` diferido al superar el umbral de daño (desactiva intacto, instancia fragmentos con `PhysicsBodyHandle` en capa de escombros e impulso radial).
   - [ ] **F6-03b** `[direct]` `[asan]`: Notificación al mapa de costes del pathfinding (liberar celdas bloqueadas al romperse un muro) + reciclaje/despawn de escombros por tiempo para mantener el presupuesto de cuerpos rígidos.
+
+## Fase 7: Systema de Particlas PSY
+- [ ] **F7-00 — Base del Sistema de Partículas (`.psy`)**:
+  - [ ] **F7-00a** `[arch: deep]` `[asan]`: Implementar loader `.psy` y estructura de datos SoA del simulador de partículas (sin asignaciones por frame, actualización vía `ParallelFor`).
+  - [ ] **F5-03b** `[direct]`: Implementar pase de render instanciado/billboard en el `RenderGraph` con emisor `.psy` de prueba.

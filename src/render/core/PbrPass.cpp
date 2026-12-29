@@ -321,12 +321,16 @@ namespace render
     // Reserve frame submission arrays once so the render loop performs zero heap allocations.
     m_vctMaterials.reserve(kPbrMaxMaterialsPerFrame);
     m_vctDrawItems.reserve(kPbrMaxDrawsPerFrame);
+    m_oCullBounds.Reserve(kPbrMaxDrawsPerFrame);
+    m_oFrustumCuller.Reserve(kPbrMaxDrawsPerFrame);
+    m_vctCullItemMap.reserve(kPbrMaxDrawsPerFrame);
     m_oLightScene = MakeDefaultPbrLightScene();
     m_oShadowData = MakeDisabledDirectionalShadowData();
     m_oShadowDepthFallback = {};
     m_pSkinningMatrices = nullptr;
     m_uSkinningMatrixCount = 0u;
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameCulledDrawCount = 0u;
     m_bInitialized = true;
     return true;
   }
@@ -381,7 +385,12 @@ namespace render
     m_uSkinningMatrixCount = 0u;
     m_vctMaterials.clear();
     m_vctDrawItems.clear();
+    m_oCullBounds.Clear();
+    m_vctCullItemMap.clear();
+    m_pCullJobSystem = nullptr;
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameCulledDrawCount = 0u;
+    m_bFrustumCullingEnabled = false;
     m_bInitialized = false;
   }
 
@@ -411,6 +420,12 @@ namespace render
   {
     m_pSkinningMatrices = (pMatrices != nullptr && uMatrixCount > 0u) ? pMatrices : nullptr;
     m_uSkinningMatrixCount = (m_pSkinningMatrices != nullptr) ? uMatrixCount : 0u;
+  }
+
+  void CPbrPass::SetFrustumCullingEnabled(bool bEnabled, core::jobs::CJobSystem *pJobSystem) noexcept
+  {
+    m_bFrustumCullingEnabled = bEnabled;
+    m_pCullJobSystem = pJobSystem;
   }
 
   std::uint32_t CPbrPass::AddMaterial(const SGpuMaterialData &rMaterial) noexcept
@@ -471,8 +486,35 @@ namespace render
   void CPbrPass::Execute(IRenderDevice &oDevice)
   {
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameCulledDrawCount = 0u;
     if (!m_bInitialized || m_vctDrawItems.empty() || m_vctMaterials.empty())
       return;
+
+    bool bHasCullResults = false;
+    if (m_bFrustumCullingEnabled)
+    {
+      m_oCullBounds.Clear();
+      m_vctCullItemMap.resize(m_vctDrawItems.size());
+      for (std::size_t uIdx = 0u; uIdx < m_vctDrawItems.size(); ++uIdx)
+      {
+        if (m_vctDrawItems[uIdx].m_bHasWorldBounds)
+        {
+          m_vctCullItemMap[uIdx] = m_oCullBounds.Count();
+          m_oCullBounds.Add(m_vctDrawItems[uIdx].m_oWorldBounds);
+        }
+        else
+        {
+          m_vctCullItemMap[uIdx] = UINT32_MAX;
+        }
+      }
+
+      if (!m_oCullBounds.Empty())
+      {
+        const SCullFrustum oFrustum = SCullFrustum::FromViewProj(m_m4ViewProj, true);
+        m_oFrustumCuller.CullSoA(oFrustum, m_oCullBounds, m_pCullJobSystem, false);
+        bHasCullResults = true;
+      }
+    }
 
     // Upload the entire material table SSBO once per pass (slot 1).
     const std::uint32_t uMaterialBytes =
@@ -558,10 +600,21 @@ namespace render
     std::uint64_t uBoundPipelineId = 0u;
     const std::uint32_t uMaterialCount = static_cast<std::uint32_t>(m_vctMaterials.size());
 
-    for (const SPbrDrawItem &rItem : m_vctDrawItems)
+    for (std::size_t uItemIdx = 0u; uItemIdx < m_vctDrawItems.size(); ++uItemIdx)
     {
+      const SPbrDrawItem &rItem = m_vctDrawItems[uItemIdx];
       if (rItem.m_uMaterialIndex >= uMaterialCount)
         continue;
+
+      if (bHasCullResults)
+      {
+        const std::uint32_t uCullIdx = m_vctCullItemMap[uItemIdx];
+        if (uCullIdx != UINT32_MAX && !m_oFrustumCuller.IsVisible(uCullIdx))
+        {
+          ++m_uLastFrameCulledDrawCount;
+          continue;
+        }
+      }
 
       const RingAllocation oInstanceAlloc =
           oDevice.RingAllocate(m_oInstanceBuffer, static_cast<std::uint32_t>(sizeof(core::math::Mat4)), 16u);
