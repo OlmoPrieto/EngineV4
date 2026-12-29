@@ -13,11 +13,15 @@
 
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 #define ENGINEV4_IOS 1
+#ifndef ENGINEV4_IOS_ANIMATION_DEMO
+#define ENGINEV4_IOS_ANIMATION_DEMO 1
+#endif
 #ifndef ENGINEV4_IOS_PBR_DEMO
-#define ENGINEV4_IOS_PBR_DEMO 1
+#define ENGINEV4_IOS_PBR_DEMO 0
 #endif
 #include "IOSPlatform.h"
 #include <cstdio>
+#include <cstring>
 #else
 #define ENGINEV4_IOS 0
 #endif
@@ -46,7 +50,83 @@ namespace
 #endif
 
 #if ENGINEV4_IOS
-#if ENGINEV4_IOS_PBR_DEMO
+#if ENGINEV4_IOS_ANIMATION_DEMO
+  render::CAnimationDemo s_oIOSAnimationDemo;
+  bool s_bIOSRunAnimationDemo = true;
+
+  bool InitIOSGame()
+  {
+    if (!s_bIOSRunAnimationDemo)
+    {
+      render::SelectBackend(render::Backend::Metal);
+      CGameManager &oGameManager = CGameManager::GetInstance();
+      oGameManager.Init();
+      return IsWindowReady();
+    }
+
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - Procedural Skeletal Animation & Skinning (F5-01 / F5-02)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = false;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, render::Backend::Metal))
+      return false;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    std::string sInitError;
+    if (!s_oIOSAnimationDemo.Initialize(oDevice, render::Backend::Metal, &sInitError))
+    {
+      std::fprintf(stderr, "[AnimationDemo] Failed to initialize CAnimationDemo: %s\n", sInitError.c_str());
+      render::Shutdown();
+      return false;
+    }
+    return true;
+  }
+
+  bool StepIOSGame()
+  {
+    if (!s_bIOSRunAnimationDemo)
+    {
+      CGameManager &oGameManager = CGameManager::GetInstance();
+      if (oGameManager.WantClose() || WindowShouldClose())
+        return false;
+      render::PollEvents();
+      oGameManager.Loop();
+      return true;
+    }
+
+    render::IRenderDevice &oDevice = render::Device();
+    if (oDevice.WindowShouldClose())
+      return false;
+    oDevice.PollEvents();
+    if (oDevice.BeginFrame(render::Color{16, 20, 28, 255}))
+    {
+      s_oIOSAnimationDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), nullptr);
+      oDevice.EndFrame();
+    }
+    return true;
+  }
+
+  void ShutdownIOSGame()
+  {
+    if (!s_bIOSRunAnimationDemo)
+    {
+      CGameManager &oGameManager = CGameManager::GetInstance();
+      oGameManager.Destroy();
+      render::Shutdown();
+      return;
+    }
+
+    if (s_oIOSAnimationDemo.IsInitialized())
+      s_oIOSAnimationDemo.Shutdown(render::Device());
+    render::Shutdown();
+  }
+#elif ENGINEV4_IOS_PBR_DEMO
   render::CPbrSphereDemo s_oIOSPbrDemo;
 
   bool InitIOSGame()
@@ -410,6 +490,15 @@ extern "C" void android_main(struct android_app *pApp)
 #elif ENGINEV4_IOS
 int main(int argc, char **argv)
 {
+#if ENGINEV4_IOS_ANIMATION_DEMO
+  for (int i = 1; i < argc; ++i)
+  {
+    if (std::strcmp(argv[i], "--demo-animations") == 0)
+      s_bIOSRunAnimationDemo = true;
+    else if (std::strcmp(argv[i], "--demo-game") == 0)
+      s_bIOSRunAnimationDemo = false;
+  }
+#endif
   return enginev4::ios::RunIOSApplication(argc, argv, &InitIOSGame, &StepIOSGame, &ShutdownIOSGame);
 }
 #else

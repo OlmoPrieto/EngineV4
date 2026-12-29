@@ -17,10 +17,16 @@
 #include "render/Window.h"
 #include "../../core/DefaultFont.h"
 
+#ifndef ENGINEV4_ENABLE_IMGUI
+#define ENGINEV4_ENABLE_IMGUI 1
+#endif
+
+#if ENGINEV4_ENABLE_IMGUI
 #include "imgui.h"
 #include "imgui_impl_metal.h"
 #if !TARGET_OS_IPHONE
 #include "imgui_impl_osx.h"
+#endif
 #endif
 
 #include <algorithm>
@@ -2247,6 +2253,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       bool InitializeImGuiBackend() override
       {
+#if ENGINEV4_ENABLE_IMGUI
         if (!m_bReady || !m_pDevice || ImGui::GetCurrentContext() == nullptr)
           return false;
         if (m_bImGuiInitialized)
@@ -2270,10 +2277,14 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           m_bImGuiInitialized = true;
           return true;
         }
+#else
+        return false;
+#endif
       }
 
       void ShutdownImGuiBackend() override
       {
+#if ENGINEV4_ENABLE_IMGUI
         if (!m_bImGuiInitialized)
           return;
         @autoreleasepool
@@ -2288,10 +2299,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           ImGui_ImplMetal_Shutdown();
           m_bImGuiInitialized = false;
         }
+#endif
       }
 
       void BeginImGuiBackendFrame() override
       {
+#if ENGINEV4_ENABLE_IMGUI
         if (!m_bImGuiInitialized)
           return;
         @autoreleasepool
@@ -2309,10 +2322,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             ImGui_ImplOSX_NewFrame(m_pMetalView);
 #endif
         }
+#endif
       }
 
       void RenderImGuiDrawData(void *pDrawData) override
       {
+#if ENGINEV4_ENABLE_IMGUI
         if (!m_bImGuiInitialized || !m_bRecording || !m_bScene3DActive || !m_pActiveCommandBuffer ||
             !m_pActiveEncoder || !pDrawData)
           return;
@@ -2321,6 +2336,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           ImGui_ImplMetal_RenderDrawData(static_cast<ImDrawData *>(pDrawData), m_pActiveCommandBuffer,
                                          m_pActiveEncoder);
         }
+#else
+        (void)pDrawData;
+#endif
       }
 
       void BindPipeline3D(Pipeline3D oPipeline) override

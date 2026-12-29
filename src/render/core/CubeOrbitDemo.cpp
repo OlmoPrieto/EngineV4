@@ -1,5 +1,10 @@
 #include "render/CubeOrbitDemo.h"
 
+#ifndef ENGINEV4_ENABLE_IMGUI
+#define ENGINEV4_ENABLE_IMGUI 1
+#endif
+
+#if ENGINEV4_ENABLE_IMGUI
 #include "assets/MaterialLoader.h"
 #include "assets/MeshAsset.h"
 #include "assets/TextureLoader.h"
@@ -9,6 +14,7 @@
 #include "scene/SceneSerializer.h"
 
 #include "imgui.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +32,8 @@ namespace render
     constexpr float kMaxPitchRadians = 1.45f;
     constexpr float kMinDistance = 1.2f;
     constexpr float kMaxDistance = 25.0f;
+
+#if ENGINEV4_ENABLE_IMGUI
 
     constexpr CCubeOrbitDemo::SVertex kCubeVertices[24] = {
         // +Z (front)
@@ -127,6 +135,7 @@ namespace render
              fnSlotPending(rMat.m_oNormalMap) ||
              fnSlotPending(rMat.m_oEmissiveMap);
     }
+#endif
   } // namespace
 
   // ---- COrbitCamera ---------------------------------------------------------------------------
@@ -265,6 +274,8 @@ namespace render
   }
 
   // ---- CCubeOrbitDemo -------------------------------------------------------------------------
+
+#if ENGINEV4_ENABLE_IMGUI
 
   bool CCubeOrbitDemo::Initialize(IRenderDevice &oDevice, Backend eBackend)
   {
@@ -1192,4 +1203,5 @@ namespace render
         std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - oRenderStart).count();
     return bExecuted;
   }
+#endif // ENGINEV4_ENABLE_IMGUI
 } // namespace render

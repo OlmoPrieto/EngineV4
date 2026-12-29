@@ -1,11 +1,18 @@
 #include "render/ImGuiPass.h"
 
+#ifndef ENGINEV4_ENABLE_IMGUI
+#define ENGINEV4_ENABLE_IMGUI 1
+#endif
+
+#if ENGINEV4_ENABLE_IMGUI
 #include "imgui.h"
+#endif
 
 #include <utility>
 
 namespace render
 {
+#if ENGINEV4_ENABLE_IMGUI
   namespace
   {
     void UpdateNullTextures(ImDrawData *pDrawData)
@@ -200,4 +207,71 @@ namespace render
     }
     m_bFrameActive = false;
   }
+#else
+  bool CImGuiPass::Initialize(IRenderDevice &oDevice, const SImGuiPassConfig &oConfig)
+  {
+    (void)oDevice;
+    (void)oConfig;
+    return false;
+  }
+
+  void CImGuiPass::Shutdown(IRenderDevice &oDevice)
+  {
+    (void)oDevice;
+    m_pContext = nullptr;
+    m_bNullRendererMode = false;
+    m_bFrameActive = false;
+    m_bInitialized = false;
+  }
+
+  bool CImGuiPass::BeginFrame(IRenderDevice &oDevice, float fDeltaSeconds)
+  {
+    (void)oDevice;
+    (void)fDeltaSeconds;
+    return false;
+  }
+
+  void CImGuiPass::EndFrameIfUnused()
+  {
+    m_bFrameActive = false;
+  }
+
+  RGPassHandle CImGuiPass::AddToRenderGraph(CRenderGraph &oGraph,
+                                            RGResourceHandle hBackbuffer,
+                                            const char *pPassName,
+                                            RGResourceHandle hSampledColor)
+  {
+    (void)oGraph;
+    (void)hBackbuffer;
+    (void)pPassName;
+    (void)hSampledColor;
+    return {};
+  }
+
+  void CImGuiPass::SetUiCallback(UiCallback fnCallback)
+  {
+    m_fnUiCallback = std::move(fnCallback);
+  }
+
+  bool CImGuiPass::IsDockingEnabled() const noexcept
+  {
+    return false;
+  }
+
+  bool CImGuiPass::WantCaptureMouse() const noexcept
+  {
+    return false;
+  }
+
+  bool CImGuiPass::WantCaptureKeyboard() const noexcept
+  {
+    return false;
+  }
+
+  void CImGuiPass::RenderCurrentFrame(IRenderDevice &oDevice)
+  {
+    (void)oDevice;
+    m_bFrameActive = false;
+  }
+#endif
 } // namespace render
