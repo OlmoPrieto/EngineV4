@@ -43,9 +43,9 @@
   - [x] **F5-00a** `[arch: deep]` `[asan]`: Implementar `CJobSystem` (`N - 1` worker threads, colas *lock-free* / *work-stealing*, `JobCounter` atómico con *wait-with-help* para evitar *deadlocks* y primitiva `ParallelFor(count, batchSize, fn)`). *DoD:* Test headless de estrés (10.000 jobs anidados y `ParallelFor` sobre array de 100k elementos) sin *deadlocks* ni corrupción de datos. Soporte para modo monohilo (workerCount == 0 / fallback inline).
   - [x] **F5-00b** `[arch: std]` `[asan]`: `CCommandBuffer` por *worker thread* en `ecs::CRegistry` con *flush* determinista en el *sync point* + paralelizar `CTransformHierarchy` por nivel de profundidad y lotes de raycasts del BVH. *DoD:* Test headless verificando resultados 100% idénticos a la ejecución secuencial.
   - [x] **F5-00c** `[direct]`: Carga asíncrona en `CAssetManager` despachando decodificación de `.glb`/`.fbx` y `stb_image` + mipmaps CPU en `CJobSystem`, devolviendo `Handle<T>` en estado `Loading` y subiendo a GPU/Bindless vía `FlushPendingUploads()` en el hilo principal. *DoD:* Test headless cargando múltiples assets en paralelo sin bloquear el hilo principal.
-- [ ] **F5-01 — Esqueletos y Clips (`.gltf` y `.fbx`)**:
+- [x] **F5-01 — Esqueletos y Clips (`.gltf` y `.fbx`)**:
   - [x] **F5-01a** `[arch: std]`: Definir `SkeletonAsset` y `AnimationClip` e implementar extracción desde `fastgltf` + test headless evaluando pose en $t = 0.5s$ sin NaNs.
-  - [ ] **F5-01b** `[direct]`: Implementar extracción desde `ufbx` al formato interno unificado + test headless en $t = 0.5s$ sin NaNs.
+  - [x] **F5-01b** `[direct]`: Implementar extracción desde `ufbx` al formato interno unificado + test headless en $t = 0.5s$ sin NaNs.
 - [ ] **F5-02 — Skinning en GPU** `[arch: std]`: Atributos `JOINTS_0`/`WEIGHTS_0`, evaluación paralela de poses/paletas de huesos con `ParallelFor`, subida a SSBO y skinning en Vertex Shader. *DoD:* Personaje animado corriendo en PC y móvil.
 - [ ] **F5-03 — Base del Sistema de Partículas (`.psy`)**:
   - [ ] **F5-03a** `[arch: deep]` `[asan]`: Implementar loader `.psy` y estructura de datos SoA del simulador de partículas (sin asignaciones por frame, actualización vía `ParallelFor`).

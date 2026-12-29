@@ -197,6 +197,7 @@ add_library(engine_core STATIC
   src/assets/AnimationClip.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
+  src/assets/FbxAnimationImporter.cpp
   src/assets/FbxMeshImporter.cpp
   src/assets/GltfAnimationImporter.cpp
   src/assets/GltfMeshImporter.cpp
