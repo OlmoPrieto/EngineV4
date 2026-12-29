@@ -364,6 +364,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/MaterialEditorPanel.cpp
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
+    src/render/core/AnimationDemo.cpp
     src/render/core/CubeOrbitDemo.cpp
     src/render/core/DebugLinePass.cpp
     src/render/core/LightSyncSystem.cpp

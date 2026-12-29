@@ -15,6 +15,7 @@
 #include "core/math/Vec3.h"
 #include "core/math/Vec4.h"
 #include "ecs/Registry.h"
+#include "render/AnimationDemo.h"
 #include "render/PbrPass.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
@@ -788,5 +789,40 @@ TEST_CASE("F5-02: CPbrPass and CShadowDepthPass execute skinned draws cleanly on
   pDevice->DestroyBuffer(oVb);
   oPbrPass.Shutdown(*pDevice);
   oShadowPass.Shutdown(*pDevice);
+  pDevice->Shutdown();
+}
+
+TEST_CASE("CAnimationDemo initializes procedurally and renders multiple frames headlessly", "[render][skinning][demo]")
+{
+  std::unique_ptr<render::IRenderDevice> pDevice = render::CreateHeadlessDevice();
+  REQUIRE(pDevice != nullptr);
+
+  render::WindowDesc oWindow{};
+  oWindow.width = 640;
+  oWindow.height = 360;
+  oWindow.title = "AnimationDemoHeadlessTest";
+  REQUIRE(pDevice->Initialize(oWindow));
+
+  render::CAnimationDemo oDemo;
+  std::string sError;
+  REQUIRE(oDemo.Initialize(*pDevice, render::Backend::Headless, &sError));
+  REQUIRE(oDemo.IsInitialized());
+
+  for (int iFrame = 0; iFrame < 3; ++iFrame)
+  {
+    pDevice->PollEvents();
+    REQUIRE(pDevice->BeginFrame(render::Color{16, 20, 28, 255}));
+    REQUIRE(oDemo.RenderFrame(*pDevice, 0.016f, nullptr));
+    pDevice->EndFrame();
+
+    const render::SSkinningEvalStats& rStats = oDemo.GetLastSkinningStats();
+    REQUIRE(rStats.m_uEvaluatedCount == 5u);
+    REQUIRE(rStats.m_uTotalJointsUploaded == 35u);
+    REQUIRE(rStats.m_uSkippedInvalidCount == 0u);
+    REQUIRE(rStats.m_uOverflowDroppedCount == 0u);
+  }
+
+  oDemo.Shutdown(*pDevice);
+  REQUIRE_FALSE(oDemo.IsInitialized());
   pDevice->Shutdown();
 }
