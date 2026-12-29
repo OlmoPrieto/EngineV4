@@ -101,6 +101,10 @@ layout(push_constant) uniform PbrPush
   mat4 viewProj;
   vec3 cameraPos;
   uint materialIndex;
+  uint skinningOffset;
+  uint skinningJointCount;
+  uint pad0;
+  uint pad1;
 } pushData;
 
 float DistributionGGX(float NdotH, float roughness)

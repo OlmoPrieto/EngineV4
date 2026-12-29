@@ -34,6 +34,25 @@ void RegisterSceneComponents(ecs::CRegistry& _rRegistry)
           ECS_FIELD(MeshRenderer, m_bReceiveShadows, ecs::EFieldType::Bool),
       });
 
+  _rRegistry.RegisterComponent<SkinnedMeshRenderer>(
+      "SkinnedMeshRenderer",
+      {
+          ECS_FIELD(SkinnedMeshRenderer, m_hMesh, ecs::EFieldType::Handle32),
+          ECS_FIELD(SkinnedMeshRenderer, m_hMaterial, ecs::EFieldType::Handle32),
+          ECS_FIELD(SkinnedMeshRenderer, m_hSkeleton, ecs::EFieldType::Handle32),
+          ECS_FIELD(SkinnedMeshRenderer, m_hClip, ecs::EFieldType::Handle32),
+          ECS_FIELD(SkinnedMeshRenderer, m_fPlaybackTime, ecs::EFieldType::Float),
+          ECS_FIELD(SkinnedMeshRenderer, m_fPlaybackSpeed, ecs::EFieldType::Float),
+          ECS_FIELD(SkinnedMeshRenderer, m_uLayerMask, ecs::EFieldType::UInt32),
+          ECS_FIELD(SkinnedMeshRenderer, m_uPaletteOffset, ecs::EFieldType::UInt32),
+          ECS_FIELD(SkinnedMeshRenderer, m_uJointCount, ecs::EFieldType::UInt32),
+          ECS_FIELD(SkinnedMeshRenderer, m_bPlaying, ecs::EFieldType::Bool),
+          ECS_FIELD(SkinnedMeshRenderer, m_bLoop, ecs::EFieldType::Bool),
+          ECS_FIELD(SkinnedMeshRenderer, m_bVisible, ecs::EFieldType::Bool),
+          ECS_FIELD(SkinnedMeshRenderer, m_bCastShadows, ecs::EFieldType::Bool),
+          ECS_FIELD(SkinnedMeshRenderer, m_bReceiveShadows, ecs::EFieldType::Bool),
+      });
+
   _rRegistry.RegisterComponent<Light>(
       "Light",
       {

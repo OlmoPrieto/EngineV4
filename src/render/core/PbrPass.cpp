@@ -1,6 +1,7 @@
 #include "render/PbrPass.h"
 
 #include "core/math/MathCommon.h"
+#include "render/SkinningSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,32 @@ namespace render
                              static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v2Uv))};
       oDesc.attributes[3] = {3u, VertexFormat::Float4,
                              static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v4Tangent))};
+      oDesc.depth = {DepthFormat::D32Float, true, !bAlphaBlend, CompareOp::GreaterOrEqual};
+      oDesc.raster = {bDoubleSided ? CullMode::None : CullMode::Back, false,
+                      bAlphaBlend ? BlendMode::Alpha : BlendMode::Opaque};
+      return oDesc;
+    }
+
+    [[nodiscard]] PipelineDesc3D MakePbrSkinnedPipelineDesc(Shader oShader,
+                                                            bool bAlphaBlend,
+                                                            bool bDoubleSided) noexcept
+    {
+      PipelineDesc3D oDesc{};
+      oDesc.shader = oShader;
+      oDesc.vertexStride = static_cast<std::uint32_t>(sizeof(assets::SkinnedMeshVertex));
+      oDesc.attributeCount = 6u;
+      oDesc.attributes[0] = {0u, VertexFormat::Float3,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v3Position))};
+      oDesc.attributes[1] = {1u, VertexFormat::Float3,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v3Normal))};
+      oDesc.attributes[2] = {2u, VertexFormat::Float2,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v2Uv))};
+      oDesc.attributes[3] = {3u, VertexFormat::Float4,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v4Tangent))};
+      oDesc.attributes[4] = {4u, VertexFormat::UShort4,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_auJoints))};
+      oDesc.attributes[5] = {5u, VertexFormat::Float4,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v4Weights))};
       oDesc.depth = {DepthFormat::D32Float, true, !bAlphaBlend, CompareOp::GreaterOrEqual};
       oDesc.raster = {bDoubleSided ? CullMode::None : CullMode::Back, false,
                       bAlphaBlend ? BlendMode::Alpha : BlendMode::Opaque};
@@ -184,13 +211,19 @@ namespace render
       pOutError->clear();
 
     if (eBackend == Backend::Metal)
-      m_oShader = oDevice.LoadShader("assets/shaders/pbr.metal", "assets/shaders/pbr.metal");
-    else
-      m_oShader = oDevice.LoadShader("shaders/pbr.vert.spv", "shaders/pbr.frag.spv");
-
-    if (!m_oShader)
     {
-      SetError(pOutError, "CPbrPass failed to load PBR shader.");
+      m_oShader = oDevice.LoadShader("assets/shaders/pbr.metal", "assets/shaders/pbr.metal");
+      m_oSkinnedShader = oDevice.LoadShader("assets/shaders/pbr_skinned.metal", "assets/shaders/pbr.metal");
+    }
+    else
+    {
+      m_oShader = oDevice.LoadShader("shaders/pbr.vert.spv", "shaders/pbr.frag.spv");
+      m_oSkinnedShader = oDevice.LoadShader("shaders/pbr_skinned.vert.spv", "shaders/pbr.frag.spv");
+    }
+
+    if (!m_oShader || !m_oSkinnedShader)
+    {
+      SetError(pOutError, "CPbrPass failed to load static or skinned PBR shader.");
       Shutdown(oDevice);
       return false;
     }
@@ -204,11 +237,30 @@ namespace render
     m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)] =
         oDevice.CreatePipeline3D(MakePbrPipelineDesc(m_oShader, true, true));
 
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueBackCull)] =
+        oDevice.CreatePipeline3D(MakePbrSkinnedPipelineDesc(m_oSkinnedShader, false, false));
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueDoubleSided)] =
+        oDevice.CreatePipeline3D(MakePbrSkinnedPipelineDesc(m_oSkinnedShader, false, true));
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::BlendBackCull)] =
+        oDevice.CreatePipeline3D(MakePbrSkinnedPipelineDesc(m_oSkinnedShader, true, false));
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)] =
+        oDevice.CreatePipeline3D(MakePbrSkinnedPipelineDesc(m_oSkinnedShader, true, true));
+
     for (const Pipeline3D &oPipe : m_aPipelines)
     {
       if (!oPipe)
       {
-        SetError(pOutError, "CPbrPass failed to create one or more 3D pipelines.");
+        SetError(pOutError, "CPbrPass failed to create one or more static 3D pipelines.");
+        Shutdown(oDevice);
+        return false;
+      }
+    }
+
+    for (const Pipeline3D &oPipe : m_aSkinnedPipelines)
+    {
+      if (!oPipe)
+      {
+        SetError(pOutError, "CPbrPass failed to create one or more skinned 3D pipelines.");
         Shutdown(oDevice);
         return false;
       }
@@ -239,7 +291,15 @@ namespace render
     oShadowDesc.ring = true;
     m_oShadowBuffer = oDevice.CreateBuffer(oShadowDesc);
 
-    if (!m_oInstanceBuffer || !m_oMaterialBuffer || !m_oLightBuffer || !m_oShadowBuffer)
+    BufferDesc oSkinningDesc{};
+    oSkinningDesc.size = AlignUpU32(
+        kSkinningDefaultMaxJointsPerFrame * static_cast<std::uint32_t>(sizeof(core::math::Mat4)),
+        kRingMinAlignment);
+    oSkinningDesc.usage = BufferUsage::Storage;
+    oSkinningDesc.ring = true;
+    m_oSkinningBuffer = oDevice.CreateBuffer(oSkinningDesc);
+
+    if (!m_oInstanceBuffer || !m_oMaterialBuffer || !m_oLightBuffer || !m_oShadowBuffer || !m_oSkinningBuffer)
     {
       SetError(pOutError, "CPbrPass failed to allocate per-frame storage ring buffers.");
       Shutdown(oDevice);
@@ -264,6 +324,8 @@ namespace render
     m_oLightScene = MakeDefaultPbrLightScene();
     m_oShadowData = MakeDisabledDirectionalShadowData();
     m_oShadowDepthFallback = {};
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_uLastFrameDrawCount = 0u;
     m_bInitialized = true;
     return true;
@@ -278,10 +340,19 @@ namespace render
       oPipe = {};
     }
 
+    for (Pipeline3D &oPipe : m_aSkinnedPipelines)
+    {
+      if (oPipe)
+        oDevice.DestroyPipeline3D(oPipe);
+      oPipe = {};
+    }
+
     if (m_oFallbackNormal)
       oDevice.DestroyTexture(m_oFallbackNormal);
     if (m_oFallbackWhite)
       oDevice.DestroyTexture(m_oFallbackWhite);
+    if (m_oSkinningBuffer)
+      oDevice.DestroyBuffer(m_oSkinningBuffer);
     if (m_oShadowBuffer)
       oDevice.DestroyBuffer(m_oShadowBuffer);
     if (m_oLightBuffer)
@@ -290,18 +361,24 @@ namespace render
       oDevice.DestroyBuffer(m_oMaterialBuffer);
     if (m_oInstanceBuffer)
       oDevice.DestroyBuffer(m_oInstanceBuffer);
+    if (m_oSkinnedShader)
+      oDevice.DestroyShader(m_oSkinnedShader);
     if (m_oShader)
       oDevice.DestroyShader(m_oShader);
 
     m_oFallbackNormal = {};
     m_oFallbackWhite = {};
     m_oShadowDepthFallback = {};
+    m_oSkinningBuffer = {};
     m_oShadowBuffer = {};
     m_oLightBuffer = {};
     m_oMaterialBuffer = {};
     m_oInstanceBuffer = {};
+    m_oSkinnedShader = {};
     m_oShader = {};
     m_oShadowData = MakeDisabledDirectionalShadowData();
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_vctMaterials.clear();
     m_vctDrawItems.clear();
     m_uLastFrameDrawCount = 0u;
@@ -317,6 +394,8 @@ namespace render
     m_oShadowDepthFallback = {};
     m_m4ViewProj = rViewProj;
     m_v3CameraPos = rCameraPos;
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_vctMaterials.clear();
     m_vctDrawItems.clear();
   }
@@ -326,6 +405,12 @@ namespace render
   {
     m_oShadowData = rShadowData;
     m_oShadowDepthFallback = oShadowDepthFallback;
+  }
+
+  void CPbrPass::SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept
+  {
+    m_pSkinningMatrices = (pMatrices != nullptr && uMatrixCount > 0u) ? pMatrices : nullptr;
+    m_uSkinningMatrixCount = (m_pSkinningMatrices != nullptr) ? uMatrixCount : 0u;
   }
 
   std::uint32_t CPbrPass::AddMaterial(const SGpuMaterialData &rMaterial) noexcept
@@ -368,16 +453,19 @@ namespace render
         [this](IRenderDevice &oDev, const CRGPassContext &) { Execute(oDev); });
   }
 
-  Pipeline3D CPbrPass::SelectPipeline(assets::EMaterialAlphaMode eAlphaMode, bool bDoubleSided) const noexcept
+  Pipeline3D CPbrPass::SelectPipeline(assets::EMaterialAlphaMode eAlphaMode,
+                                      bool bDoubleSided,
+                                      bool bSkinned) const noexcept
   {
+    const Pipeline3D *pTable = bSkinned ? m_aSkinnedPipelines : m_aPipelines;
     const bool bBlend = (eAlphaMode == assets::EMaterialAlphaMode::Blend);
     if (bBlend)
     {
-      return bDoubleSided ? m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)]
-                          : m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BlendBackCull)];
+      return bDoubleSided ? pTable[static_cast<std::size_t>(EPipelineVariant::BlendDoubleSided)]
+                          : pTable[static_cast<std::size_t>(EPipelineVariant::BlendBackCull)];
     }
-    return bDoubleSided ? m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueDoubleSided)]
-                        : m_aPipelines[static_cast<std::size_t>(EPipelineVariant::OpaqueBackCull)];
+    return bDoubleSided ? pTable[static_cast<std::size_t>(EPipelineVariant::OpaqueDoubleSided)]
+                        : pTable[static_cast<std::size_t>(EPipelineVariant::OpaqueBackCull)];
   }
 
   void CPbrPass::Execute(IRenderDevice &oDevice)
@@ -413,6 +501,46 @@ namespace render
     oDevice.BindStorageBuffer(kPbrLightStorageSlot, {oLightAlloc.buffer, oLightAlloc.offset, oLightAlloc.size});
     oDevice.BindStorageBuffer(kPbrShadowStorageSlot, {oShadowAlloc.buffer, oShadowAlloc.offset, oShadowAlloc.size});
 
+    // Upload the frame's flat GPU skinning matrix palette once per pass (slot 4) if present or needed.
+    bool bHasSkinnedDraw = false;
+    for (const SPbrDrawItem &rItem : m_vctDrawItems)
+    {
+      if (rItem.m_bSkinned)
+      {
+        bHasSkinnedDraw = true;
+        break;
+      }
+    }
+
+    std::uint32_t uUploadedSkinMatrices = 0u;
+    if (m_pSkinningMatrices != nullptr && m_uSkinningMatrixCount > 0u)
+    {
+      uUploadedSkinMatrices = std::min(m_uSkinningMatrixCount, kSkinningDefaultMaxJointsPerFrame);
+      const std::uint32_t uSkinBytes = uUploadedSkinMatrices * static_cast<std::uint32_t>(sizeof(core::math::Mat4));
+      const RingAllocation oSkinAlloc = oDevice.RingAllocate(m_oSkinningBuffer, uSkinBytes, 16u);
+      if (oSkinAlloc)
+      {
+        std::memcpy(oSkinAlloc.pData, m_pSkinningMatrices, uSkinBytes);
+        oDevice.BindStorageBuffer(kPbrSkinningStorageSlot, {oSkinAlloc.buffer, oSkinAlloc.offset, oSkinAlloc.size});
+      }
+      else
+      {
+        uUploadedSkinMatrices = 0u;
+      }
+    }
+    else if (bHasSkinnedDraw)
+    {
+      const core::math::Mat4 m4Identity = core::math::Mat4::Identity();
+      const RingAllocation oSkinAlloc =
+          oDevice.RingAllocate(m_oSkinningBuffer, static_cast<std::uint32_t>(sizeof(core::math::Mat4)), 16u);
+      if (oSkinAlloc)
+      {
+        std::memcpy(oSkinAlloc.pData, m4Identity.Data(), sizeof(core::math::Mat4));
+        oDevice.BindStorageBuffer(kPbrSkinningStorageSlot, {oSkinAlloc.buffer, oSkinAlloc.offset, oSkinAlloc.size});
+        uUploadedSkinMatrices = 1u;
+      }
+    }
+
     SPbrPushConstants oPush{};
     std::memcpy(oPush.m_afViewProj, m_m4ViewProj.Data(), sizeof(oPush.m_afViewProj));
     oPush.m_afCameraPos[0] = m_v3CameraPos.m_fX;
@@ -441,7 +569,7 @@ namespace render
         break;
       std::memcpy(oInstanceAlloc.pData, rItem.m_m4WorldMatrix.Data(), sizeof(core::math::Mat4));
 
-      const Pipeline3D oPipeline = SelectPipeline(rItem.m_eAlphaMode, rItem.m_bDoubleSided);
+      const Pipeline3D oPipeline = SelectPipeline(rItem.m_eAlphaMode, rItem.m_bDoubleSided, rItem.m_bSkinned);
       if (oPipeline.id != uBoundPipelineId)
       {
         oDevice.BindPipeline3D(oPipeline);
@@ -467,6 +595,17 @@ namespace render
                                 {oInstanceAlloc.buffer, oInstanceAlloc.offset, oInstanceAlloc.size});
 
       oPush.m_uMaterialIndex = rItem.m_uMaterialIndex;
+      if (rItem.m_bSkinned && uUploadedSkinMatrices > 0u && rItem.m_uSkinningOffset < uUploadedSkinMatrices)
+      {
+        const std::uint32_t uMaxRemaining = uUploadedSkinMatrices - rItem.m_uSkinningOffset;
+        oPush.m_uSkinningOffset = rItem.m_uSkinningOffset;
+        oPush.m_uSkinningJointCount = std::min(rItem.m_uSkinningJointCount, uMaxRemaining);
+      }
+      else
+      {
+        oPush.m_uSkinningOffset = 0u;
+        oPush.m_uSkinningJointCount = 0u;
+      }
       oDevice.SetPushConstants(&oPush, static_cast<std::uint32_t>(sizeof(SPbrPushConstants)));
 
       DrawIndexedDesc oDraw{};

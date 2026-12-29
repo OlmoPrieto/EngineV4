@@ -296,12 +296,14 @@ TEST_CASE("PBR std430 and alignas(16) GPU layouts match GLSL/MSL contracts", "[r
   STATIC_REQUIRE(offsetof(render::SGpuMaterialData, m_uAlbedoTexIndex) == 48u);
   STATIC_REQUIRE(offsetof(render::SGpuMaterialData, m_uEmissiveTexIndex) == 64u);
 
-  // Push constants (80 bytes <= 128-byte RHI cap).
-  STATIC_REQUIRE(sizeof(render::SPbrPushConstants) == 80u);
+  // Push constants (96 bytes <= 128-byte RHI cap, including F5-02 skinning slice).
+  STATIC_REQUIRE(sizeof(render::SPbrPushConstants) == 96u);
   STATIC_REQUIRE(alignof(render::SPbrPushConstants) == 16u);
   STATIC_REQUIRE(offsetof(render::SPbrPushConstants, m_afViewProj) == 0u);
   STATIC_REQUIRE(offsetof(render::SPbrPushConstants, m_afCameraPos) == 64u);
   STATIC_REQUIRE(offsetof(render::SPbrPushConstants, m_uMaterialIndex) == 76u);
+  STATIC_REQUIRE(offsetof(render::SPbrPushConstants, m_uSkinningOffset) == 80u);
+  STATIC_REQUIRE(offsetof(render::SPbrPushConstants, m_uSkinningJointCount) == 84u);
 
   // Light Scene SSBO layout (F3-01 directional + F3-02 64 point lights).
   STATIC_REQUIRE(sizeof(render::SGpuDirectionalLight) == 32u);
@@ -480,7 +482,7 @@ TEST_CASE("CPbrPass binds material/light SSBOs and executes multi-material draws
   std::string sError;
   REQUIRE(oPass.Initialize(oDevice, render::Backend::Metal, &sError));
   REQUIRE(sError.empty());
-  REQUIRE(oDevice.m_sLastVertShader == "assets/shaders/pbr.metal");
+  REQUIRE(oDevice.m_sLastVertShader == "assets/shaders/pbr_skinned.metal");
 
   const assets::MeshAsset oSphere = render::GenerateUvSphereMesh(0.5f, 16u, 8u);
   render::BufferDesc oVbDesc{static_cast<std::uint32_t>(oSphere.m_vctVertices.size() * sizeof(assets::MeshVertex)),

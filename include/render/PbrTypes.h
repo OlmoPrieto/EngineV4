@@ -19,10 +19,12 @@ namespace render
   //   Slot 1 -> Materials   (SGpuMaterialData[])
   //   Slot 2 -> LightScene  (SGpuLightSceneData: 1 directional + up to 64 point lights for F3-02)
   //   Slot 3 -> Shadows     (SGpuDirectionalShadowData for F3-03a/b; aliased by kPbrReservedStorageSlot)
+  //   Slot 4 -> Skinning    (mat4 bones[] palette SSBO for F5-02 GPU skinning)
   inline constexpr std::uint32_t kPbrInstanceStorageSlot = 0u;
   inline constexpr std::uint32_t kPbrMaterialStorageSlot = 1u;
   inline constexpr std::uint32_t kPbrLightStorageSlot = 2u;
   inline constexpr std::uint32_t kPbrShadowStorageSlot = 3u;
+  inline constexpr std::uint32_t kPbrSkinningStorageSlot = 4u;
   inline constexpr std::uint32_t kPbrReservedStorageSlot = kPbrShadowStorageSlot;
 
   // Maximum point lights reserved in SGpuLightSceneData (F3-02 contract: 1 directional + 64 point).
@@ -53,21 +55,28 @@ namespace render
   static_assert(offsetof(SGpuMaterialData, m_uEmissiveTexIndex) == 64u);
   static_assert(offsetof(SGpuMaterialData, m_auPad) == 68u);
 
-  // Per-draw push constants (80 bytes <= 128-byte RHI limit).
+  // Per-draw push constants (96 bytes <= 128-byte RHI limit).
   // GLSL: layout(push_constant) uniform PbrPush
   // MSL : constant PbrPush &oPush [[buffer(8)]]
+  // Shared by static and skinned PBR shaders; static shaders ignore m_uSkinningOffset/m_uSkinningJointCount.
   struct alignas(16) SPbrPushConstants
   {
     float m_afViewProj[16] = {};
     float m_afCameraPos[3] = {0.0f, 0.0f, 0.0f};
     std::uint32_t m_uMaterialIndex = 0u;
+    std::uint32_t m_uSkinningOffset = 0u;     // Base mat4 index in slot 4 skinning palette SSBO (F5-02).
+    std::uint32_t m_uSkinningJointCount = 0u; // Valid joint count for defensive shader-side clamping (F5-02).
+    std::uint32_t m_auPad[2] = {0u, 0u};
   };
 
-  static_assert(sizeof(SPbrPushConstants) == 80u, "SPbrPushConstants must be 80 bytes (<= 128).");
+  static_assert(sizeof(SPbrPushConstants) == 96u, "SPbrPushConstants must be 96 bytes (<= 128).");
   static_assert(alignof(SPbrPushConstants) == 16u, "SPbrPushConstants must be 16-byte aligned.");
   static_assert(offsetof(SPbrPushConstants, m_afViewProj) == 0u);
   static_assert(offsetof(SPbrPushConstants, m_afCameraPos) == 64u);
   static_assert(offsetof(SPbrPushConstants, m_uMaterialIndex) == 76u);
+  static_assert(offsetof(SPbrPushConstants, m_uSkinningOffset) == 80u);
+  static_assert(offsetof(SPbrPushConstants, m_uSkinningJointCount) == 84u);
+  static_assert(offsetof(SPbrPushConstants, m_auPad) == 88u);
 
   // Directional light payload (32 bytes, std430 / MSL 16-byte aligned).
   // m_afDirectionIntensity.xyz: normalized direction FROM surface TOWARD light source (L).

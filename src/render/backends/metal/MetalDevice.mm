@@ -1942,6 +1942,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
               case VertexFormat::UByte4Norm:
                 eFormat = MTLVertexFormatUChar4Normalized;
                 break;
+              case VertexFormat::UShort4:
+                eFormat = MTLVertexFormatUShort4;
+                break;
               }
               pVertexDesc.attributes[oAttr.location].format = eFormat;
               pVertexDesc.attributes[oAttr.location].offset = oAttr.offset;
@@ -2520,7 +2523,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       // 3D RHI state (F0-03) and bindless Argument Buffers (F0-04).
       static constexpr MTLPixelFormat kDepthPixelFormat = MTLPixelFormatDepth32Float;
-      static constexpr uint32_t kMaxStorageSlots = 4;
+      static constexpr uint32_t kMaxStorageSlots = kMaxStorageBufferSlots;
       static constexpr uint32_t kStorageBufferBaseIndex = 1;
       static constexpr uint32_t kPushConstantIndex = 8;
       static constexpr uint32_t kBindlessBufferIndex = 9;

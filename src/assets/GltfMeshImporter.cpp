@@ -53,12 +53,17 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
 [[nodiscard]] bool AppendMeshPrimitives(
     const fastgltf::Asset& _rAsset,
     const fastgltf::Mesh& _rGltfMesh,
-    const core::math::Mat4& _m4World,
+    const core::math::Mat4& _m4NodeWorld,
+    bool _bNodeHasSkin,
     MeshAsset& _rOutMesh)
 {
-  const core::math::Vec3 v3C0 = _m4World.Column(0u).XYZ();
-  const core::math::Vec3 v3C1 = _m4World.Column(1u).XYZ();
-  const core::math::Vec3 v3C2 = _m4World.Column(2u).XYZ();
+  // Per glTF 2.0 Section 3.7.3.1, a skinned mesh's vertices are transformed directly by the skin
+  // inverse bind matrices and joint hierarchy; the mesh node's own world transform is ignored.
+  const core::math::Mat4 m4World = _bNodeHasSkin ? core::math::Mat4::Identity() : _m4NodeWorld;
+
+  const core::math::Vec3 v3C0 = m4World.Column(0u).XYZ();
+  const core::math::Vec3 v3C1 = m4World.Column(1u).XYZ();
+  const core::math::Vec3 v3C2 = m4World.Column(2u).XYZ();
   const float fDet3 = core::math::Dot(v3C0, core::math::Cross(v3C1, v3C2));
   const bool bFlipWinding = (fDet3 < 0.0f);
 
@@ -108,7 +113,7 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
         [&](const fastgltf::math::fvec3& _v3Pos, size_t _uIndex)
         {
           const core::math::Vec3 v3Local(_v3Pos.x(), _v3Pos.y(), _v3Pos.z());
-          vctPrimVertices[_uIndex].m_v3Position = _m4World.TransformPoint(v3Local);
+          vctPrimVertices[_uIndex].m_v3Position = m4World.TransformPoint(v3Local);
         });
 
     const auto itNormal = rPrimitive.findAttribute("NORMAL");
@@ -166,13 +171,54 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
             [&](const fastgltf::math::fvec4& _v4Tan, size_t _uIndex)
             {
               const core::math::Vec3 v3Local(_v4Tan.x(), _v4Tan.y(), _v4Tan.z());
-              const core::math::Vec3 v3WorldTan = _m4World.TransformDirection(v3Local);
+              const core::math::Vec3 v3WorldTan = m4World.TransformDirection(v3Local);
               if (v3WorldTan.LengthSquared() > kMinDirectionLengthSq)
               {
                 const float fSign = (_v4Tan.w() < 0.0f) ? -1.0f : 1.0f;
                 const float fHandedness = bFlipWinding ? -fSign : fSign;
                 vctPrimVertices[_uIndex].m_v4Tangent = core::math::Vec4(v3WorldTan.Normalize(), fHandedness);
               }
+            });
+      }
+    }
+
+    // Optional skeletal skinning attributes (JOINTS_0 / WEIGHTS_0).
+    std::vector<MeshSkinData> vctPrimSkinData;
+    const auto itJoints = rPrimitive.findAttribute("JOINTS_0");
+    const auto itWeights = rPrimitive.findAttribute("WEIGHTS_0");
+    if (itJoints != rPrimitive.attributes.end() && itJoints->accessorIndex < _rAsset.accessors.size() &&
+        itWeights != rPrimitive.attributes.end() && itWeights->accessorIndex < _rAsset.accessors.size())
+    {
+      const fastgltf::Accessor& rJointsAccessor = _rAsset.accessors[itJoints->accessorIndex];
+      const fastgltf::Accessor& rWeightsAccessor = _rAsset.accessors[itWeights->accessorIndex];
+      if (rJointsAccessor.type == fastgltf::AccessorType::Vec4 &&
+          rJointsAccessor.count == uVertexCount &&
+          IsAccessorBoundsValid(_rAsset, rJointsAccessor) &&
+          rWeightsAccessor.type == fastgltf::AccessorType::Vec4 &&
+          rWeightsAccessor.count == uVertexCount &&
+          IsAccessorBoundsValid(_rAsset, rWeightsAccessor))
+      {
+        vctPrimSkinData.resize(uVertexCount);
+
+        fastgltf::iterateAccessorWithIndex<fastgltf::math::u16vec4>(
+            _rAsset,
+            rJointsAccessor,
+            [&](const fastgltf::math::u16vec4& _v4Joints, size_t _uIndex)
+            {
+              vctPrimSkinData[_uIndex].m_auJoints[0] = _v4Joints.x();
+              vctPrimSkinData[_uIndex].m_auJoints[1] = _v4Joints.y();
+              vctPrimSkinData[_uIndex].m_auJoints[2] = _v4Joints.z();
+              vctPrimSkinData[_uIndex].m_auJoints[3] = _v4Joints.w();
+            });
+
+        fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec4>(
+            _rAsset,
+            rWeightsAccessor,
+            [&](const fastgltf::math::fvec4& _v4Weights, size_t _uIndex)
+            {
+              vctPrimSkinData[_uIndex].m_v4Weights =
+                  core::math::Vec4(_v4Weights.x(), _v4Weights.y(), _v4Weights.z(), _v4Weights.w());
+              vctPrimSkinData[_uIndex].NormalizeWeights();
             });
       }
     }
@@ -235,6 +281,22 @@ constexpr float kMinDirectionLengthSq = 1.0e-10f;
         _rOutMesh.m_vctVertices.end(),
         vctPrimVertices.begin(),
         vctPrimVertices.end());
+
+    if (!vctPrimSkinData.empty())
+    {
+      if (_rOutMesh.m_vctSkinData.size() < uBaseVertex)
+      {
+        _rOutMesh.m_vctSkinData.resize(uBaseVertex);
+      }
+      _rOutMesh.m_vctSkinData.insert(
+          _rOutMesh.m_vctSkinData.end(),
+          vctPrimSkinData.begin(),
+          vctPrimSkinData.end());
+    }
+    else if (!_rOutMesh.m_vctSkinData.empty())
+    {
+      _rOutMesh.m_vctSkinData.resize(_rOutMesh.m_vctVertices.size());
+    }
 
     _rOutMesh.m_vctIndices.reserve(_rOutMesh.m_vctIndices.size() + uTriIndexCount);
     for (uint32_t uTri = 0u; uTri < uTriIndexCount; uTri += 3u)
@@ -323,7 +385,8 @@ bool CGltfMeshImporter::ImportFile(std::string_view _sFilePath, MeshAsset& _rOut
             return;
           }
 
-          if (!AppendMeshPrimitives(rAsset, rAsset.meshes[uMeshIdx], ToEngineMat4(_m4World), _rOutMesh))
+          const bool bNodeHasSkin = _rNode.skinIndex.has_value();
+          if (!AppendMeshPrimitives(rAsset, rAsset.meshes[uMeshIdx], ToEngineMat4(_m4World), bNodeHasSkin, _rOutMesh))
           {
             bImportOk = false;
           }
@@ -333,7 +396,7 @@ bool CGltfMeshImporter::ImportFile(std::string_view _sFilePath, MeshAsset& _rOut
   {
     for (const fastgltf::Mesh& rGltfMesh : rAsset.meshes)
     {
-      if (!AppendMeshPrimitives(rAsset, rGltfMesh, core::math::Mat4::Identity(), _rOutMesh))
+      if (!AppendMeshPrimitives(rAsset, rGltfMesh, core::math::Mat4::Identity(), false, _rOutMesh))
       {
         bImportOk = false;
         break;

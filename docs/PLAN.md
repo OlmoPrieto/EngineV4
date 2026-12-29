@@ -46,7 +46,7 @@
 - [x] **F5-01 — Esqueletos y Clips (`.gltf` y `.fbx`)**:
   - [x] **F5-01a** `[arch: std]`: Definir `SkeletonAsset` y `AnimationClip` e implementar extracción desde `fastgltf` + test headless evaluando pose en $t = 0.5s$ sin NaNs.
   - [x] **F5-01b** `[direct]`: Implementar extracción desde `ufbx` al formato interno unificado + test headless en $t = 0.5s$ sin NaNs.
-- [ ] **F5-02 — Skinning en GPU** `[arch: std]`: Atributos `JOINTS_0`/`WEIGHTS_0`, evaluación paralela de poses/paletas de huesos con `ParallelFor`, subida a SSBO y skinning en Vertex Shader. *DoD:* Personaje animado corriendo en PC y móvil.
+- [x] **F5-02 — Skinning en GPU** `[arch: std]`: Atributos `JOINTS_0`/`WEIGHTS_0`, evaluación paralela de poses/paletas de huesos con `ParallelFor`, subida a SSBO y skinning en Vertex Shader. *DoD:* Personaje animado corriendo en PC y móvil.
 - [ ] **F5-03 — Base del Sistema de Partículas (`.psy`)**:
   - [ ] **F5-03a** `[arch: deep]` `[asan]`: Implementar loader `.psy` y estructura de datos SoA del simulador de partículas (sin asignaciones por frame, actualización vía `ParallelFor`).
   - [ ] **F5-03b** `[direct]`: Implementar pase de render instanciado/billboard en el `RenderGraph` con emisor `.psy` de prueba.

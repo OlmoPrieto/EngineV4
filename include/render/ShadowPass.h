@@ -15,23 +15,31 @@
 namespace render
 {
   inline constexpr std::uint32_t kShadowInstanceStorageSlot = 0u;
+  inline constexpr std::uint32_t kShadowSkinningStorageSlot = kPbrSkinningStorageSlot; // slot 4 (F5-02)
   inline constexpr std::uint32_t kShadowMaxDrawsPerFrame = 512u;
   inline constexpr int kShadowDefaultResolution = 2048;
   inline constexpr int kShadowMinResolution = 64;
   inline constexpr int kShadowMaxResolution = 8192;
 
-  // Per-draw push constants for the directional depth-only shadow pass (64 bytes <= 128-byte RHI limit).
+  // Per-draw push constants for the directional depth-only shadow pass (80 bytes <= 128-byte RHI limit).
   // GLSL: layout(push_constant) uniform ShadowPush
   // MSL : constant ShadowPush &oPush [[buffer(8)]]
-  // Per-caster world matrices are bound via ring SSBO at kShadowInstanceStorageSlot (slot 0).
+  // Per-caster world matrices are bound via ring SSBO at kShadowInstanceStorageSlot (slot 0);
+  // skinning bone palettes are bound via ring SSBO at kShadowSkinningStorageSlot (slot 4).
   struct alignas(16) SShadowPushConstants
   {
     float m_afLightViewProj[16] = {};
+    std::uint32_t m_uSkinningOffset = 0u;     // Base mat4 index in slot 4 skinning palette SSBO (F5-02).
+    std::uint32_t m_uSkinningJointCount = 0u; // Valid joint count for defensive shader-side clamping (F5-02).
+    std::uint32_t m_auPad[2] = {0u, 0u};
   };
 
-  static_assert(sizeof(SShadowPushConstants) == 64u, "SShadowPushConstants must be 64 bytes (<= 128).");
+  static_assert(sizeof(SShadowPushConstants) == 80u, "SShadowPushConstants must be 80 bytes (<= 128).");
   static_assert(alignof(SShadowPushConstants) == 16u, "SShadowPushConstants must be 16-byte aligned.");
   static_assert(offsetof(SShadowPushConstants, m_afLightViewProj) == 0u);
+  static_assert(offsetof(SShadowPushConstants, m_uSkinningOffset) == 64u);
+  static_assert(offsetof(SShadowPushConstants, m_uSkinningJointCount) == 68u);
+  static_assert(offsetof(SShadowPushConstants, m_auPad) == 72u);
 
   // Orthographic directional shadow frustum parameters in Right-Handed, Y-Up world space.
   // v3DirectionToLight (passed to ComputeDirectionalLightViewProj) points FROM the surface TOWARD the
@@ -132,6 +140,12 @@ namespace render
     core::math::Mat4 m_m4WorldMatrix = core::math::Mat4::Identity();
     bool m_bDoubleSided = false;
     bool m_bCastShadows = true;
+    // GPU skinning palette slice (F5-02). When m_bSkinned is true, m_oVertices must contain
+    // assets::SkinnedMeshVertex elements (80-byte stride: location 0 position, location 4 JOINTS_0,
+    // location 5 WEIGHTS_0) and the skinned shadow shader reads slot 4 at m_uSkinningOffset.
+    std::uint32_t m_uSkinningOffset = 0u;
+    std::uint32_t m_uSkinningJointCount = 0u;
+    bool m_bSkinned = false;
   };
 
   // Directional depth-only shadow pass (F3-03a) integrated with CRenderGraph.
@@ -176,6 +190,11 @@ namespace render
     // computes lightViewProj via ComputeDirectionalLightViewProj, and updates GetGpuShadowData().
     void BeginPass(const SGpuLightSceneData &rLightScene,
                    const SDirectionalShadowFrustumDesc &rFrustumDesc = {}) noexcept;
+
+    // Latches a non-owning view of the frame's flat GPU skinning matrix palette (produced by
+    // CSkinningSystem::GetPaletteData()) to be uploaded once per frame to SSBO slot 4
+    // (kShadowSkinningStorageSlot) during Execute(). Memory must remain valid until Execute() returns.
+    void SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept;
 
     // Appends a shadow caster draw item. Items with !m_bCastShadows are ignored (returns true).
     // Returns false if invalid buffers/count or if kShadowMaxDrawsPerFrame is exceeded.
@@ -255,11 +274,16 @@ namespace render
     SShadowPassConfig m_oConfig{};
     Texture m_oShadowDepthMap{};
     Shader m_oShader{};
+    Shader m_oSkinnedShader{};
     Pipeline3D m_aPipelines[static_cast<std::size_t>(EPipelineVariant::Count)]{};
+    Pipeline3D m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::Count)]{};
     Buffer m_oInstanceBuffer{};
+    Buffer m_oSkinningBuffer{};
 
     core::math::Mat4 m_m4LightViewProj = core::math::Mat4::Identity();
     SGpuDirectionalShadowData m_oGpuShadowData{};
+    const core::math::Mat4 *m_pSkinningMatrices = nullptr;
+    std::uint32_t m_uSkinningMatrixCount = 0u;
     std::vector<SShadowDrawItem> m_vctDrawItems;
 
     std::uint32_t m_uLastFrameDrawCount = 0u;

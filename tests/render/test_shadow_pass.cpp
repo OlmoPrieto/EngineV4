@@ -433,12 +433,14 @@ TEST_CASE("CShadowDepthPass lifecycle, depth-only pipelines, resize, and SGpuDir
   CHECK(static_cast<bool>(oShadowPass.GetShadowDepthTexture()));
   CHECK(oShadowPass.GetShadowMapBindlessIndex() != render::kInvalidBindlessIndex);
 
-  // Verify vertex-only shader load and 2 depth-only Reverse-Z pipelines (BackCull + DoubleSided).
-  REQUIRE(oDevice.m_vctLoadedShaders.size() == 1u);
+  // Verify vertex-only shader loads (static + skinned F5-02) and 4 depth-only Reverse-Z pipelines.
+  REQUIRE(oDevice.m_vctLoadedShaders.size() == 2u);
   CHECK(oDevice.m_vctLoadedShaders[0].first == "shaders/shadow_depth.vert.spv");
   CHECK(oDevice.m_vctLoadedShaders[0].second.empty());
+  CHECK(oDevice.m_vctLoadedShaders[1].first == "shaders/shadow_depth_skinned.vert.spv");
+  CHECK(oDevice.m_vctLoadedShaders[1].second.empty());
 
-  REQUIRE(oDevice.m_vctPipelineDescs.size() == 2u);
+  REQUIRE(oDevice.m_vctPipelineDescs.size() == 4u);
   for (const render::PipelineDesc3D &oPipeDesc : oDevice.m_vctPipelineDescs)
   {
     CHECK_FALSE(oPipeDesc.hasColorAttachment);
@@ -451,6 +453,8 @@ TEST_CASE("CShadowDepthPass lifecycle, depth-only pipelines, resize, and SGpuDir
   }
   CHECK(oDevice.m_vctPipelineDescs[0].raster.cull == render::CullMode::Back);
   CHECK(oDevice.m_vctPipelineDescs[1].raster.cull == render::CullMode::None);
+  CHECK(oDevice.m_vctPipelineDescs[2].raster.cull == render::CullMode::Back);
+  CHECK(oDevice.m_vctPipelineDescs[3].raster.cull == render::CullMode::None);
 
   // Verify depth texture descriptor: D32Float, Filter::Nearest, sampleable.
   REQUIRE(oDevice.m_vctDepthTexDescs.size() == 1u);

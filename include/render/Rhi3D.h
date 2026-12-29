@@ -86,6 +86,12 @@ namespace render
   // ring are aligned to max(requested alignment, kRingMinAlignment).
   inline constexpr std::uint32_t kRingMinAlignment = 256;
 
+  // Maximum 0-based storage buffer slots bound via IRenderDevice::BindStorageBuffer.
+  // Backend mapping:
+  //   Vulkan (GLSL): set = 0, binding = 0 .. kMaxStorageBufferSlots - 1
+  //   Metal  (MSL) : buffer(1 + slot) = buffer(1 .. 6)  (push constants = buffer(8), bindless = buffer(9))
+  inline constexpr std::uint32_t kMaxStorageBufferSlots = 6u;
+
   // ---- Bindless textures (F0-04) --------------------------------------------------------------
   // Default global bindless texture table capacity. Backends may clamp to hardware limits.
   // Shader binding contract:
@@ -145,7 +151,8 @@ namespace render
     Float2,
     Float3, // 12 bytes, tightly packed (matches core::math::Vec3)
     Float4,
-    UByte4Norm
+    UByte4Norm,
+    UShort4 // 8 bytes, 4x uint16 unsigned integers (VK_FORMAT_R16G16B16A16_UINT / MTLVertexFormatUShort4) for JOINTS_0
   };
 
   inline constexpr std::uint32_t kMaxVertexAttributes = 8;

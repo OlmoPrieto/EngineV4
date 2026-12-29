@@ -12,6 +12,12 @@ namespace
 
 constexpr float kMinVectorLengthSq = 1.0e-10f;
 constexpr float kMinUvDet = 1.0e-10f;
+constexpr float kMinSkinWeightSum = 1.0e-8f;
+
+[[nodiscard]] float SanitizeSkinWeight(float _fWeight) noexcept
+{
+  return (std::isfinite(_fWeight) && _fWeight > 0.0f) ? _fWeight : 0.0f;
+}
 
 [[nodiscard]] core::math::Vec3 BuildFallbackTangent(const core::math::Vec3& _v3Normal) noexcept
 {
@@ -27,9 +33,36 @@ constexpr float kMinUvDet = 1.0e-10f;
 
 } // namespace
 
+void MeshSkinData::NormalizeWeights() noexcept
+{
+  const float fW0 = SanitizeSkinWeight(m_v4Weights.m_fX);
+  const float fW1 = SanitizeSkinWeight(m_v4Weights.m_fY);
+  const float fW2 = SanitizeSkinWeight(m_v4Weights.m_fZ);
+  const float fW3 = SanitizeSkinWeight(m_v4Weights.m_fW);
+  const float fSum = fW0 + fW1 + fW2 + fW3;
+
+  if (!std::isfinite(fSum) || fSum <= kMinSkinWeightSum)
+  {
+    m_v4Weights = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    m_auJoints[0] = 0u;
+    m_auJoints[1] = 0u;
+    m_auJoints[2] = 0u;
+    m_auJoints[3] = 0u;
+    return;
+  }
+
+  const float fInvSum = 1.0f / fSum;
+  m_v4Weights = core::math::Vec4(fW0 * fInvSum, fW1 * fInvSum, fW2 * fInvSum, fW3 * fInvSum);
+}
+
 bool MeshAsset::IsEmpty() const noexcept
 {
   return m_vctVertices.empty() || m_vctIndices.empty();
+}
+
+bool MeshAsset::HasSkinning() const noexcept
+{
+  return !m_vctVertices.empty() && m_vctSkinData.size() == m_vctVertices.size();
 }
 
 uint32_t MeshAsset::VertexCount() const noexcept
@@ -55,9 +88,55 @@ uint32_t MeshAsset::SubmeshCount() const noexcept
 void MeshAsset::Clear() noexcept
 {
   m_vctVertices.clear();
+  m_vctSkinData.clear();
   m_vctIndices.clear();
   m_vctSubmeshes.clear();
   m_oLocalBounds = core::math::AABB::Empty();
+}
+
+void MeshAsset::NormalizeSkinWeights() noexcept
+{
+  for (MeshSkinData& rSkin : m_vctSkinData)
+  {
+    rSkin.NormalizeWeights();
+  }
+}
+
+void MeshAsset::BuildSkinnedVertices(std::vector<SkinnedMeshVertex>& _rOutVertices) const
+{
+  const size_t uVertexCount = m_vctVertices.size();
+  _rOutVertices.resize(uVertexCount);
+
+  const bool bHasSkin = HasSkinning();
+  for (size_t uIdx = 0u; uIdx < uVertexCount; ++uIdx)
+  {
+    const MeshVertex& rSrc = m_vctVertices[uIdx];
+    SkinnedMeshVertex& rDst = _rOutVertices[uIdx];
+    rDst.m_v3Position = rSrc.m_v3Position;
+    rDst.m_v3Normal = rSrc.m_v3Normal;
+    rDst.m_v2Uv = rSrc.m_v2Uv;
+    rDst.m_v4Tangent = rSrc.m_v4Tangent;
+    rDst.m_auPad[0] = 0u;
+    rDst.m_auPad[1] = 0u;
+
+    if (bHasSkin)
+    {
+      const MeshSkinData& rSkin = m_vctSkinData[uIdx];
+      rDst.m_auJoints[0] = rSkin.m_auJoints[0];
+      rDst.m_auJoints[1] = rSkin.m_auJoints[1];
+      rDst.m_auJoints[2] = rSkin.m_auJoints[2];
+      rDst.m_auJoints[3] = rSkin.m_auJoints[3];
+      rDst.m_v4Weights = rSkin.m_v4Weights;
+    }
+    else
+    {
+      rDst.m_auJoints[0] = 0u;
+      rDst.m_auJoints[1] = 0u;
+      rDst.m_auJoints[2] = 0u;
+      rDst.m_auJoints[3] = 0u;
+      rDst.m_v4Weights = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);
+    }
+  }
 }
 
 void MeshAsset::RecalculateBounds() noexcept
@@ -282,6 +361,10 @@ void MeshAsset::Finalize() noexcept
 {
   GenerateMissingNormals();
   GenerateMissingTangents();
+  if (HasSkinning())
+  {
+    NormalizeSkinWeights();
+  }
   RecalculateBounds();
 }
 

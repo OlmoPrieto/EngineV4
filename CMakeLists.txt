@@ -220,6 +220,7 @@ add_library(engine_core STATIC
   src/physics/PhysicsQueries.cpp
   src/physics/PhysicsWorld.cpp
   src/physics/RigidBodyPool.cpp
+  src/render/SkinningSystem.cpp
   src/render/core/DebugDraw.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
@@ -438,6 +439,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_pbr_pass               pbr_pass_tests               tests/render/test_pbr_pass.cpp)
   engine_add_test(test_light_system           light_system_tests           tests/render/test_light_system.cpp)
   engine_add_test(test_shadow_pass            shadow_pass_tests            tests/render/test_shadow_pass.cpp)
+  engine_add_test(test_skinning               F5_02_Skinning_tests         tests/render/test_skinning.cpp)
   engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests tests/render/test_debug_draw_and_capsule.cpp)
 
   foreach(_render_test
@@ -455,6 +457,7 @@ if(ENGINE_BUILD_TESTS)
     test_pbr_pass
     test_light_system
     test_shadow_pass
+    test_skinning
     test_debug_draw_and_capsule
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)

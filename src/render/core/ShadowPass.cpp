@@ -2,6 +2,7 @@
 
 #include "assets/MeshAsset.h"
 #include "core/math/Vec4.h"
+#include "render/SkinningSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +34,11 @@ namespace render
                                                     : core::math::Vec3(0.0f, 1.0f, 0.0f);
     }
 
+    [[nodiscard]] constexpr std::uint32_t AlignUpU32(std::uint32_t uValue, std::uint32_t uAlignment) noexcept
+    {
+      return (uValue + (uAlignment - 1u)) & ~(uAlignment - 1u);
+    }
+
     [[nodiscard]] PipelineDesc3D MakeShadowPipelineDesc(Shader oShader,
                                                         bool bDoubleSided,
                                                         const SShadowPassConfig &rConfig) noexcept
@@ -43,6 +49,31 @@ namespace render
       oDesc.attributeCount = 1u;
       oDesc.attributes[0] = {0u, VertexFormat::Float3,
                              static_cast<std::uint32_t>(offsetof(assets::MeshVertex, m_v3Position))};
+      oDesc.depth = {DepthFormat::D32Float, true, true, CompareOp::GreaterOrEqual};
+      oDesc.raster = {bDoubleSided ? CullMode::None : CullMode::Back,
+                      false,
+                      BlendMode::Opaque,
+                      rConfig.m_fRasterDepthBiasConstant,
+                      rConfig.m_fRasterDepthBiasSlope,
+                      0.0f};
+      oDesc.hasColorAttachment = false;
+      return oDesc;
+    }
+
+    [[nodiscard]] PipelineDesc3D MakeShadowSkinnedPipelineDesc(Shader oShader,
+                                                               bool bDoubleSided,
+                                                               const SShadowPassConfig &rConfig) noexcept
+    {
+      PipelineDesc3D oDesc{};
+      oDesc.shader = oShader;
+      oDesc.vertexStride = static_cast<std::uint32_t>(sizeof(assets::SkinnedMeshVertex));
+      oDesc.attributeCount = 3u;
+      oDesc.attributes[0] = {0u, VertexFormat::Float3,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v3Position))};
+      oDesc.attributes[1] = {4u, VertexFormat::UShort4,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_auJoints))};
+      oDesc.attributes[2] = {5u, VertexFormat::Float4,
+                             static_cast<std::uint32_t>(offsetof(assets::SkinnedMeshVertex, m_v4Weights))};
       oDesc.depth = {DepthFormat::D32Float, true, true, CompareOp::GreaterOrEqual};
       oDesc.raster = {bDoubleSided ? CullMode::None : CullMode::Back,
                       false,
@@ -254,13 +285,19 @@ namespace render
                                         : 0.025f;
 
     if (eBackend == Backend::Metal)
-      m_oShader = oDevice.LoadShader("assets/shaders/shadow_depth.metal", "");
-    else
-      m_oShader = oDevice.LoadShader("shaders/shadow_depth.vert.spv", "");
-
-    if (!m_oShader)
     {
-      SetError(pOutError, "CShadowDepthPass failed to load depth-only shadow shader.");
+      m_oShader = oDevice.LoadShader("assets/shaders/shadow_depth.metal", "");
+      m_oSkinnedShader = oDevice.LoadShader("assets/shaders/shadow_depth_skinned.metal", "");
+    }
+    else
+    {
+      m_oShader = oDevice.LoadShader("shaders/shadow_depth.vert.spv", "");
+      m_oSkinnedShader = oDevice.LoadShader("shaders/shadow_depth_skinned.vert.spv", "");
+    }
+
+    if (!m_oShader || !m_oSkinnedShader)
+    {
+      SetError(pOutError, "CShadowDepthPass failed to load static or skinned depth-only shadow shader.");
       Shutdown(oDevice);
       return false;
     }
@@ -270,11 +307,26 @@ namespace render
     m_aPipelines[static_cast<std::size_t>(EPipelineVariant::DoubleSided)] =
         oDevice.CreatePipeline3D(MakeShadowPipelineDesc(m_oShader, true, m_oConfig));
 
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::BackCull)] =
+        oDevice.CreatePipeline3D(MakeShadowSkinnedPipelineDesc(m_oSkinnedShader, false, m_oConfig));
+    m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::DoubleSided)] =
+        oDevice.CreatePipeline3D(MakeShadowSkinnedPipelineDesc(m_oSkinnedShader, true, m_oConfig));
+
     for (const Pipeline3D &oPipe : m_aPipelines)
     {
       if (!oPipe)
       {
-        SetError(pOutError, "CShadowDepthPass failed to create depth-only 3D pipeline.");
+        SetError(pOutError, "CShadowDepthPass failed to create static depth-only 3D pipeline.");
+        Shutdown(oDevice);
+        return false;
+      }
+    }
+
+    for (const Pipeline3D &oPipe : m_aSkinnedPipelines)
+    {
+      if (!oPipe)
+      {
+        SetError(pOutError, "CShadowDepthPass failed to create skinned depth-only 3D pipeline.");
         Shutdown(oDevice);
         return false;
       }
@@ -285,9 +337,18 @@ namespace render
     oInstanceDesc.usage = BufferUsage::Storage;
     oInstanceDesc.ring = true;
     m_oInstanceBuffer = oDevice.CreateBuffer(oInstanceDesc);
-    if (!m_oInstanceBuffer)
+
+    BufferDesc oSkinningDesc{};
+    oSkinningDesc.size = AlignUpU32(
+        kSkinningDefaultMaxJointsPerFrame * static_cast<std::uint32_t>(sizeof(core::math::Mat4)),
+        kRingMinAlignment);
+    oSkinningDesc.usage = BufferUsage::Storage;
+    oSkinningDesc.ring = true;
+    m_oSkinningBuffer = oDevice.CreateBuffer(oSkinningDesc);
+
+    if (!m_oInstanceBuffer || !m_oSkinningBuffer)
     {
-      SetError(pOutError, "CShadowDepthPass failed to allocate per-frame instance ring buffer.");
+      SetError(pOutError, "CShadowDepthPass failed to allocate per-frame storage ring buffers.");
       Shutdown(oDevice);
       return false;
     }
@@ -310,6 +371,8 @@ namespace render
     // Reserve frame submission array once so the render loop performs zero heap allocations.
     m_vctDrawItems.reserve(kShadowMaxDrawsPerFrame);
     m_m4LightViewProj = core::math::Mat4::Identity();
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_uLastFrameDrawCount = 0u;
     m_bShadowActive = false;
     m_bInitialized = true;
@@ -326,16 +389,31 @@ namespace render
       oPipe = {};
     }
 
+    for (Pipeline3D &oPipe : m_aSkinnedPipelines)
+    {
+      if (oPipe)
+        oDevice.DestroyPipeline3D(oPipe);
+      oPipe = {};
+    }
+
     if (m_oShadowDepthMap)
       oDevice.DestroyTexture(m_oShadowDepthMap);
+    if (m_oSkinningBuffer)
+      oDevice.DestroyBuffer(m_oSkinningBuffer);
     if (m_oInstanceBuffer)
       oDevice.DestroyBuffer(m_oInstanceBuffer);
+    if (m_oSkinnedShader)
+      oDevice.DestroyShader(m_oSkinnedShader);
     if (m_oShader)
       oDevice.DestroyShader(m_oShader);
 
     m_oShadowDepthMap = {};
+    m_oSkinningBuffer = {};
     m_oInstanceBuffer = {};
+    m_oSkinnedShader = {};
     m_oShader = {};
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_vctDrawItems.clear();
     m_m4LightViewProj = core::math::Mat4::Identity();
     m_oGpuShadowData = MakeDisabledDirectionalShadowData();
@@ -385,6 +463,8 @@ namespace render
   void CShadowDepthPass::BeginPass(const core::math::Mat4 &rLightViewProj, bool bDirectionalShadowEnabled) noexcept
   {
     m_vctDrawItems.clear();
+    m_pSkinningMatrices = nullptr;
+    m_uSkinningMatrixCount = 0u;
     m_m4LightViewProj = rLightViewProj;
     m_bShadowActive = bDirectionalShadowEnabled && m_bInitialized && static_cast<bool>(m_oShadowDepthMap);
     RebuildGpuShadowData();
@@ -409,6 +489,12 @@ namespace render
                                         rLightScene.m_oDirectionalLight.m_afDirectionIntensity[1],
                                         rLightScene.m_oDirectionalLight.m_afDirectionIntensity[2]);
     BeginPass(ComputeDirectionalLightViewProj(v3DirToLight, oDesc), true);
+  }
+
+  void CShadowDepthPass::SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept
+  {
+    m_pSkinningMatrices = (pMatrices != nullptr && uMatrixCount > 0u) ? pMatrices : nullptr;
+    m_uSkinningMatrixCount = (m_pSkinningMatrices != nullptr) ? uMatrixCount : 0u;
   }
 
   bool CShadowDepthPass::SubmitDraw(const SShadowDrawItem &rItem) noexcept
@@ -450,6 +536,45 @@ namespace render
     SShadowPushConstants oPush{};
     std::memcpy(oPush.m_afLightViewProj, m_m4LightViewProj.Data(), sizeof(oPush.m_afLightViewProj));
 
+    bool bHasSkinnedDraw = false;
+    for (const SShadowDrawItem &rItem : m_vctDrawItems)
+    {
+      if (rItem.m_bSkinned)
+      {
+        bHasSkinnedDraw = true;
+        break;
+      }
+    }
+
+    std::uint32_t uUploadedSkinMatrices = 0u;
+    if (m_pSkinningMatrices != nullptr && m_uSkinningMatrixCount > 0u)
+    {
+      uUploadedSkinMatrices = std::min(m_uSkinningMatrixCount, kSkinningDefaultMaxJointsPerFrame);
+      const std::uint32_t uSkinBytes = uUploadedSkinMatrices * static_cast<std::uint32_t>(sizeof(core::math::Mat4));
+      const RingAllocation oSkinAlloc = oDevice.RingAllocate(m_oSkinningBuffer, uSkinBytes, 16u);
+      if (oSkinAlloc)
+      {
+        std::memcpy(oSkinAlloc.pData, m_pSkinningMatrices, uSkinBytes);
+        oDevice.BindStorageBuffer(kShadowSkinningStorageSlot, {oSkinAlloc.buffer, oSkinAlloc.offset, oSkinAlloc.size});
+      }
+      else
+      {
+        uUploadedSkinMatrices = 0u;
+      }
+    }
+    else if (bHasSkinnedDraw)
+    {
+      const core::math::Mat4 m4Identity = core::math::Mat4::Identity();
+      const RingAllocation oSkinAlloc =
+          oDevice.RingAllocate(m_oSkinningBuffer, static_cast<std::uint32_t>(sizeof(core::math::Mat4)), 16u);
+      if (oSkinAlloc)
+      {
+        std::memcpy(oSkinAlloc.pData, m4Identity.Data(), sizeof(core::math::Mat4));
+        oDevice.BindStorageBuffer(kShadowSkinningStorageSlot, {oSkinAlloc.buffer, oSkinAlloc.offset, oSkinAlloc.size});
+        uUploadedSkinMatrices = 1u;
+      }
+    }
+
     std::uint64_t uBoundPipelineId = 0u;
     for (const SShadowDrawItem &rItem : m_vctDrawItems)
     {
@@ -459,9 +584,10 @@ namespace render
         break;
       std::memcpy(oInstanceAlloc.pData, rItem.m_m4WorldMatrix.Data(), sizeof(core::math::Mat4));
 
+      const Pipeline3D *pTable = rItem.m_bSkinned ? m_aSkinnedPipelines : m_aPipelines;
       const Pipeline3D oPipeline =
-          rItem.m_bDoubleSided ? m_aPipelines[static_cast<std::size_t>(EPipelineVariant::DoubleSided)]
-                               : m_aPipelines[static_cast<std::size_t>(EPipelineVariant::BackCull)];
+          rItem.m_bDoubleSided ? pTable[static_cast<std::size_t>(EPipelineVariant::DoubleSided)]
+                               : pTable[static_cast<std::size_t>(EPipelineVariant::BackCull)];
       if (oPipeline.id != uBoundPipelineId)
       {
         oDevice.BindPipeline3D(oPipeline);
@@ -470,6 +596,18 @@ namespace render
 
       oDevice.BindStorageBuffer(kShadowInstanceStorageSlot,
                                 {oInstanceAlloc.buffer, oInstanceAlloc.offset, oInstanceAlloc.size});
+
+      if (rItem.m_bSkinned && uUploadedSkinMatrices > 0u && rItem.m_uSkinningOffset < uUploadedSkinMatrices)
+      {
+        const std::uint32_t uMaxRemaining = uUploadedSkinMatrices - rItem.m_uSkinningOffset;
+        oPush.m_uSkinningOffset = rItem.m_uSkinningOffset;
+        oPush.m_uSkinningJointCount = std::min(rItem.m_uSkinningJointCount, uMaxRemaining);
+      }
+      else
+      {
+        oPush.m_uSkinningOffset = 0u;
+        oPush.m_uSkinningJointCount = 0u;
+      }
       oDevice.SetPushConstants(&oPush, static_cast<std::uint32_t>(sizeof(SShadowPushConstants)));
 
       DrawIndexedDesc oDraw{};

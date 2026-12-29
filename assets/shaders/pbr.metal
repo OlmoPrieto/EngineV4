@@ -12,7 +12,7 @@ using namespace metal;
 //   buffer(2) : storage buffer slot 1 (Materials : GpuMaterialData[])
 //   buffer(3) : storage buffer slot 2 (LightScene: GpuLightSceneData, F3-01 dir + F3-02 point lights)
 //   buffer(4) : storage buffer slot 3 (Shadows   : GpuDirectionalShadowData, F3-03a/b PCF 3x3 + normal offset)
-//   buffer(8) : push constants (PbrPush, 80 bytes <= 128 bytes)
+//   buffer(8) : push constants (PbrPush, 96 bytes <= 128 bytes)
 //   buffer(9) : global bindless texture table (BindlessTextureEntry[])
 
 constant float kPi = 3.14159265359f;
@@ -93,6 +93,10 @@ struct PbrPush
   float4x4 m4ViewProj;
   packed_float3 v3CameraPos;
   uint uMaterialIndex;
+  uint uSkinningOffset;
+  uint uSkinningJointCount;
+  uint uPad0;
+  uint uPad1;
 };
 
 #if ENGINEV4_BINDLESS

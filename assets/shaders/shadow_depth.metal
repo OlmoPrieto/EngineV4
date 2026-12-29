@@ -5,7 +5,7 @@ using namespace metal;
 // Binding contract used by MetalDevice.mm:
 //   buffer(0) : vertex stream (assets::MeshVertex, attribute(0) = position)
 //   buffer(1) : storage buffer slot 0 (Instances : float4x4 model[])
-//   buffer(8) : push constants (ShadowPush, 64 bytes <= 128 bytes)
+//   buffer(8) : push constants (ShadowPush, 80 bytes <= 128 bytes)
 
 struct ShadowVertexIn
 {
@@ -15,6 +15,10 @@ struct ShadowVertexIn
 struct ShadowPush
 {
   float4x4 m4LightViewProj;
+  uint uSkinningOffset;
+  uint uSkinningJointCount;
+  uint uPad0;
+  uint uPad1;
 };
 
 struct ShadowVertexOut

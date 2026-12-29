@@ -14,6 +14,10 @@ layout(std430, set = 0, binding = 0) readonly buffer Instances
 layout(push_constant) uniform ShadowPush
 {
   mat4 lightViewProj;
+  uint skinningOffset;
+  uint skinningJointCount;
+  uint pad0;
+  uint pad1;
 } pushData;
 
 void main()

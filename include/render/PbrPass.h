@@ -30,6 +30,12 @@ namespace render
     std::uint32_t m_uMaterialIndex = 0u;
     assets::EMaterialAlphaMode m_eAlphaMode = assets::EMaterialAlphaMode::Opaque;
     bool m_bDoubleSided = false;
+    // GPU skinning palette slice (F5-02). When m_bSkinned is true, m_oVertices must contain
+    // assets::SkinnedMeshVertex elements (80-byte stride) and the skinned PBR vertex shader reads
+    // mat4 bones[m_uSkinningOffset .. m_uSkinningOffset + m_uSkinningJointCount - 1] from slot 4.
+    std::uint32_t m_uSkinningOffset = 0u;
+    std::uint32_t m_uSkinningJointCount = 0u;
+    bool m_bSkinned = false;
     // Optional resolved textures used only on non-bindless fallback devices (ignored when Bindless is active).
     SMaterialTextureSet m_oTextures{};
   };
@@ -78,6 +84,11 @@ namespace render
     // and optional non-bindless shadow depth texture fallback (F3-03a / F3-03b).
     void SetDirectionalShadowData(const SGpuDirectionalShadowData &rShadowData,
                                   Texture oShadowDepthFallback = {}) noexcept;
+
+    // Latches a non-owning view of the frame's flat GPU skinning matrix palette (produced by
+    // CSkinningSystem::GetPaletteData()) to be uploaded once per frame to SSBO slot 4
+    // (kPbrSkinningStorageSlot) during Execute(). Memory must remain valid until Execute() returns.
+    void SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept;
 
     // Appends a material to the frame's Material SSBO and returns its index (or kInvalidBindlessIndex if full).
     [[nodiscard]] std::uint32_t AddMaterial(const SGpuMaterialData &rMaterial) noexcept;
@@ -131,14 +142,19 @@ namespace render
       Count = 4u
     };
 
-    [[nodiscard]] Pipeline3D SelectPipeline(assets::EMaterialAlphaMode eAlphaMode, bool bDoubleSided) const noexcept;
+    [[nodiscard]] Pipeline3D SelectPipeline(assets::EMaterialAlphaMode eAlphaMode,
+                                            bool bDoubleSided,
+                                            bool bSkinned = false) const noexcept;
 
     Shader m_oShader{};
+    Shader m_oSkinnedShader{};
     Pipeline3D m_aPipelines[static_cast<std::size_t>(EPipelineVariant::Count)]{};
+    Pipeline3D m_aSkinnedPipelines[static_cast<std::size_t>(EPipelineVariant::Count)]{};
     Buffer m_oInstanceBuffer{};
     Buffer m_oMaterialBuffer{};
     Buffer m_oLightBuffer{};
     Buffer m_oShadowBuffer{};
+    Buffer m_oSkinningBuffer{};
     Texture m_oFallbackWhite{};
     Texture m_oFallbackNormal{};
     Texture m_oShadowDepthFallback{};
@@ -147,6 +163,8 @@ namespace render
     SGpuDirectionalShadowData m_oShadowData{};
     core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();
     core::math::Vec3 m_v3CameraPos = core::math::Vec3::Zero();
+    const core::math::Mat4 *m_pSkinningMatrices = nullptr;
+    std::uint32_t m_uSkinningMatrixCount = 0u;
 
     std::vector<SGpuMaterialData> m_vctMaterials;
     std::vector<SPbrDrawItem> m_vctDrawItems;

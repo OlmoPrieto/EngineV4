@@ -14,8 +14,11 @@
 #pragma warning(pop)
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -57,6 +60,7 @@ struct FbxVertexKey
   uint32_t m_uUvIndex = UFBX_NO_INDEX;
   uint32_t m_uTangentIndex = UFBX_NO_INDEX;
   uint32_t m_uBitangentIndex = UFBX_NO_INDEX;
+  uint32_t m_uSkinVertexIndex = UFBX_NO_INDEX;
 
   [[nodiscard]] bool operator==(const FbxVertexKey& _rOther) const noexcept
   {
@@ -64,7 +68,8 @@ struct FbxVertexKey
            m_uNormalIndex == _rOther.m_uNormalIndex &&
            m_uUvIndex == _rOther.m_uUvIndex &&
            m_uTangentIndex == _rOther.m_uTangentIndex &&
-           m_uBitangentIndex == _rOther.m_uBitangentIndex;
+           m_uBitangentIndex == _rOther.m_uBitangentIndex &&
+           m_uSkinVertexIndex == _rOther.m_uSkinVertexIndex;
   }
 };
 
@@ -77,9 +82,189 @@ struct FbxVertexKeyHash
     uHash ^= static_cast<uint64_t>(_rKey.m_uUvIndex) + 0x9e3779b97f4a7c15ull + (uHash << 6u) + (uHash >> 2u);
     uHash ^= static_cast<uint64_t>(_rKey.m_uTangentIndex) + 0x9e3779b97f4a7c15ull + (uHash << 6u) + (uHash >> 2u);
     uHash ^= static_cast<uint64_t>(_rKey.m_uBitangentIndex) + 0x9e3779b97f4a7c15ull + (uHash << 6u) + (uHash >> 2u);
+    uHash ^= static_cast<uint64_t>(_rKey.m_uSkinVertexIndex) + 0x9e3779b97f4a7c15ull + (uHash << 6u) + (uHash >> 2u);
     return static_cast<size_t>(uHash);
   }
 };
+
+struct FbxSkinContext
+{
+  const ufbx_skin_deformer* m_pDeformer = nullptr;
+  std::vector<int32_t> m_vctClusterToJoint;
+
+  [[nodiscard]] bool IsActive() const noexcept
+  {
+    return m_pDeformer != nullptr && !m_vctClusterToJoint.empty();
+  }
+};
+
+[[nodiscard]] FbxSkinContext BuildSkinContext(const ufbx_scene& _rScene, const ufbx_mesh& _rFbxMesh)
+{
+  FbxSkinContext oCtx{};
+  for (size_t uSkinIdx = 0u; uSkinIdx < _rFbxMesh.skin_deformers.count; ++uSkinIdx)
+  {
+    const ufbx_skin_deformer* pCandidate = _rFbxMesh.skin_deformers.data[uSkinIdx];
+    if (pCandidate != nullptr && pCandidate->clusters.count > 0u)
+    {
+      oCtx.m_pDeformer = pCandidate;
+      break;
+    }
+  }
+
+  if (oCtx.m_pDeformer == nullptr)
+  {
+    return oCtx;
+  }
+
+  const size_t uNodeCount = _rScene.nodes.count;
+  std::vector<int32_t> vctNodeToJoint(uNodeCount, -1);
+  oCtx.m_vctClusterToJoint.assign(oCtx.m_pDeformer->clusters.count, -1);
+
+  int32_t iNextJoint = 0;
+  for (size_t uClusterIdx = 0u; uClusterIdx < oCtx.m_pDeformer->clusters.count; ++uClusterIdx)
+  {
+    const ufbx_skin_cluster* pCluster = oCtx.m_pDeformer->clusters.data[uClusterIdx];
+    if (pCluster == nullptr || pCluster->bone_node == nullptr)
+    {
+      continue;
+    }
+
+    const ufbx_node* pBoneNode = pCluster->bone_node;
+    if (pBoneNode->typed_id >= uNodeCount)
+    {
+      continue;
+    }
+
+    int32_t iJointIdx = vctNodeToJoint[pBoneNode->typed_id];
+    if (iJointIdx < 0)
+    {
+      iJointIdx = iNextJoint++;
+      vctNodeToJoint[pBoneNode->typed_id] = iJointIdx;
+    }
+    oCtx.m_vctClusterToJoint[uClusterIdx] = iJointIdx;
+  }
+
+  if (iNextJoint == 0)
+  {
+    oCtx.m_pDeformer = nullptr;
+    oCtx.m_vctClusterToJoint.clear();
+  }
+
+  return oCtx;
+}
+
+[[nodiscard]] MeshSkinData ExtractVertexSkinData(
+    const FbxSkinContext& _rSkinCtx,
+    uint32_t _uControlPointIndex) noexcept
+{
+  MeshSkinData oSkin{};
+  if (!_rSkinCtx.IsActive() || _uControlPointIndex >= _rSkinCtx.m_pDeformer->vertices.count)
+  {
+    return oSkin;
+  }
+
+  const ufbx_skin_vertex oSkinVtx = _rSkinCtx.m_pDeformer->vertices.data[_uControlPointIndex];
+  if (oSkinVtx.num_weights == 0u ||
+      oSkinVtx.weight_begin >= _rSkinCtx.m_pDeformer->weights.count)
+  {
+    return oSkin;
+  }
+
+  struct JointWeightPair
+  {
+    uint16_t m_uJoint = 0u;
+    float m_fWeight = 0.0f;
+  };
+
+  JointWeightPair aTop[kMaxVertexBoneInfluences]{};
+  uint32_t uCount = 0u;
+
+  const size_t uWeightEnd = std::min<size_t>(
+      static_cast<size_t>(oSkinVtx.weight_begin) + static_cast<size_t>(oSkinVtx.num_weights),
+      _rSkinCtx.m_pDeformer->weights.count);
+
+  for (size_t uIdx = oSkinVtx.weight_begin; uIdx < uWeightEnd; ++uIdx)
+  {
+    const ufbx_skin_weight& rWeight = _rSkinCtx.m_pDeformer->weights.data[uIdx];
+    if (rWeight.cluster_index >= _rSkinCtx.m_vctClusterToJoint.size())
+    {
+      continue;
+    }
+
+    const int32_t iJoint = _rSkinCtx.m_vctClusterToJoint[rWeight.cluster_index];
+    if (iJoint < 0 || iJoint > static_cast<int32_t>((std::numeric_limits<uint16_t>::max)()))
+    {
+      continue;
+    }
+
+    const float fWeight = static_cast<float>(rWeight.weight);
+    if (!std::isfinite(fWeight) || fWeight <= 0.0f)
+    {
+      continue;
+    }
+
+    const uint16_t uJoint = static_cast<uint16_t>(iJoint);
+
+    // Accumulate if the same joint appears multiple times on the control point.
+    bool bMerged = false;
+    for (uint32_t uSlot = 0u; uSlot < uCount; ++uSlot)
+    {
+      if (aTop[uSlot].m_uJoint == uJoint)
+      {
+        aTop[uSlot].m_fWeight += fWeight;
+        bMerged = true;
+        break;
+      }
+    }
+    if (bMerged)
+    {
+      continue;
+    }
+
+    if (uCount < kMaxVertexBoneInfluences)
+    {
+      aTop[uCount++] = {uJoint, fWeight};
+    }
+    else
+    {
+      uint32_t uMinSlot = 0u;
+      for (uint32_t uSlot = 1u; uSlot < kMaxVertexBoneInfluences; ++uSlot)
+      {
+        if (aTop[uSlot].m_fWeight < aTop[uMinSlot].m_fWeight)
+        {
+          uMinSlot = uSlot;
+        }
+      }
+      if (fWeight > aTop[uMinSlot].m_fWeight)
+      {
+        aTop[uMinSlot] = {uJoint, fWeight};
+      }
+    }
+  }
+
+  // Deterministic descending sort by weight (ascending joint index tie-breaker).
+  std::sort(
+      aTop,
+      aTop + uCount,
+      [](const JointWeightPair& _rA, const JointWeightPair& _rB) noexcept
+      {
+        if (_rA.m_fWeight != _rB.m_fWeight)
+        {
+          return _rA.m_fWeight > _rB.m_fWeight;
+        }
+        return _rA.m_uJoint < _rB.m_uJoint;
+      });
+
+  float afWeights[kMaxVertexBoneInfluences] = {0.0f, 0.0f, 0.0f, 0.0f};
+  for (uint32_t uSlot = 0u; uSlot < uCount; ++uSlot)
+  {
+    oSkin.m_auJoints[uSlot] = aTop[uSlot].m_uJoint;
+    afWeights[uSlot] = aTop[uSlot].m_fWeight;
+  }
+  oSkin.m_v4Weights = core::math::Vec4(afWeights[0], afWeights[1], afWeights[2], afWeights[3]);
+  oSkin.NormalizeWeights();
+  return oSkin;
+}
 
 [[nodiscard]] core::math::Mat4 ToEngineMat4(const ufbx_matrix& _mSrc) noexcept
 {
@@ -143,6 +328,7 @@ struct FbxVertexKeyHash
 
 [[nodiscard]] bool AppendFaceRangeAsSubmesh(
     const ufbx_mesh& _rFbxMesh,
+    const FbxSkinContext& _rSkinCtx,
     const uint32_t* _pFaceIndices,
     size_t _uFaceCount,
     bool _bSequentialFaces,
@@ -158,6 +344,12 @@ struct FbxVertexKeyHash
     return true;
   }
 
+  const bool bHasSkin = _rSkinCtx.IsActive();
+  if (bHasSkin && _rOutMesh.m_vctSkinData.size() < _rOutMesh.m_vctVertices.size())
+  {
+    _rOutMesh.m_vctSkinData.resize(_rOutMesh.m_vctVertices.size());
+  }
+
   std::unordered_map<FbxVertexKey, uint32_t, FbxVertexKeyHash> dctVertexCache;
   std::vector<uint32_t> vctSubmeshIndices;
 
@@ -169,12 +361,19 @@ struct FbxVertexKeyHash
       return false;
     }
 
+    uint32_t uSkinVertexIdx = UFBX_NO_INDEX;
+    if (bHasSkin && _uCornerIndex < _rFbxMesh.vertex_indices.count)
+    {
+      uSkinVertexIdx = _rFbxMesh.vertex_indices.data[_uCornerIndex];
+    }
+
     const FbxVertexKey oKey{
         uPosIdx,
         SafeAttribValueIndex(_rFbxMesh.vertex_normal, _uCornerIndex),
         SafeAttribValueIndex(_rFbxMesh.vertex_uv, _uCornerIndex),
         SafeAttribValueIndex(_rFbxMesh.vertex_tangent, _uCornerIndex),
-        SafeAttribValueIndex(_rFbxMesh.vertex_bitangent, _uCornerIndex)};
+        SafeAttribValueIndex(_rFbxMesh.vertex_bitangent, _uCornerIndex),
+        uSkinVertexIdx};
 
     const auto itFound = dctVertexCache.find(oKey);
     if (itFound != dctVertexCache.end())
@@ -237,6 +436,14 @@ struct FbxVertexKeyHash
 
     const uint32_t uNewIndex = static_cast<uint32_t>(_rOutMesh.m_vctVertices.size());
     _rOutMesh.m_vctVertices.push_back(oVertex);
+    if (bHasSkin)
+    {
+      _rOutMesh.m_vctSkinData.push_back(ExtractVertexSkinData(_rSkinCtx, uSkinVertexIdx));
+    }
+    else if (!_rOutMesh.m_vctSkinData.empty())
+    {
+      _rOutMesh.m_vctSkinData.push_back(MeshSkinData{});
+    }
     dctVertexCache.emplace(oKey, uNewIndex);
     _rOutVertexIndex = uNewIndex;
     return true;
@@ -316,8 +523,9 @@ struct FbxVertexKeyHash
 }
 
 [[nodiscard]] bool AppendFbxMesh(
+    const ufbx_scene& _rScene,
     const ufbx_mesh& _rFbxMesh,
-    const core::math::Mat4& _m4World,
+    const core::math::Mat4& _m4NodeWorld,
     MeshAsset& _rOutMesh)
 {
   if (!_rFbxMesh.vertex_position.exists || _rFbxMesh.num_faces == 0u || _rFbxMesh.num_triangles == 0u)
@@ -325,9 +533,14 @@ struct FbxVertexKeyHash
     return true;
   }
 
-  const core::math::Vec3 v3C0 = _m4World.Column(0u).XYZ();
-  const core::math::Vec3 v3C1 = _m4World.Column(1u).XYZ();
-  const core::math::Vec3 v3C2 = _m4World.Column(2u).XYZ();
+  const FbxSkinContext oSkinCtx = BuildSkinContext(_rScene, _rFbxMesh);
+  // For skinned FBX meshes, ufbx_skin_cluster::geometry_to_bone maps directly from local mesh
+  // geometry space to bone space, so bind-pose vertices remain in local geometry space.
+  const core::math::Mat4 m4World = oSkinCtx.IsActive() ? core::math::Mat4::Identity() : _m4NodeWorld;
+
+  const core::math::Vec3 v3C0 = m4World.Column(0u).XYZ();
+  const core::math::Vec3 v3C1 = m4World.Column(1u).XYZ();
+  const core::math::Vec3 v3C2 = m4World.Column(2u).XYZ();
   const float fDet3 = core::math::Dot(v3C0, core::math::Cross(v3C1, v3C2));
   const bool bFlipWinding = (fDet3 < 0.0f);
 
@@ -354,11 +567,12 @@ struct FbxVertexKeyHash
 
       if (!AppendFaceRangeAsSubmesh(
               _rFbxMesh,
+              oSkinCtx,
               rPart.face_indices.data,
               rPart.face_indices.count,
               false,
               rPart.index,
-              _m4World,
+              m4World,
               m4NormalMatrix,
               bFlipWinding,
               vctTriCornerScratch,
@@ -372,11 +586,12 @@ struct FbxVertexKeyHash
   {
     if (!AppendFaceRangeAsSubmesh(
             _rFbxMesh,
+            oSkinCtx,
             nullptr,
             _rFbxMesh.faces.count,
             true,
             0u,
-            _m4World,
+            m4World,
             m4NormalMatrix,
             bFlipWinding,
             vctTriCornerScratch,
@@ -430,7 +645,7 @@ bool CFbxMeshImporter::ImportFile(std::string_view _sFilePath, MeshAsset& _rOutM
     }
 
     bFoundNodeWithMesh = true;
-    if (!AppendFbxMesh(*pNode->mesh, ToEngineMat4(pNode->geometry_to_world), _rOutMesh))
+    if (!AppendFbxMesh(*pScene, *pNode->mesh, ToEngineMat4(pNode->geometry_to_world), _rOutMesh))
     {
       bImportOk = false;
       break;
@@ -447,7 +662,7 @@ bool CFbxMeshImporter::ImportFile(std::string_view _sFilePath, MeshAsset& _rOutM
         continue;
       }
 
-      if (!AppendFbxMesh(*pMesh, core::math::Mat4::Identity(), _rOutMesh))
+      if (!AppendFbxMesh(*pScene, *pMesh, core::math::Mat4::Identity(), _rOutMesh))
       {
         bImportOk = false;
         break;

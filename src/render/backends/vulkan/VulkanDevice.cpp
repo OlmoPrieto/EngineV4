@@ -2317,7 +2317,7 @@ namespace render
       float m_frameTime = 1.0f / 60.0f;
 
       // 3D RHI state (F0-03) and bindless descriptor indexing (F0-04).
-      static constexpr uint32_t kMaxStorageSlots = 4;
+      static constexpr uint32_t kMaxStorageSlots = kMaxStorageBufferSlots;
       static constexpr uint32_t kStorageSetsPerFrame = 256;
       static constexpr uint32_t kMaxPushConstantBytes = 128;
       static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -2960,6 +2960,9 @@ namespace render
             break;
           case VertexFormat::UByte4Norm:
             aAttrs[i].format = VK_FORMAT_R8G8B8A8_UNORM;
+            break;
+          case VertexFormat::UShort4:
+            aAttrs[i].format = VK_FORMAT_R16G16B16A16_UINT;
             break;
           }
         }
