@@ -236,12 +236,6 @@ namespace render
     DontCare
   };
 
-  enum class ETextureFormat : std::uint8_t
-  {
-    RGBA8Unorm,
-    D32Float
-  };
-
   // Describes a single resource state transition emitted by CRenderGraph before/after a pass.
   struct RGBarrierDesc
   {

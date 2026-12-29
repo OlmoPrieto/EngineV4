@@ -12,6 +12,26 @@ namespace render
         *pOutError = sMessage;
     }
 
+    ETextureFormat ResolveRenderTextureFormat(assets::ETexturePixelFormat ePixelFormat,
+                                              assets::ETextureColorSpace eColorSpace) noexcept
+    {
+      const bool bSrgb = (eColorSpace == assets::ETextureColorSpace::Srgb);
+      switch (ePixelFormat)
+      {
+      case assets::ETexturePixelFormat::RGBA8:
+        return bSrgb ? ETextureFormat::RGBA8Srgb : ETextureFormat::RGBA8Unorm;
+      case assets::ETexturePixelFormat::BC7:
+        return bSrgb ? ETextureFormat::BC7Srgb : ETextureFormat::BC7Unorm;
+      case assets::ETexturePixelFormat::ASTC_4x4:
+        return bSrgb ? ETextureFormat::ASTC_4x4_Srgb : ETextureFormat::ASTC_4x4_Unorm;
+      case assets::ETexturePixelFormat::ASTC_6x6:
+        return bSrgb ? ETextureFormat::ASTC_6x6_Srgb : ETextureFormat::ASTC_6x6_Unorm;
+      case assets::ETexturePixelFormat::ASTC_8x8:
+        return bSrgb ? ETextureFormat::ASTC_8x8_Srgb : ETextureFormat::ASTC_8x8_Unorm;
+      }
+      return bSrgb ? ETextureFormat::RGBA8Srgb : ETextureFormat::RGBA8Unorm;
+    }
+
     Texture UploadTextureAssetInternal(IRenderDevice &oDevice, const assets::TextureAsset &rAsset)
     {
       if (!rAsset.IsValid())
@@ -33,6 +53,7 @@ namespace render
       oDesc.width = static_cast<int>(rAsset.m_uWidth);
       oDesc.height = static_cast<int>(rAsset.m_uHeight);
       oDesc.srgb = (rAsset.m_eColorSpace == assets::ETextureColorSpace::Srgb);
+      oDesc.format = ResolveRenderTextureFormat(rAsset.m_ePixelFormat, rAsset.m_eColorSpace);
       oDesc.mipCount = static_cast<std::uint32_t>(vctMips.size());
       oDesc.pMips = vctMips.data();
 

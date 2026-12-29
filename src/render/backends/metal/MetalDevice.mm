@@ -1232,8 +1232,95 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         }
       }
 
+      static MTLPixelFormat ToMetalTextureFormat(ETextureFormat eFormat) noexcept
+      {
+        switch (eFormat)
+        {
+        case ETextureFormat::RGBA8Unorm:
+          return MTLPixelFormatRGBA8Unorm;
+        case ETextureFormat::RGBA8Srgb:
+          return MTLPixelFormatRGBA8Unorm_sRGB;
+        case ETextureFormat::D32Float:
+          return MTLPixelFormatDepth32Float;
+#if !TARGET_OS_IPHONE
+        case ETextureFormat::BC7Unorm:
+          return MTLPixelFormatBC7_RGBAUnorm;
+        case ETextureFormat::BC7Srgb:
+          return MTLPixelFormatBC7_RGBAUnorm_sRGB;
+#endif
+        case ETextureFormat::ASTC_4x4_Unorm:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_4x4_LDR;
+          return MTLPixelFormatInvalid;
+        case ETextureFormat::ASTC_4x4_Srgb:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_4x4_sRGB;
+          return MTLPixelFormatInvalid;
+        case ETextureFormat::ASTC_6x6_Unorm:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_6x6_LDR;
+          return MTLPixelFormatInvalid;
+        case ETextureFormat::ASTC_6x6_Srgb:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_6x6_sRGB;
+          return MTLPixelFormatInvalid;
+        case ETextureFormat::ASTC_8x8_Unorm:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_8x8_LDR;
+          return MTLPixelFormatInvalid;
+        case ETextureFormat::ASTC_8x8_Srgb:
+          if (@available(macOS 11.0, iOS 8.0, *))
+            return MTLPixelFormatASTC_8x8_sRGB;
+          return MTLPixelFormatInvalid;
+        default:
+          return MTLPixelFormatInvalid;
+        }
+      }
+
+      bool SupportsTextureFormat(ETextureFormat eFormat) const override
+      {
+        if (!m_pDevice)
+          return false;
+        switch (eFormat)
+        {
+        case ETextureFormat::RGBA8Unorm:
+        case ETextureFormat::RGBA8Srgb:
+        case ETextureFormat::D32Float:
+          return true;
+        case ETextureFormat::BC7Unorm:
+        case ETextureFormat::BC7Srgb:
+#if TARGET_OS_IPHONE
+          return false;
+#else
+          if (@available(macOS 11.0, *))
+            return [m_pDevice supportsBCTextureCompression] ? true : false;
+          return true;
+#endif
+        case ETextureFormat::ASTC_4x4_Unorm:
+        case ETextureFormat::ASTC_4x4_Srgb:
+        case ETextureFormat::ASTC_6x6_Unorm:
+        case ETextureFormat::ASTC_6x6_Srgb:
+        case ETextureFormat::ASTC_8x8_Unorm:
+        case ETextureFormat::ASTC_8x8_Srgb:
+#if TARGET_OS_IPHONE
+          return true;
+#else
+          if (@available(macOS 11.0, *))
+            return [m_pDevice supportsFamily:MTLGPUFamilyApple2] ? true : false;
+          return false;
+#endif
+        }
+        return false;
+      }
+
       Texture CreateTextureWithMips(const TextureUploadDesc &oDesc) override
       {
+        const ETextureFormat eFormat = ResolveTextureUploadFormat(oDesc);
+        if (eFormat == ETextureFormat::D32Float || !SupportsTextureFormat(eFormat))
+          return {};
+        const MTLPixelFormat eMetalFormat = ToMetalTextureFormat(eFormat);
+        if (eMetalFormat == MTLPixelFormatInvalid)
+          return {};
         if (oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips || !m_pDevice)
           return {};
 
@@ -1244,9 +1331,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           const TextureMipData &oMip = oDesc.pMips[uMip];
           if (oMip.width != iExpectedW || oMip.height != iExpectedH || !oMip.pRgba)
             return {};
-          const size_t uW = (size_t)oMip.width;
-          const size_t uH = (size_t)oMip.height;
-          if (uW > std::numeric_limits<size_t>::max() / 4 / uH || oMip.uByteSize < uW * uH * 4)
+          const size_t uExpectedBytes =
+              CalculateTextureMipByteSize(eFormat, (uint32_t)oMip.width, (uint32_t)oMip.height);
+          if (uExpectedBytes == 0u || oMip.uByteSize < uExpectedBytes)
             return {};
           iExpectedW = std::max(1, iExpectedW >> 1);
           iExpectedH = std::max(1, iExpectedH >> 1);
@@ -1257,10 +1344,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           TextureResource oResource{};
           try
           {
-            const MTLPixelFormat eFormat =
-                oDesc.srgb ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
             MTLTextureDescriptor *pDesc =
-                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:eFormat
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:eMetalFormat
                                                                    width:(NSUInteger)oDesc.width
                                                                   height:(NSUInteger)oDesc.height
                                                                mipmapped:(oDesc.mipCount > 1)];
@@ -1282,11 +1367,13 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             for (uint32_t uMip = 0; uMip < oDesc.mipCount; ++uMip)
             {
               const TextureMipData &oMip = oDesc.pMips[uMip];
+              const NSUInteger uBytesPerRow =
+                  (NSUInteger)CalculateTextureMipRowPitch(eFormat, (uint32_t)oMip.width);
               const MTLRegion oRegion = MTLRegionMake2D(0, 0, (NSUInteger)oMip.width, (NSUInteger)oMip.height);
               [oResource.pTexture replaceRegion:oRegion
                                     mipmapLevel:(NSUInteger)uMip
                                       withBytes:oMip.pRgba
-                                    bytesPerRow:(NSUInteger)oMip.width * 4];
+                                    bytesPerRow:uBytesPerRow];
             }
 
             oResource.pSampler = CreateSampler(Filter::Linear, oDesc.mipCount > 1, true);
@@ -1297,7 +1384,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
             const uint64_t uId = ++m_uNextTexture;
             m_dctTextures.emplace(uId, oResource);
-            return {uId, oDesc.width, oDesc.height, oResource.uBindlessIndex, oDesc.mipCount};
+            return {uId, oDesc.width, oDesc.height, oResource.uBindlessIndex, oDesc.mipCount, eFormat};
           }
           catch (const std::exception &oError)
           {

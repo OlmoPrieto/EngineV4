@@ -1058,14 +1058,74 @@ namespace render
         }
       }
 
+      static VkFormat ToVulkanTextureFormat(ETextureFormat eFormat) noexcept
+      {
+        switch (eFormat)
+        {
+        case ETextureFormat::RGBA8Unorm:
+          return VK_FORMAT_R8G8B8A8_UNORM;
+        case ETextureFormat::RGBA8Srgb:
+          return VK_FORMAT_R8G8B8A8_SRGB;
+        case ETextureFormat::D32Float:
+          return VK_FORMAT_D32_SFLOAT;
+        case ETextureFormat::BC7Unorm:
+          return VK_FORMAT_BC7_UNORM_BLOCK;
+        case ETextureFormat::BC7Srgb:
+          return VK_FORMAT_BC7_SRGB_BLOCK;
+        case ETextureFormat::ASTC_4x4_Unorm:
+          return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+        case ETextureFormat::ASTC_4x4_Srgb:
+          return VK_FORMAT_ASTC_4x4_SRGB_BLOCK;
+        case ETextureFormat::ASTC_6x6_Unorm:
+          return VK_FORMAT_ASTC_6x6_UNORM_BLOCK;
+        case ETextureFormat::ASTC_6x6_Srgb:
+          return VK_FORMAT_ASTC_6x6_SRGB_BLOCK;
+        case ETextureFormat::ASTC_8x8_Unorm:
+          return VK_FORMAT_ASTC_8x8_UNORM_BLOCK;
+        case ETextureFormat::ASTC_8x8_Srgb:
+          return VK_FORMAT_ASTC_8x8_SRGB_BLOCK;
+        }
+        return VK_FORMAT_UNDEFINED;
+      }
+
+      bool SupportsTextureFormat(ETextureFormat eFormat) const override
+      {
+        switch (eFormat)
+        {
+        case ETextureFormat::RGBA8Unorm:
+        case ETextureFormat::RGBA8Srgb:
+        case ETextureFormat::D32Float:
+          return true;
+        case ETextureFormat::BC7Unorm:
+        case ETextureFormat::BC7Srgb:
+          return m_supportsBC;
+        case ETextureFormat::ASTC_4x4_Unorm:
+        case ETextureFormat::ASTC_4x4_Srgb:
+        case ETextureFormat::ASTC_6x6_Unorm:
+        case ETextureFormat::ASTC_6x6_Srgb:
+        case ETextureFormat::ASTC_8x8_Unorm:
+        case ETextureFormat::ASTC_8x8_Srgb:
+          return m_supportsAstcLdr;
+        }
+        return false;
+      }
+
       Texture CreateTextureWithMips(const TextureUploadDesc &oDesc) override
       {
+        const ETextureFormat eFormat = ResolveTextureUploadFormat(oDesc);
+        if (eFormat == ETextureFormat::D32Float || !SupportsTextureFormat(eFormat))
+          return {};
+        const VkFormat vkFormat = ToVulkanTextureFormat(eFormat);
+        if (vkFormat == VK_FORMAT_UNDEFINED)
+          return {};
         if (oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips)
           return {};
 
         size_t totalBytes = 0;
         std::vector<VkBufferImageCopy> regions;
+        std::vector<size_t> mipByteSizes;
         regions.reserve(oDesc.mipCount);
+        mipByteSizes.reserve(oDesc.mipCount);
 
         int expectedW = oDesc.width;
         int expectedH = oDesc.height;
@@ -1074,24 +1134,27 @@ namespace render
           const TextureMipData &oMip = oDesc.pMips[mip];
           if (oMip.width != expectedW || oMip.height != expectedH || !oMip.pRgba)
             return {};
-          const size_t w = (size_t)oMip.width;
-          const size_t h = (size_t)oMip.height;
-          if (w > std::numeric_limits<size_t>::max() / 4 / h)
+          const size_t mipBytes =
+              CalculateTextureMipByteSize(eFormat, (uint32_t)oMip.width, (uint32_t)oMip.height);
+          if (mipBytes == 0 || oMip.uByteSize < mipBytes)
             return {};
-          const size_t mipBytes = w * h * 4;
-          if (oMip.uByteSize < mipBytes || totalBytes > std::numeric_limits<size_t>::max() - mipBytes)
+
+          // Align each mip's staging bufferOffset to 16 bytes (satisfies BC7/ASTC 16-byte block alignment).
+          const size_t alignedOffset = (totalBytes + 15u) & ~size_t(15u);
+          if (alignedOffset < totalBytes || alignedOffset > std::numeric_limits<size_t>::max() - mipBytes)
             return {};
 
           VkBufferImageCopy copy{};
-          copy.bufferOffset = (VkDeviceSize)totalBytes;
+          copy.bufferOffset = (VkDeviceSize)alignedOffset;
           copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
           copy.imageSubresource.mipLevel = mip;
           copy.imageSubresource.baseArrayLayer = 0;
           copy.imageSubresource.layerCount = 1;
           copy.imageExtent = {(uint32_t)oMip.width, (uint32_t)oMip.height, 1};
           regions.push_back(copy);
+          mipByteSizes.push_back(mipBytes);
 
-          totalBytes += mipBytes;
+          totalBytes = alignedOffset + mipBytes;
           expectedW = std::max(1, expectedW >> 1);
           expectedH = std::max(1, expectedH >> 1);
         }
@@ -1101,7 +1164,6 @@ namespace render
         VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
         try
         {
-          const VkFormat vkFormat = oDesc.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
           resource = CreateImageResource(oDesc.width, oDesc.height,
                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, false,
                                          oDesc.mipCount, vkFormat);
@@ -1115,8 +1177,7 @@ namespace render
           for (uint32_t mip = 0; mip < oDesc.mipCount; ++mip)
           {
             const TextureMipData &oMip = oDesc.pMips[mip];
-            const size_t mipBytes = (size_t)oMip.width * (size_t)oMip.height * 4;
-            std::memcpy(pDst + regions[mip].bufferOffset, oMip.pRgba, mipBytes);
+            std::memcpy(pDst + regions[mip].bufferOffset, oMip.pRgba, mipByteSizes[mip]);
           }
           vkUnmapMemory(m_device, stagingMemory);
 
@@ -1142,7 +1203,7 @@ namespace render
 
           const uint64_t id = ++m_nextTexture;
           m_textures.emplace(id, resource);
-          return {id, oDesc.width, oDesc.height, resource.bindlessIndex, oDesc.mipCount};
+          return {id, oDesc.width, oDesc.height, resource.bindlessIndex, oDesc.mipCount, eFormat};
         }
         catch (const std::exception &e)
         {
@@ -2324,6 +2385,7 @@ namespace render
       uint32_t m_instanceApiVersion = VK_API_VERSION_1_0;
       uint32_t m_deviceApiVersion = VK_API_VERSION_1_0;
       bool m_3dReady = false, m_negativeViewport = false, m_wireframeSupported = false;
+      bool m_supportsBC = false, m_supportsAstcLdr = false;
       bool m_bindlessSupported = false, m_bindlessReady = false;
       uint32_t m_bindlessCapacity = 0;
       bool m_scene3DActive = false, m_storageDirty = true, m_b2DPassSuspended = false;
@@ -3553,8 +3615,12 @@ namespace render
         VkPhysicalDeviceFeatures supported{};
         vkGetPhysicalDeviceFeatures(m_physical, &supported);
         m_wireframeSupported = supported.fillModeNonSolid == VK_TRUE;
+        m_supportsBC = supported.textureCompressionBC == VK_TRUE;
+        m_supportsAstcLdr = supported.textureCompressionASTC_LDR == VK_TRUE;
         VkPhysicalDeviceFeatures features{};
         features.fillModeNonSolid = supported.fillModeNonSolid;
+        features.textureCompressionBC = supported.textureCompressionBC;
+        features.textureCompressionASTC_LDR = supported.textureCompressionASTC_LDR;
 
         // Bindless textures (F0-04): Vulkan 1.2 Descriptor Indexing.
         m_bindlessSupported = false;

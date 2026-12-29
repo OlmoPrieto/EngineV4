@@ -46,29 +46,19 @@ namespace
 
 } // namespace
 
-bool TextureMipLevel::IsValid() const noexcept
+bool TextureMipLevel::IsValid(ETexturePixelFormat _eFormat) const noexcept
 {
   if (m_uWidth == 0u || m_uHeight == 0u)
   {
     return false;
   }
-  const size_t uExpected = ExpectedByteSize();
+  const size_t uExpected = ExpectedByteSize(_eFormat);
   return uExpected != 0u && m_vctRgba.size() == uExpected;
 }
 
-size_t TextureMipLevel::ExpectedByteSize() const noexcept
+size_t TextureMipLevel::ExpectedByteSize(ETexturePixelFormat _eFormat) const noexcept
 {
-  if (m_uWidth == 0u || m_uHeight == 0u)
-  {
-    return 0u;
-  }
-  const size_t uW = static_cast<size_t>(m_uWidth);
-  const size_t uH = static_cast<size_t>(m_uHeight);
-  if (uW > std::numeric_limits<size_t>::max() / 4u / uH)
-  {
-    return 0u;
-  }
-  return uW * uH * 4u;
+  return CalculateMipByteSize(_eFormat, m_uWidth, m_uHeight);
 }
 
 bool TextureAsset::IsEmpty() const noexcept
@@ -84,7 +74,7 @@ bool TextureAsset::IsValid() const noexcept
   }
 
   const TextureMipLevel& rBase = m_vctMipLevels[0];
-  if (!rBase.IsValid() || rBase.m_uWidth != m_uWidth || rBase.m_uHeight != m_uHeight)
+  if (!rBase.IsValid(m_ePixelFormat) || rBase.m_uWidth != m_uWidth || rBase.m_uHeight != m_uHeight)
   {
     return false;
   }
@@ -96,13 +86,18 @@ bool TextureAsset::IsValid() const noexcept
     uExpectedW = std::max(1u, uExpectedW >> 1u);
     uExpectedH = std::max(1u, uExpectedH >> 1u);
     const TextureMipLevel& rMip = m_vctMipLevels[uLevel];
-    if (!rMip.IsValid() || rMip.m_uWidth != uExpectedW || rMip.m_uHeight != uExpectedH)
+    if (!rMip.IsValid(m_ePixelFormat) || rMip.m_uWidth != uExpectedW || rMip.m_uHeight != uExpectedH)
     {
       return false;
     }
   }
 
   return true;
+}
+
+bool TextureAsset::IsCompressed() const noexcept
+{
+  return IsCompressedPixelFormat(m_ePixelFormat);
 }
 
 uint32_t TextureAsset::MipCount() const noexcept
@@ -120,6 +115,7 @@ void TextureAsset::Clear() noexcept
   m_uWidth = 0u;
   m_uHeight = 0u;
   m_eColorSpace = ETextureColorSpace::Srgb;
+  m_ePixelFormat = ETexturePixelFormat::RGBA8;
   m_vctMipLevels.clear();
   m_uBindlessIndex = kInvalidBindlessIndex;
 }
@@ -143,13 +139,13 @@ uint32_t TextureAsset::CalculateMipCount(uint32_t _uWidth, uint32_t _uHeight) no
 
 bool TextureAsset::GenerateMipmaps() noexcept
 {
-  if (m_vctMipLevels.empty())
+  if (IsCompressed() || m_vctMipLevels.empty())
   {
     return false;
   }
 
   const TextureMipLevel& rBase = m_vctMipLevels[0];
-  if (!rBase.IsValid() || rBase.m_uWidth != m_uWidth || rBase.m_uHeight != m_uHeight)
+  if (!rBase.IsValid(m_ePixelFormat) || rBase.m_uWidth != m_uWidth || rBase.m_uHeight != m_uHeight)
   {
     return false;
   }

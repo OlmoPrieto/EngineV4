@@ -49,7 +49,7 @@
 - [x] **F5-02 — Skinning en GPU** `[arch: std]`: Atributos `JOINTS_0`/`WEIGHTS_0`, evaluación paralela de poses/paletas de huesos con `ParallelFor`, subida a SSBO y skinning en Vertex Shader. *DoD:* Personaje animado corriendo en PC y móvil.
 - [ ] **F5-03 — Frustum Culling y Optimización Móvil**:
   - [x] **F5-03a** `[direct]`: Frustum Culling en CPU (SIMD-friendly sobre array contiguo de AABBs repartido con `ParallelFor`) + test headless.
-  - [ ] **F5-03b** `[direct]`: Soporte de texturas comprimidas en RHI/loader (BC7 en PC, ASTC en móvil).
+  - [x] **F5-03b** `[direct]`: Soporte de texturas comprimidas en RHI/loader (BC7 en PC, ASTC en móvil).
   - [ ] **F5-03c** `[direct]` `[asan]`: Panel de métricas en ImGui (draw calls, triángulos, tiempos de pase y ocupación de workers). *DoD:* Reducción medible de draw calls al girar la cámara fuera de la escena.
 
 ## Fase 6: Destrucción de Entornos (2.5D + Pre-Fracturados) y Pathfinding Dinámico

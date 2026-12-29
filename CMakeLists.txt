@@ -443,6 +443,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_shadow_pass            shadow_pass_tests            tests/render/test_shadow_pass.cpp)
   engine_add_test(test_skinning               F5_02_Skinning_tests         tests/render/test_skinning.cpp)
   engine_add_test(test_frustum_culling        F5_03a_FrustumCulling_tests  tests/render/test_frustum_culling.cpp)
+  engine_add_test(test_compressed_textures    F5_03b_CompressedTextures_tests tests/render/test_compressed_textures.cpp)
   engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests tests/render/test_debug_draw_and_capsule.cpp)
 
   foreach(_render_test
@@ -462,6 +463,7 @@ if(ENGINE_BUILD_TESTS)
     test_shadow_pass
     test_skinning
     test_frustum_culling
+    test_compressed_textures
     test_debug_draw_and_capsule
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)

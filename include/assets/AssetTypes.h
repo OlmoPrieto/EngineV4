@@ -38,19 +38,28 @@ inline constexpr std::array<std::string_view, 6> kStandardAssetExtensions = {
     kExtPsy
 };
 
-// Standard image extensions supported by CTextureLoader (stb_image).
+// Standard image and GPU-compressed texture extensions supported by CTextureLoader.
 inline constexpr std::string_view kExtPng = ".png";
 inline constexpr std::string_view kExtJpg = ".jpg";
 inline constexpr std::string_view kExtJpeg = ".jpeg";
 inline constexpr std::string_view kExtTga = ".tga";
 inline constexpr std::string_view kExtBmp = ".bmp";
+inline constexpr std::string_view kExtKtx2 = ".ktx2";
+inline constexpr std::string_view kExtDds = ".dds";
 
-inline constexpr std::array<std::string_view, 5> kStandardTextureExtensions = {
+inline constexpr std::array<std::string_view, 2> kCompressedTextureExtensions = {
+    kExtKtx2,
+    kExtDds
+};
+
+inline constexpr std::array<std::string_view, 7> kStandardTextureExtensions = {
     kExtPng,
     kExtJpg,
     kExtJpeg,
     kExtTga,
-    kExtBmp
+    kExtBmp,
+    kExtKtx2,
+    kExtDds
 };
 
 // Explicit load result code (exception-free core).

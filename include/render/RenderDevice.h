@@ -130,18 +130,29 @@ namespace render
     }
     // Returned resource handles are owned by the backend until their matching destroy call or Shutdown.
     virtual Texture CreateTexture(const ImageData &oImage) = 0;
-    // Uploads a 2D RGBA8 texture with an explicit CPU mipmap chain and color space (F1-05b),
-    // registering it in the global Bindless table when supported.
+    // Queries whether the active backend/GPU supports sampling textures in the given format
+    // (e.g. BC7 on PC, ASTC on mobile / Apple Silicon).
+    virtual bool SupportsTextureFormat(ETextureFormat eFormat) const
+    {
+      return eFormat == ETextureFormat::RGBA8Unorm || eFormat == ETextureFormat::RGBA8Srgb ||
+             eFormat == ETextureFormat::D32Float;
+    }
+    // Uploads a 2D texture (uncompressed RGBA8 or block-compressed BC7/ASTC) with an explicit
+    // mipmap chain, registering it in the global Bindless table when supported.
     virtual Texture CreateTextureWithMips(const TextureUploadDesc &oDesc)
     {
+      const ETextureFormat eFormat = ResolveTextureUploadFormat(oDesc);
+      if (eFormat != ETextureFormat::RGBA8Unorm && eFormat != ETextureFormat::RGBA8Srgb)
+        return {};
       if (oDesc.width <= 0 || oDesc.height <= 0 || oDesc.mipCount == 0 || !oDesc.pMips || !oDesc.pMips[0].pRgba)
         return {};
       const TextureMipData &oBaseMip = oDesc.pMips[0];
       if (oBaseMip.width != oDesc.width || oBaseMip.height != oDesc.height)
         return {};
-      const std::size_t uExpectedBytes = static_cast<std::size_t>(oBaseMip.width) *
-                                         static_cast<std::size_t>(oBaseMip.height) * 4u;
-      if (oBaseMip.uByteSize < uExpectedBytes)
+      const std::size_t uExpectedBytes =
+          CalculateTextureMipByteSize(eFormat, static_cast<std::uint32_t>(oBaseMip.width),
+                                      static_cast<std::uint32_t>(oBaseMip.height));
+      if (uExpectedBytes == 0u || oBaseMip.uByteSize < uExpectedBytes)
         return {};
       ImageData oBase{};
       oBase.width = oBaseMip.width;

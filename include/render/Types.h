@@ -56,6 +56,127 @@ namespace render
 
   inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
 
+  enum class ETextureFormat : std::uint8_t
+  {
+    RGBA8Unorm,
+    RGBA8Srgb,
+    D32Float,
+    BC7Unorm,       // PC block-compressed 4x4 (16 bytes/block)
+    BC7Srgb,        // PC block-compressed 4x4 sRGB (16 bytes/block)
+    ASTC_4x4_Unorm, // Mobile block-compressed 4x4 (16 bytes/block)
+    ASTC_4x4_Srgb,  // Mobile block-compressed 4x4 sRGB (16 bytes/block)
+    ASTC_6x6_Unorm, // Mobile block-compressed 6x6 (16 bytes/block)
+    ASTC_6x6_Srgb,  // Mobile block-compressed 6x6 sRGB (16 bytes/block)
+    ASTC_8x8_Unorm, // Mobile block-compressed 8x8 (16 bytes/block)
+    ASTC_8x8_Srgb   // Mobile block-compressed 8x8 sRGB (16 bytes/block)
+  };
+
+  [[nodiscard]] constexpr bool IsBC7TextureFormat(ETextureFormat eFormat) noexcept
+  {
+    return eFormat == ETextureFormat::BC7Unorm || eFormat == ETextureFormat::BC7Srgb;
+  }
+
+  [[nodiscard]] constexpr bool IsAstcTextureFormat(ETextureFormat eFormat) noexcept
+  {
+    return eFormat == ETextureFormat::ASTC_4x4_Unorm || eFormat == ETextureFormat::ASTC_4x4_Srgb ||
+           eFormat == ETextureFormat::ASTC_6x6_Unorm || eFormat == ETextureFormat::ASTC_6x6_Srgb ||
+           eFormat == ETextureFormat::ASTC_8x8_Unorm || eFormat == ETextureFormat::ASTC_8x8_Srgb;
+  }
+
+  [[nodiscard]] constexpr bool IsCompressedTextureFormat(ETextureFormat eFormat) noexcept
+  {
+    return IsBC7TextureFormat(eFormat) || IsAstcTextureFormat(eFormat);
+  }
+
+  [[nodiscard]] constexpr bool IsSrgbTextureFormat(ETextureFormat eFormat) noexcept
+  {
+    return eFormat == ETextureFormat::RGBA8Srgb || eFormat == ETextureFormat::BC7Srgb ||
+           eFormat == ETextureFormat::ASTC_4x4_Srgb || eFormat == ETextureFormat::ASTC_6x6_Srgb ||
+           eFormat == ETextureFormat::ASTC_8x8_Srgb;
+  }
+
+  [[nodiscard]] constexpr std::uint32_t GetTextureBlockWidth(ETextureFormat eFormat) noexcept
+  {
+    switch (eFormat)
+    {
+    case ETextureFormat::RGBA8Unorm:
+    case ETextureFormat::RGBA8Srgb:
+    case ETextureFormat::D32Float:
+      return 1u;
+    case ETextureFormat::BC7Unorm:
+    case ETextureFormat::BC7Srgb:
+    case ETextureFormat::ASTC_4x4_Unorm:
+    case ETextureFormat::ASTC_4x4_Srgb:
+      return 4u;
+    case ETextureFormat::ASTC_6x6_Unorm:
+    case ETextureFormat::ASTC_6x6_Srgb:
+      return 6u;
+    case ETextureFormat::ASTC_8x8_Unorm:
+    case ETextureFormat::ASTC_8x8_Srgb:
+      return 8u;
+    }
+    return 0u;
+  }
+
+  [[nodiscard]] constexpr std::uint32_t GetTextureBlockHeight(ETextureFormat eFormat) noexcept
+  {
+    return GetTextureBlockWidth(eFormat);
+  }
+
+  [[nodiscard]] constexpr std::uint32_t GetTextureBlockBytes(ETextureFormat eFormat) noexcept
+  {
+    switch (eFormat)
+    {
+    case ETextureFormat::RGBA8Unorm:
+    case ETextureFormat::RGBA8Srgb:
+    case ETextureFormat::D32Float:
+      return 4u;
+    case ETextureFormat::BC7Unorm:
+    case ETextureFormat::BC7Srgb:
+    case ETextureFormat::ASTC_4x4_Unorm:
+    case ETextureFormat::ASTC_4x4_Srgb:
+    case ETextureFormat::ASTC_6x6_Unorm:
+    case ETextureFormat::ASTC_6x6_Srgb:
+    case ETextureFormat::ASTC_8x8_Unorm:
+    case ETextureFormat::ASTC_8x8_Srgb:
+      return 16u;
+    }
+    return 0u;
+  }
+
+  [[nodiscard]] constexpr std::size_t CalculateTextureMipRowPitch(ETextureFormat eFormat,
+                                                                  std::uint32_t uWidth) noexcept
+  {
+    const std::uint32_t uBlockW = GetTextureBlockWidth(eFormat);
+    const std::uint32_t uBlockBytes = GetTextureBlockBytes(eFormat);
+    if (uWidth == 0u || uBlockW == 0u || uBlockBytes == 0u)
+      return 0u;
+    const std::size_t uBlocksX =
+        (static_cast<std::size_t>(uWidth) + static_cast<std::size_t>(uBlockW) - 1u) /
+        static_cast<std::size_t>(uBlockW);
+    if (uBlocksX > (static_cast<std::size_t>(-1) / static_cast<std::size_t>(uBlockBytes)))
+      return 0u;
+    return uBlocksX * static_cast<std::size_t>(uBlockBytes);
+  }
+
+  [[nodiscard]] constexpr std::size_t CalculateTextureMipByteSize(ETextureFormat eFormat,
+                                                                  std::uint32_t uWidth,
+                                                                  std::uint32_t uHeight) noexcept
+  {
+    const std::uint32_t uBlockH = GetTextureBlockHeight(eFormat);
+    if (uHeight == 0u || uBlockH == 0u)
+      return 0u;
+    const std::size_t uRowPitch = CalculateTextureMipRowPitch(eFormat, uWidth);
+    if (uRowPitch == 0u)
+      return 0u;
+    const std::size_t uBlocksY =
+        (static_cast<std::size_t>(uHeight) + static_cast<std::size_t>(uBlockH) - 1u) /
+        static_cast<std::size_t>(uBlockH);
+    if (uBlocksY > (static_cast<std::size_t>(-1) / uRowPitch))
+      return 0u;
+    return uRowPitch * uBlocksY;
+  }
+
   struct Texture
   {
     std::uint64_t id = 0;
@@ -63,6 +184,7 @@ namespace render
     int height = 0;
     std::uint32_t bindlessIndex = kInvalidBindlessIndex;
     std::uint32_t mipLevels = 1;
+    ETextureFormat format = ETextureFormat::RGBA8Unorm;
     explicit operator bool() const
     {
       return id != 0;
