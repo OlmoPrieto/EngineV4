@@ -1,6 +1,7 @@
 #include "psy/PsyEmitter.h"
 
 #include "psy/PsyExpression.h"
+#include "psy/PsyRenderTypes.h"
 #include "psy/PsySamplers.h"
 
 #include "core/math/MathCommon.h"
@@ -913,10 +914,20 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
     for (const SPsyModuleDesc& roMod : pSet->m_vctDeclarativeModules)
     {
       const size_t uBaseBytes = GetPayloadSizeForKind(ClassifyDeclarativeModule(roMod));
-      uTotalPayloadBytes += (uBaseBytes > 0u)
-                                ? uBaseBytes
-                                : (detail::EstimateSamplerModulePayloadBytes(roMod) +
-                                   detail::EstimateExpressionModulePayloadBytes(roMod));
+      if (uBaseBytes > 0u)
+      {
+        uTotalPayloadBytes += uBaseBytes;
+      }
+      else if ((roMod.m_eStage == EPsyModuleStage::Render) &&
+               ((roMod.m_sType == "Sprite") || (roMod.m_sType == "RenderSprite")))
+      {
+        uTotalPayloadBytes += AlignPayloadSize16(sizeof(SPsySpriteRenderModuleDesc));
+      }
+      else
+      {
+        uTotalPayloadBytes += detail::EstimateSamplerModulePayloadBytes(roMod) +
+                              detail::EstimateExpressionModulePayloadBytes(roMod);
+      }
     }
   }
 
@@ -1270,6 +1281,11 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
         }
       }
     }
+  }
+
+  if (!BindPsyRenderModules(_roAsset))
+  {
+    return false;
   }
 
   return true;

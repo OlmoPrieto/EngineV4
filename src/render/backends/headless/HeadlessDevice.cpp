@@ -22,6 +22,12 @@ namespace render
         m_iWidth = oDesc.width > 0 ? oDesc.width : 800;
         m_iHeight = oDesc.height > 0 ? oDesc.height : 600;
         m_bReady = true;
+        SDepthTextureDesc oDefaultDepthDesc{};
+        oDefaultDepthDesc.m_iWidth = m_iWidth;
+        oDefaultDepthDesc.m_iHeight = m_iHeight;
+        oDefaultDepthDesc.m_bSampleable = true;
+        oDefaultDepthDesc.m_pName = "HeadlessDefaultDepth";
+        m_oDefaultDepthTexture = CreateDepthTexture(oDefaultDepthDesc);
         return true;
       }
       int GetScreenWidth() const override
@@ -38,6 +44,7 @@ namespace render
         m_dctBuffers.clear();
         m_dctTextureBindless.clear();
         m_oBindlessAllocator.Reset();
+        m_oDefaultDepthTexture = {};
         m_oBarrierStats = {};
         m_bInFrame = false;
         m_bReady = false;
@@ -279,13 +286,18 @@ namespace render
       }
       Pipeline3D CreatePipeline3D(const PipelineDesc3D &oDesc) override
       {
-        if (!m_bReady || !oDesc.shader)
+        if (!m_bReady || !oDesc.shader || oDesc.attributeCount > kMaxVertexAttributes)
+          return {};
+        if (oDesc.vertexStride == 0u && oDesc.attributeCount != 0u)
           return {};
         return {++m_uNextId};
       }
       void Draw(const DrawDesc &oDesc) override
       {
         if (!m_bInRenderGraphPass || oDesc.vertexCount == 0u || oDesc.instanceCount == 0u)
+          return;
+        // Vertex Pulling: vertices.buffer.id == 0 is valid when vertexCount > 0 && instanceCount > 0.
+        if (oDesc.vertices.buffer.id == 0u)
           return;
         auto it = m_dctBuffers.find(oDesc.vertices.buffer.id);
         if (it == m_dctBuffers.end() || oDesc.vertices.offset >= it->second.m_vctBytes.size())
@@ -316,7 +328,22 @@ namespace render
           if (uBindlessIndex != kInvalidBindlessIndex)
             m_dctTextureBindless.emplace(uId, uBindlessIndex);
         }
-        return {uId, iWidth, iHeight, uBindlessIndex, 1u};
+        return {uId, iWidth, iHeight, uBindlessIndex, 1u, ETextureFormat::D32Float};
+      }
+      bool SupportsSimultaneousDepthReadAndTest() const noexcept override
+      {
+        return false;
+      }
+      Texture GetDefaultDepthTexture() const override
+      {
+        return m_bReady ? m_oDefaultDepthTexture : Texture{};
+      }
+      bool CopyDepthTexture(Texture /*oSrcDepth*/, Texture oDstDepth) override
+      {
+        if (!m_bReady || !m_bInFrame || m_bInRenderGraphPass || !oDstDepth)
+          return false;
+        ++m_oBarrierStats.m_uDepthCopyCount;
+        return true;
       }
       SRhiBarrierStats GetRhiBarrierStats() const noexcept override
       {
@@ -338,6 +365,8 @@ namespace render
             ++m_oBarrierStats.m_uDepthAttachmentToShaderReadCount;
           if (IsToDepthAttachmentBarrier(oDesc))
             ++m_oBarrierStats.m_uToDepthAttachmentCount;
+          if (IsToDepthReadOnlyBarrier(oDesc))
+            ++m_oBarrierStats.m_uToDepthReadOnlyCount;
         }
       }
       bool BeginRenderGraphPass(const RGRenderPassDesc &oDesc) override
@@ -411,6 +440,7 @@ namespace render
       std::unordered_set<std::uint64_t> m_setLiveTargets;
       std::vector<SRetiredTarget> m_vctRetiredTargets;
       CBindlessSlotAllocator m_oBindlessAllocator{};
+      Texture m_oDefaultDepthTexture{};
       SRhiBarrierStats m_oBarrierStats{};
       std::uint32_t m_uFrame = 0;
       int m_iWidth = 800;

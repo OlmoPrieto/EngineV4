@@ -213,11 +213,11 @@ void ExecutePsyEmitter(
 }
 
 // Compiles recognized declarative SPsyModuleDesc entries (Emitter, InitLifetime, InitColor,
-// InitSize, InitVelocity, UpdateGravity, UpdateDrag) across all sets of _roAsset into
+// InitSize, InitVelocity, UpdateGravity, UpdateDrag, F6-02b DataSamplers, F6-02c Expression, and
+// F6-03a Render stage "Sprite" / "RenderSprite" modules) across all sets of _roAsset into
 // _roAsset's 16B-aligned compiled payload arena (single reservation, zero leaks, pointer-stable
-// across CParticleSystemAsset moves) and binds m_vctEmitters / m_vctInitializers / m_vctUpdaters.
-// Unrecognized/future module types (e.g. F6-02b DataSamplers, F6-02c ExpressionBytecode) are
-// safely skipped without error to preserve full backwards compatibility with F6-01c.
+// across CParticleSystemAsset moves) and binds m_vctEmitters / m_vctInitializers / m_vctUpdaters /
+// m_vctRenderPackers. Unrecognized/future module types are safely skipped without error.
 [[nodiscard]] bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept;
 
 } // namespace psy

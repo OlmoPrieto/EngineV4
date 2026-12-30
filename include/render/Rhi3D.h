@@ -173,6 +173,9 @@ namespace render
   struct PipelineDesc3D
   {
     Shader shader{};
+    // Vertex input layout. Setting vertexStride == 0 && attributeCount == 0 creates a Vertex-Pulling
+    // 3D pipeline with no bound vertex buffer attributes (shader fetches geometry from SSBOs via
+    // gl_VertexIndex in GLSL / [[vertex_id]] in MSL, e.g. F6-03a particle sprites).
     std::uint32_t vertexStride = 0;
     std::uint32_t attributeCount = 0;
     VertexAttribute attributes[kMaxVertexAttributes]{};
@@ -195,6 +198,8 @@ namespace render
 
   struct DrawDesc
   {
+    // Vertex buffer range to bind at slot 0. May be empty (vertices.buffer.id == 0) for Vertex-Pulling
+    // pipelines created with vertexStride == 0 && attributeCount == 0 when vertexCount > 0 && instanceCount > 0.
     BufferRange vertices{};
     std::uint32_t vertexCount = 0;
     std::uint32_t instanceCount = 1;
@@ -211,12 +216,16 @@ namespace render
     std::int32_t baseVertex = 0;
   };
 
-  // ---- Render Graph RHI primitives (F0-05) ----------------------------------------------------
+  // ---- Render Graph RHI primitives (F0-05 / F6-03a) -------------------------------------------
   enum class EResourceState : std::uint8_t
   {
     Undefined,
     ColorAttachment,
     DepthAttachment,
+    // Simultaneous read-only hardware depth testing (DepthState::write == false) AND fragment-shader
+    // sampling in the same pass on backends supporting SupportsSimultaneousDepthReadAndTest()
+    // (Vulkan: VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, F6-03a Soft Particles).
+    DepthReadOnly,
     ShaderRead,
     TransferSrc,
     TransferDst,
@@ -257,6 +266,9 @@ namespace render
     Color m_oClearColor{0, 0, 0, 255};
 
     bool m_bHasDepth = true;
+    // true when the pass binds the depth attachment in EResourceState::DepthReadOnly (DepthWrite OFF,
+    // allowing simultaneous hardware depth test + fragment shader sampling on Vulkan without copying).
+    bool m_bDepthReadOnly = false;
     Texture m_oDepthTarget{}; // Invalid (id == 0) uses the backend-managed D32Float depth attachment.
     ELoadOp m_eDepthLoadOp = ELoadOp::Clear;
     EStoreOp m_eDepthStoreOp = EStoreOp::DontCare;
@@ -290,8 +302,9 @@ namespace render
     }
   };
 
-  // ---- Sampleable depth texture & RenderGraph depth-barrier telemetry (F3-03a) ----------------
-  // Descriptor for a standalone depth texture (e.g. D32Float Reverse-Z directional shadow map).
+  // ---- Sampleable depth texture & RenderGraph depth-barrier telemetry (F3-03a / F6-03a) -------
+  // Descriptor for a standalone depth texture (e.g. D32Float Reverse-Z directional shadow map or
+  // Soft-Particle depth copy / scene depth target).
   // Lifetime is owned by the backend and retired via IRenderDevice::DestroyTexture (deferred
   // kMaxFramesInFlight frames so in-flight command buffers and Bindless descriptors remain safe).
   struct SDepthTextureDesc
@@ -299,20 +312,28 @@ namespace render
     int m_iWidth = 0;                   // Clamped to >= 1 by the backend (e.g. 2048).
     int m_iHeight = 0;                  // Clamped to >= 1 by the backend (e.g. 2048).
     DepthFormat m_eFormat = DepthFormat::D32Float;
-    Filter m_eFilter = Filter::Nearest; // Nearest guarantees Vulkan D32_SFLOAT portability & exact texel fetch for PCF.
+    Filter m_eFilter = Filter::Nearest; // Nearest guarantees Vulkan D32_SFLOAT portability & exact texel fetch.
     bool m_bSampleable = true;          // true: DEPTH_ATTACHMENT + SAMPLED + global Bindless table registration.
+    // Expected Vulkan descriptor layout when sampled via the global Bindless table:
+    //   - EResourceState::ShaderRead (default): VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL (F3-03a shadow maps,
+    //     Metal/copy depth targets).
+    //   - EResourceState::DepthReadOnly: VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL (F6-03a scene depth
+    //     sampled simultaneously while bound as a read-only depth attachment in Vulkan, avoiding descriptor
+    //     layout mismatch VUID-VkDescriptorImageInfo-imageLayout-00344 without per-frame descriptor rewrites).
+    EResourceState m_eSampledLayout = EResourceState::ShaderRead;
     const char *m_pName = nullptr;
   };
 
-  // Backend-agnostic telemetry counters verifying RenderGraph barrier and depth-only pass execution
-  // across Vulkan (vkCmdPipelineBarrier), Metal (encoder boundary + useResources hazard tracking),
-  // and Headless backends without leaking native API types.
+  // Backend-agnostic telemetry counters verifying RenderGraph barrier, depth-only, read-only depth,
+  // and depth-copy pass execution across Vulkan, Metal, and Headless backends without leaking native types.
   struct SRhiBarrierStats
   {
     std::uint32_t m_uTotalBarriersEmitted = 0u;
     std::uint32_t m_uDepthAttachmentToShaderReadCount = 0u;
     std::uint32_t m_uToDepthAttachmentCount = 0u;
     std::uint32_t m_uDepthOnlyPassesBegun = 0u;
+    std::uint32_t m_uToDepthReadOnlyCount = 0u;
+    std::uint32_t m_uDepthCopyCount = 0u;
   };
 
   // Validates whether oDesc represents a well-formed DEPTH_ATTACHMENT -> SHADER_READ transition
@@ -323,11 +344,22 @@ namespace render
            oDesc.m_eBefore == EResourceState::DepthAttachment && oDesc.m_eAfter == EResourceState::ShaderRead;
   }
 
+  // Validates whether oDesc transitions a depth resource (explicit texture or default backbuffer depth)
+  // into EResourceState::DepthReadOnly for simultaneous read-only depth test + fragment shader sampling (F6-03a).
+  [[nodiscard]] constexpr bool IsToDepthReadOnlyBarrier(const RGBarrierDesc &oDesc) noexcept
+  {
+    return oDesc.m_bIsDepth && !oDesc.m_bIsBackbuffer &&
+           (oDesc.m_eBefore == EResourceState::DepthAttachment || oDesc.m_eBefore == EResourceState::Undefined ||
+            oDesc.m_eBefore == EResourceState::ShaderRead) &&
+           oDesc.m_eAfter == EResourceState::DepthReadOnly;
+  }
+
   // Validates whether oDesc transitions a concrete depth texture into DEPTH_ATTACHMENT for writing.
   [[nodiscard]] constexpr bool IsToDepthAttachmentBarrier(const RGBarrierDesc &oDesc) noexcept
   {
     return oDesc.m_bIsDepth && !oDesc.m_bIsBackbuffer && oDesc.m_oTexture.id != 0u &&
-           (oDesc.m_eBefore == EResourceState::Undefined || oDesc.m_eBefore == EResourceState::ShaderRead) &&
+           (oDesc.m_eBefore == EResourceState::Undefined || oDesc.m_eBefore == EResourceState::ShaderRead ||
+            oDesc.m_eBefore == EResourceState::DepthReadOnly || oDesc.m_eBefore == EResourceState::TransferSrc) &&
            oDesc.m_eAfter == EResourceState::DepthAttachment;
   }
 } // namespace render

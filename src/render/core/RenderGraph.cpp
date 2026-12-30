@@ -90,7 +90,14 @@ namespace render
                                              EStoreOp eStoreOp)
   {
     m_oGraph.AddPassWrite(m_uPassIndex, hResource, EResourceState::DepthAttachment);
-    m_oGraph.SetPassDepthAttachment(m_uPassIndex, hResource, eLoadOp, fClearDepth, eStoreOp);
+    m_oGraph.SetPassDepthAttachment(m_uPassIndex, hResource, eLoadOp, fClearDepth, eStoreOp, false);
+    return *this;
+  }
+
+  CRGPassBuilder &CRGPassBuilder::ReadDepthAttachment(RGResourceHandle hResource, ELoadOp eLoadOp, EStoreOp eStoreOp)
+  {
+    m_oGraph.AddPassRead(m_uPassIndex, hResource, EResourceState::DepthReadOnly);
+    m_oGraph.SetPassDepthAttachment(m_uPassIndex, hResource, eLoadOp, kReverseZClearDepth, eStoreOp, true);
     return *this;
   }
 
@@ -259,6 +266,22 @@ namespace render
 
     m_bCompiled = false;
     return {uPassIndex};
+  }
+
+  RGPassHandle CRenderGraph::AddDepthCopyPass(RGResourceHandle hSrcDepth, RGResourceHandle hDstDepth,
+                                              const char *pPassName)
+  {
+    return AddPass(
+        pPassName ? pPassName : "DepthCopyPass",
+        [hSrcDepth, hDstDepth](CRGPassBuilder &oBuilder) {
+          oBuilder.Read(hSrcDepth, EResourceState::TransferSrc);
+          oBuilder.Write(hDstDepth, EResourceState::TransferDst);
+        },
+        [hSrcDepth, hDstDepth](IRenderDevice &oDevice, const CRGPassContext &oContext) {
+          const Texture oSrc = oContext.GetTexture(hSrcDepth);
+          const Texture oDst = oContext.GetTexture(hDstDepth);
+          (void)oDevice.CopyDepthTexture(oSrc, oDst);
+        });
   }
 
   bool CRenderGraph::Compile()
@@ -537,6 +560,7 @@ namespace render
     {
       const SResourceNode &oDepthRes = m_vctResources[oPass.m_hDepthTarget.m_uIndex];
       oDesc.m_bHasDepth = true;
+      oDesc.m_bDepthReadOnly = oPass.m_bDepthReadOnly;
       oDesc.m_oDepthTarget = oDepthRes.m_oTexture;
       oDesc.m_eDepthLoadOp = oPass.m_eDepthLoadOp;
       oDesc.m_eDepthStoreOp = oPass.m_eDepthStoreOp;
@@ -587,12 +611,13 @@ namespace render
   }
 
   void CRenderGraph::SetPassDepthAttachment(std::uint32_t uPassIndex, RGResourceHandle hResource, ELoadOp eLoadOp,
-                                            float fClearDepth, EStoreOp eStoreOp)
+                                            float fClearDepth, EStoreOp eStoreOp, bool bReadOnly)
   {
     if (uPassIndex >= m_vctPasses.size() || !IsValidResource(hResource))
       return;
     SPassNode &oPass = m_vctPasses[uPassIndex];
     oPass.m_bHasDepth = true;
+    oPass.m_bDepthReadOnly = bReadOnly;
     oPass.m_hDepthTarget = hResource;
     oPass.m_eDepthLoadOp = eLoadOp;
     oPass.m_eDepthStoreOp = eStoreOp;

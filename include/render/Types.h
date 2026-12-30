@@ -226,11 +226,16 @@ namespace render
     Metal,
     Headless
   };
+  // Blend modes supported by the RHI.
+  // Keep Alpha(0), Additive(1), Opaque(2) indices stable for the 2D batcher pipeline table;
+  // PremultipliedAlpha(3) is supported by 3D PipelineDesc3D (e.g. F6-03a particle pass:
+  // srcRGB = One, dstRGB = OneMinusSrcAlpha, srcA = One, dstA = OneMinusSrcAlpha).
   enum class BlendMode : std::uint8_t
   {
     Alpha,
     Additive,
-    Opaque
+    Opaque,
+    PremultipliedAlpha
   };
   enum class Filter : std::uint8_t
   {

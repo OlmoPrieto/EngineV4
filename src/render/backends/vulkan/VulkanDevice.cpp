@@ -181,6 +181,9 @@ namespace render
       VkImage image = VK_NULL_HANDLE;
       VkDeviceMemory memory = VK_NULL_HANDLE;
       VkImageView view = VK_NULL_HANDLE;
+      VkSampler sampler = VK_NULL_HANDLE;
+      uint32_t bindlessIndex = kInvalidBindlessIndex;
+      uint64_t textureId = 0;
     };
 
     struct DeferredDelete
@@ -1352,18 +1355,22 @@ namespace render
 
           if (oDesc.m_bSampleable)
           {
+            const VkImageLayout eInitialSampledLayout =
+                (oDesc.m_eSampledLayout == EResourceState::DepthReadOnly)
+                    ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             VkCommandBuffer command = BeginImmediate();
-            TransitionImage(command, oDepth.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            TransitionImage(command, oDepth.image, VK_IMAGE_LAYOUT_UNDEFINED, eInitialSampledLayout,
                             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                             VK_ACCESS_SHADER_READ_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT);
             EndImmediate(command);
             CreateSampler(oDepth, oDesc.m_eFilter, 1, false);
-            RegisterBindlessTexture(oDepth);
+            RegisterBindlessTexture(oDepth, eInitialSampledLayout);
           }
 
           const uint64_t uDepthId = ++m_nextTexture;
           m_textures.emplace(uDepthId, oDepth);
-          return {uDepthId, iWidth, iHeight, oDepth.bindlessIndex, 1u};
+          return {uDepthId, iWidth, iHeight, oDepth.bindlessIndex, 1u, ETextureFormat::D32Float};
         }
         catch (const std::exception &e)
         {
@@ -1371,6 +1378,64 @@ namespace render
           std::cerr << "[Vulkan] CreateDepthTexture error: " << e.what() << '\n';
           return {};
         }
+      }
+      bool SupportsSimultaneousDepthReadAndTest() const noexcept override
+      {
+        return true;
+      }
+      Texture GetDefaultDepthTexture() const override
+      {
+        if (!m_3dReady || !m_depth[m_frame].image)
+          return {};
+        return {m_depth[m_frame].textureId, (int)m_extent.width, (int)m_extent.height,
+                m_depth[m_frame].bindlessIndex, 1u, ETextureFormat::D32Float};
+      }
+      bool CopyDepthTexture(Texture oSrcDepth, Texture oDstDepth) override
+      {
+        if (!m_3dReady || !m_recording || m_renderTargetRecording || m_scene3DActive || !oDstDepth)
+          return false;
+        auto itDst = m_textures.find(oDstDepth.id);
+        if (itDst == m_textures.end() || !itDst->second.image)
+          return false;
+        VkImage hSrcImage = VK_NULL_HANDLE;
+        uint32_t uSrcW = 0;
+        uint32_t uSrcH = 0;
+        if (oSrcDepth)
+        {
+          auto itSrc = m_textures.find(oSrcDepth.id);
+          if (itSrc == m_textures.end() || !itSrc->second.image)
+            return false;
+          hSrcImage = itSrc->second.image;
+          uSrcW = static_cast<uint32_t>(itSrc->second.width);
+          uSrcH = static_cast<uint32_t>(itSrc->second.height);
+        }
+        else
+        {
+          EnsureDepth(m_frame);
+          hSrcImage = m_depth[m_frame].image;
+          uSrcW = m_extent.width;
+          uSrcH = m_extent.height;
+        }
+        if (!hSrcImage)
+          return false;
+        if (!m_b2DPassSuspended)
+        {
+          Flush();
+          vkCmdEndRenderPass(m_activeCommand);
+          m_b2DPassSuspended = true;
+        }
+        const uint32_t uCopyW = std::min(uSrcW, static_cast<uint32_t>(itDst->second.width));
+        const uint32_t uCopyH = std::min(uSrcH, static_cast<uint32_t>(itDst->second.height));
+        if (uCopyW == 0u || uCopyH == 0u)
+          return false;
+        VkImageCopy oRegion{};
+        oRegion.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        oRegion.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        oRegion.extent = {uCopyW, uCopyH, 1};
+        vkCmdCopyImage(m_activeCommand, hSrcImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, itDst->second.image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &oRegion);
+        ++m_oBarrierStats.m_uDepthCopyCount;
+        return true;
       }
       SRhiBarrierStats GetRhiBarrierStats() const noexcept override
       {
@@ -1742,7 +1807,8 @@ namespace render
       }
       Pipeline3D CreatePipeline3D(const PipelineDesc3D &desc) override
       {
-        if (!m_3dReady || desc.vertexStride == 0 || desc.attributeCount > kMaxVertexAttributes)
+        if (!m_3dReady || (desc.vertexStride == 0 && desc.attributeCount != 0) ||
+            desc.attributeCount > kMaxVertexAttributes)
           return {};
         auto si = m_shaders.find(desc.shader.id);
         if (si == m_shaders.end())
@@ -1850,6 +1916,12 @@ namespace render
             uStage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
             uAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
             break;
+          case EResourceState::DepthReadOnly:
+            eLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            uStage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            uAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+            break;
           case EResourceState::ShaderRead:
             eLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             uStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
@@ -1941,6 +2013,8 @@ namespace render
             ++m_oBarrierStats.m_uDepthAttachmentToShaderReadCount;
           if (IsToDepthAttachmentBarrier(oDesc))
             ++m_oBarrierStats.m_uToDepthAttachmentCount;
+          if (IsToDepthReadOnlyBarrier(oDesc))
+            ++m_oBarrierStats.m_uToDepthReadOnlyCount;
         }
 
         if (vctVkBarriers.empty())
@@ -1979,7 +2053,8 @@ namespace render
                                 oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
             aClears[1].depthStencil = {oDesc.m_fClearDepth, 0};
             VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-            info.renderPass = m_scene3DPass[bClearColor ? 1 : 0];
+            info.renderPass = oDesc.m_bDepthReadOnly ? m_scene3DReadOnlyDepthPass[bClearColor ? 1 : 0]
+                                                     : m_scene3DPass[bClearColor ? 1 : 0];
             info.framebuffer = framebuffer;
             info.renderArea.extent = m_extent;
             info.clearValueCount = 2;
@@ -2025,7 +2100,8 @@ namespace render
                                 oDesc.m_oClearColor.b / 255.0f, oDesc.m_oClearColor.a / 255.0f};
             aClears[1].depthStencil = {oDesc.m_fClearDepth, 0};
             VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-            info.renderPass = m_offscreenPass[bClearColor ? 1 : 0];
+            info.renderPass = oDesc.m_bDepthReadOnly ? m_offscreenReadOnlyDepthPass[bClearColor ? 1 : 0]
+                                                     : m_offscreenPass[bClearColor ? 1 : 0];
             info.framebuffer = itColor->second.framebuffer;
             info.renderArea.extent = oExtent;
             info.clearValueCount = 2;
@@ -2245,6 +2321,13 @@ namespace render
       {
         if (!m_scene3DActive || !m_boundPipeline3D || desc.vertexCount == 0 || desc.instanceCount == 0)
           return;
+        if (desc.vertices.buffer.id == 0)
+        {
+          if (!PrepareStorageSet())
+            return;
+          vkCmdDraw(m_activeCommand, desc.vertexCount, desc.instanceCount, desc.firstVertex, 0);
+          return;
+        }
         auto vi = m_buffers.find(desc.vertices.buffer.id);
         if (vi == m_buffers.end() || vi->second.usage != BufferUsage::Vertex ||
             desc.vertices.offset >= vi->second.size)
@@ -2390,7 +2473,9 @@ namespace render
       uint32_t m_bindlessCapacity = 0;
       bool m_scene3DActive = false, m_storageDirty = true, m_b2DPassSuspended = false;
       VkRenderPass m_scene3DPass[2]{}; // [0] keeps color (LOAD), [1] clears color.
+      VkRenderPass m_scene3DReadOnlyDepthPass[2]{}; // F6-03a: simultaneous read-only depth test + fragment sampling.
       VkRenderPass m_offscreenPass[2]{}; // Viewport target (F2-02): same layout as m_scene3DPass, [0] LOAD, [1] CLEAR.
+      VkRenderPass m_offscreenReadOnlyDepthPass[2]{}; // F6-03a: offscreen read-only depth pass.
       VkRenderPass m_depthOnlyPass[2]{}; // Depth-only target (F3-03a shadow map): [0] LOAD, [1] CLEAR; StoreOp = STORE.
       VkRenderPass m_resumePass = VK_NULL_HANDLE;
       SRhiBarrierStats m_oBarrierStats{};
@@ -2476,7 +2561,8 @@ namespace render
         }
       }
       // bOffscreen: color attachment lives in COLOR_ATTACHMENT_OPTIMAL (graph barriers handle ShaderRead).
-      VkRenderPass CreateScene3DPass(bool bClearColor, bool bOffscreen = false)
+      // bDepthReadOnly: depth attachment stays in DEPTH_STENCIL_READ_ONLY_OPTIMAL for simultaneous test + sample.
+      VkRenderPass CreateScene3DPass(bool bClearColor, bool bOffscreen = false, bool bDepthReadOnly = false)
       {
         VkAttachmentDescription aAttachments[2]{};
         aAttachments[0].format = m_format;
@@ -2492,14 +2578,17 @@ namespace render
             bOffscreen ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         aAttachments[1].format = kDepthFormat;
         aAttachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
-        aAttachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        aAttachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        aAttachments[1].loadOp = bDepthReadOnly ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        aAttachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         aAttachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         aAttachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        aAttachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        aAttachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        aAttachments[1].initialLayout =
+            bDepthReadOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+        aAttachments[1].finalLayout = bDepthReadOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                                     : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-        VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference depthRef{1, bDepthReadOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                                         : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
         VkSubpassDescription sub{};
         sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         sub.colorAttachmentCount = 1;
@@ -2568,10 +2657,14 @@ namespace render
       }
       void Create3DPasses()
       {
-        m_scene3DPass[0] = CreateScene3DPass(false);
-        m_scene3DPass[1] = CreateScene3DPass(true);
-        m_offscreenPass[0] = CreateScene3DPass(false, true);
-        m_offscreenPass[1] = CreateScene3DPass(true, true);
+        m_scene3DPass[0] = CreateScene3DPass(false, false, false);
+        m_scene3DPass[1] = CreateScene3DPass(true, false, false);
+        m_scene3DReadOnlyDepthPass[0] = CreateScene3DPass(false, false, true);
+        m_scene3DReadOnlyDepthPass[1] = CreateScene3DPass(true, false, true);
+        m_offscreenPass[0] = CreateScene3DPass(false, true, false);
+        m_offscreenPass[1] = CreateScene3DPass(true, true, false);
+        m_offscreenReadOnlyDepthPass[0] = CreateScene3DPass(false, true, true);
+        m_offscreenReadOnlyDepthPass[1] = CreateScene3DPass(true, true, true);
         m_depthOnlyPass[0] = CreateDepthOnlyPass(false);
         m_depthOnlyPass[1] = CreateDepthOnlyPass(true);
         // 2D resume pass after a 3D scene: compatible with m_screenRenderPass (same format/samples), keeps contents.
@@ -2586,7 +2679,19 @@ namespace render
             vkDestroyRenderPass(m_device, pass, nullptr);
           pass = VK_NULL_HANDLE;
         }
+        for (VkRenderPass &pass : m_scene3DReadOnlyDepthPass)
+        {
+          if (pass)
+            vkDestroyRenderPass(m_device, pass, nullptr);
+          pass = VK_NULL_HANDLE;
+        }
         for (VkRenderPass &pass : m_offscreenPass)
+        {
+          if (pass)
+            vkDestroyRenderPass(m_device, pass, nullptr);
+          pass = VK_NULL_HANDLE;
+        }
+        for (VkRenderPass &pass : m_offscreenReadOnlyDepthPass)
         {
           if (pass)
             vkDestroyRenderPass(m_device, pass, nullptr);
@@ -2742,14 +2847,15 @@ namespace render
           vkDestroyDescriptorSetLayout(m_device, m_bindlessLayout, nullptr);
         m_bindlessLayout = VK_NULL_HANDLE;
       }
-      void WriteBindlessTexture(uint32_t uIndex, VkImageView view, VkSampler sampler)
+      void WriteBindlessTexture(uint32_t uIndex, VkImageView view, VkSampler sampler,
+                                VkImageLayout eLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
       {
         if (!m_bindlessReady || !m_bindlessSet || uIndex >= m_bindlessAllocator.Capacity() || !view || !sampler)
           return;
         VkDescriptorImageInfo oImage{};
         oImage.sampler = sampler;
         oImage.imageView = view;
-        oImage.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        oImage.imageLayout = eLayout;
         VkWriteDescriptorSet oWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         oWrite.dstSet = m_bindlessSet;
         oWrite.dstBinding = 0;
@@ -2759,7 +2865,8 @@ namespace render
         oWrite.pImageInfo = &oImage;
         vkUpdateDescriptorSets(m_device, 1, &oWrite, 0, nullptr);
       }
-      void RegisterBindlessTexture(TextureResource &r)
+      void RegisterBindlessTexture(TextureResource &r,
+                                   VkImageLayout eLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
       {
         if (!m_bindlessReady || r.bindlessIndex != kInvalidBindlessIndex)
           return;
@@ -2770,7 +2877,7 @@ namespace render
           return;
         }
         r.bindlessIndex = uIndex;
-        WriteBindlessTexture(uIndex, r.view, r.sampler);
+        WriteBindlessTexture(uIndex, r.view, r.sampler, eLayout);
       }
       void Destroy3DResources()
       {
@@ -2811,6 +2918,10 @@ namespace render
         m_sceneFramebuffers.clear();
         for (DepthResource &depth : m_depth)
         {
+          if (depth.bindlessIndex != kInvalidBindlessIndex)
+            m_bindlessAllocator.Free(depth.bindlessIndex);
+          if (depth.sampler)
+            vkDestroySampler(m_device, depth.sampler, nullptr);
           if (depth.view)
             vkDestroyImageView(m_device, depth.view, nullptr);
           if (depth.image)
@@ -2868,7 +2979,8 @@ namespace render
           image.format = kDepthFormat;
           image.tiling = VK_IMAGE_TILING_OPTIMAL;
           image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-          image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+          image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
           image.samples = VK_SAMPLE_COUNT_1_BIT;
           image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
           Check(vkCreateImage(m_device, &image, nullptr, &depth.image), "vkCreateImage depth");
@@ -2887,9 +2999,32 @@ namespace render
           view.subresourceRange.levelCount = 1;
           view.subresourceRange.layerCount = 1;
           Check(vkCreateImageView(m_device, &view, nullptr, &depth.view), "vkCreateImageView depth");
+          VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+          sampler.magFilter = VK_FILTER_NEAREST;
+          sampler.minFilter = VK_FILTER_NEAREST;
+          sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+          sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+          sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+          sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+          Check(vkCreateSampler(m_device, &sampler, nullptr, &depth.sampler), "vkCreateSampler default depth");
+          depth.textureId = ++m_nextTexture;
+          if (m_bindlessReady)
+          {
+            const uint32_t uIdx = m_bindlessAllocator.Allocate();
+            if (uIdx != kInvalidBindlessIndex)
+            {
+              depth.bindlessIndex = uIdx;
+              WriteBindlessTexture(uIdx, depth.view, depth.sampler,
+                                   VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+            }
+          }
         }
         catch (...)
         {
+          if (depth.bindlessIndex != kInvalidBindlessIndex)
+            m_bindlessAllocator.Free(depth.bindlessIndex);
+          if (depth.sampler)
+            vkDestroySampler(m_device, depth.sampler, nullptr);
           if (depth.view)
             vkDestroyImageView(m_device, depth.view, nullptr);
           if (depth.image)
@@ -3029,10 +3164,20 @@ namespace render
           }
         }
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        vi.vertexBindingDescriptionCount = 1;
-        vi.pVertexBindingDescriptions = &binding;
-        vi.vertexAttributeDescriptionCount = desc.attributeCount;
-        vi.pVertexAttributeDescriptions = aAttrs;
+        if (desc.vertexStride == 0 && desc.attributeCount == 0)
+        {
+          vi.vertexBindingDescriptionCount = 0;
+          vi.pVertexBindingDescriptions = nullptr;
+          vi.vertexAttributeDescriptionCount = 0;
+          vi.pVertexAttributeDescriptions = nullptr;
+        }
+        else
+        {
+          vi.vertexBindingDescriptionCount = 1;
+          vi.pVertexBindingDescriptions = &binding;
+          vi.vertexAttributeDescriptionCount = desc.attributeCount;
+          vi.pVertexAttributeDescriptions = aAttrs;
+        }
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology = (desc.topology == PrimitiveTopology::LineList) ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST
                                                                      : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -3068,9 +3213,17 @@ namespace render
         if (desc.raster.blend != BlendMode::Opaque)
         {
           blend.blendEnable = VK_TRUE;
-          blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-          blend.dstColorBlendFactor =
-              desc.raster.blend == BlendMode::Additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+          if (desc.raster.blend == BlendMode::PremultipliedAlpha)
+          {
+            blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+            blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+          }
+          else
+          {
+            blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            blend.dstColorBlendFactor =
+                desc.raster.blend == BlendMode::Additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+          }
           blend.colorBlendOp = VK_BLEND_OP_ADD;
           blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
           blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
@@ -3374,7 +3527,8 @@ namespace render
         image.format = kDepthFormat;
         image.tiling = VK_IMAGE_TILING_OPTIMAL;
         image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (bSampleable ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
+        image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_DST_BIT | (bSampleable ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
         image.samples = VK_SAMPLE_COUNT_1_BIT;
         image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         try

@@ -235,6 +235,7 @@ add_library(engine_core STATIC
   src/psy/PsyLoader.cpp
   src/psy/PsyLut.cpp
   src/psy/PsyModules.cpp
+  src/psy/PsyRenderTypes.cpp
   src/psy/PsySamplers.cpp
   src/psy/VfxBlackboard.cpp
   src/render/FrustumCuller.cpp
@@ -382,6 +383,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/MaterialEditorPanel.cpp
     src/editor/MetricsPanel.cpp
     src/editor/TransformGizmo.cpp
+    src/psy/PsyRenderPass.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/AnimationDemo.cpp
     src/render/core/CubeOrbitDemo.cpp
@@ -451,6 +453,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_psy_emitter      F6_02a_PsyEmitter_tests      tests/psy/PsyEmitterTests.cpp)
   engine_add_test(test_psy_samplers     F6_02b_PsySamplers_tests     tests/psy/PsySamplersTests.cpp)
   engine_add_test(test_psy_expression   F6_02c_PsyExpression_tests   tests/psy/PsyExpressionTests.cpp)
+  engine_add_test(test_psy_render       F6_03a_PsyRender_tests       tests/psy/PsyRenderTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)
@@ -493,6 +496,7 @@ if(ENGINE_BUILD_TESTS)
     test_compressed_textures
     test_metrics_panel
     test_debug_draw_and_capsule
+    test_psy_render
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)
   endforeach()

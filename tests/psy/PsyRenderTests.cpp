@@ -1,0 +1,825 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "core/math/Mat4.h"
+#include "core/math/MathCommon.h"
+#include "psy/ParticleStorage.h"
+#include "psy/ParticleSystemAsset.h"
+#include "psy/ParticleSystemInstance.h"
+#include "psy/ParticleSystemPool.h"
+#include "psy/PsyEmitter.h"
+#include "psy/PsyRenderPass.h"
+#include "psy/PsyRenderTypes.h"
+#include "render/RenderDevice.h"
+#include "render/RenderGraph.h"
+
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <vector>
+
+namespace
+{
+
+// Spy wrapper over CreateHeadlessDevice() allowing deterministic verification of:
+// - Pre-warmed 5 PSO descriptors (vertexStride == 0, attributeCount == 0, depth/blend/cull states)
+// - Ring SSBO creation & upload
+// - Pure Vertex-Pulling Draw calls & SPsyParticlePushConstants
+// - Simulated Vulkan (SupportsSimultaneousDepthReadAndTest = true) vs Metal (= false) depth paths
+class CSpyRenderDevice final : public render::IRenderDevice
+{
+public:
+  explicit CSpyRenderDevice(bool _bSimultaneousDepthReadAndTest)
+    : m_spInner(render::CreateHeadlessDevice()),
+      m_bSimultaneousDepthReadAndTest(_bSimultaneousDepthReadAndTest)
+  {
+  }
+
+  bool Initialize(const render::WindowDesc& _roDesc) override
+  {
+    return m_spInner->Initialize(_roDesc);
+  }
+  void Shutdown() override
+  {
+    m_spInner->Shutdown();
+  }
+  bool BeginFrame(render::Color _oClear) override
+  {
+    return m_spInner->BeginFrame(_oClear);
+  }
+  void EndFrame() override
+  {
+    m_spInner->EndFrame();
+  }
+  void DrawTriangle() override
+  {
+    m_spInner->DrawTriangle();
+  }
+  bool WindowShouldClose() const override
+  {
+    return m_spInner->WindowShouldClose();
+  }
+  void PollEvents() override
+  {
+    m_spInner->PollEvents();
+  }
+  int GetScreenWidth() const override
+  {
+    return m_spInner->GetScreenWidth();
+  }
+  int GetScreenHeight() const override
+  {
+    return m_spInner->GetScreenHeight();
+  }
+  void DrawRect(render::Rect _oR, render::Color _oC, float _fRad, float _fB) override
+  {
+    m_spInner->DrawRect(_oR, _oC, _fRad, _fB);
+  }
+  void DrawLine(render::Vec2 _vA, render::Vec2 _vB, float _fT, render::Color _oC) override
+  {
+    m_spInner->DrawLine(_vA, _vB, _fT, _oC);
+  }
+  void DrawTriangleFilled(render::Vec2 _vA, render::Vec2 _vB, render::Vec2 _vC, render::Color _oC) override
+  {
+    m_spInner->DrawTriangleFilled(_vA, _vB, _vC, _oC);
+  }
+  void DrawTexture(render::Texture _oT, render::Rect _oS, render::Rect _oD, render::Color _oC) override
+  {
+    m_spInner->DrawTexture(_oT, _oS, _oD, _oC);
+  }
+  void DrawText(const char* _pT, render::Vec2 _vP, float _fS, render::Color _oC) override
+  {
+    m_spInner->DrawText(_pT, _vP, _fS, _oC);
+  }
+  render::Vec2 MeasureText(const char* _pT, float _fS) const override
+  {
+    return m_spInner->MeasureText(_pT, _fS);
+  }
+  render::Texture CreateTexture(const render::ImageData& _roImg) override
+  {
+    return m_spInner->CreateTexture(_roImg);
+  }
+  render::Texture CreateTextureWithMips(const render::TextureUploadDesc& _roDesc) override
+  {
+    return m_spInner->CreateTextureWithMips(_roDesc);
+  }
+  render::RenderTexture CreateRenderTexture(int _iW, int _iH) override
+  {
+    return m_spInner->CreateRenderTexture(_iW, _iH);
+  }
+  void DestroyRenderTexture(render::RenderTexture _oRt) override
+  {
+    m_spInner->DestroyRenderTexture(_oRt);
+  }
+  void DestroyTexture(render::Texture _oTex) override
+  {
+    m_spInner->DestroyTexture(_oTex);
+  }
+  void PushScissor(render::Rect _oR) override
+  {
+    m_spInner->PushScissor(_oR);
+  }
+  void PopScissor() override
+  {
+    m_spInner->PopScissor();
+  }
+  void SetBlendMode(render::BlendMode _eMode) override
+  {
+    m_spInner->SetBlendMode(_eMode);
+  }
+  render::Shader LoadShader(const std::string& _rsV, const std::string& _rsF) override
+  {
+    m_vctLoadedShaders.push_back({_rsV, _rsF});
+    return m_spInner->LoadShader(_rsV, _rsF);
+  }
+  void DestroyShader(render::Shader _oS) override
+  {
+    m_spInner->DestroyShader(_oS);
+  }
+  render::Buffer CreateBuffer(const render::BufferDesc& _roDesc) override
+  {
+    m_vctCreatedBuffers.push_back(_roDesc);
+    return m_spInner->CreateBuffer(_roDesc);
+  }
+  void DestroyBuffer(render::Buffer _oB) override
+  {
+    m_spInner->DestroyBuffer(_oB);
+  }
+  render::RingAllocation RingAllocate(
+      render::Buffer _oB,
+      std::uint32_t _uSize,
+      std::uint32_t _uAlign) override
+  {
+    ++m_uRingAllocateCalls;
+    return m_spInner->RingAllocate(_oB, _uSize, _uAlign);
+  }
+  render::Pipeline3D CreatePipeline3D(const render::PipelineDesc3D& _roDesc) override
+  {
+    m_vctCreatedPipelines.push_back(_roDesc);
+    return m_spInner->CreatePipeline3D(_roDesc);
+  }
+  void DestroyPipeline3D(render::Pipeline3D _oP) override
+  {
+    m_spInner->DestroyPipeline3D(_oP);
+  }
+  bool BeginScene3D(render::Color _oC) override
+  {
+    return m_spInner->BeginScene3D(_oC);
+  }
+  void EndScene3D() override
+  {
+    m_spInner->EndScene3D();
+  }
+  void BindPipeline3D(render::Pipeline3D _oP) override
+  {
+    m_vctBoundPipelines.push_back(_oP);
+    m_spInner->BindPipeline3D(_oP);
+  }
+  void BindStorageBuffer(std::uint32_t _uSlot, const render::BufferRange& _roRange) override
+  {
+    m_vctBoundStorageSlots.push_back(_uSlot);
+    m_spInner->BindStorageBuffer(_uSlot, _roRange);
+  }
+  void SetPushConstants(const void* _pData, std::uint32_t _uSize) override
+  {
+    if ((_pData != nullptr) && (_uSize == sizeof(psy::SPsyParticlePushConstants)))
+    {
+      psy::SPsyParticlePushConstants oPush{};
+      std::memcpy(&oPush, _pData, sizeof(oPush));
+      m_vctPushConstants.push_back(oPush);
+    }
+    m_spInner->SetPushConstants(_pData, _uSize);
+  }
+  void Draw(const render::DrawDesc& _roDesc) override
+  {
+    m_vctDraws.push_back(_roDesc);
+    m_spInner->Draw(_roDesc);
+  }
+  bool SupportsBindless() const override
+  {
+    return m_spInner->SupportsBindless();
+  }
+  std::uint32_t GetBindlessTextureCapacity() const override
+  {
+    return m_spInner->GetBindlessTextureCapacity();
+  }
+  std::uint32_t GetBindlessTextureIndex(render::Texture _oT) const override
+  {
+    return m_spInner->GetBindlessTextureIndex(_oT);
+  }
+  void EmitRenderGraphBarriers(const render::RGBarrierDesc* _pB, std::uint32_t _uCount) override
+  {
+    for (std::uint32_t uIdx = 0u; uIdx < _uCount; ++uIdx)
+    {
+      m_vctBarriers.push_back(_pB[uIdx]);
+    }
+    m_spInner->EmitRenderGraphBarriers(_pB, _uCount);
+  }
+  bool BeginRenderGraphPass(const render::RGRenderPassDesc& _roDesc) override
+  {
+    m_vctRenderPasses.push_back(_roDesc);
+    return m_spInner->BeginRenderGraphPass(_roDesc);
+  }
+  void EndRenderGraphPass() override
+  {
+    m_spInner->EndRenderGraphPass();
+  }
+  render::Texture CreateDepthTexture(const render::SDepthTextureDesc& _roDesc) override
+  {
+    return m_spInner->CreateDepthTexture(_roDesc);
+  }
+  bool SupportsSimultaneousDepthReadAndTest() const noexcept override
+  {
+    return m_bSimultaneousDepthReadAndTest;
+  }
+  render::Texture GetDefaultDepthTexture() const override
+  {
+    return m_spInner->GetDefaultDepthTexture();
+  }
+  bool CopyDepthTexture(render::Texture _oSrc, render::Texture _oDst) override
+  {
+    const bool bOk = m_spInner->CopyDepthTexture(_oSrc, _oDst);
+    if (bOk)
+    {
+      ++m_uDepthCopyCalls;
+    }
+    return bOk;
+  }
+  render::SRhiBarrierStats GetRhiBarrierStats() const noexcept override
+  {
+    return m_spInner->GetRhiBarrierStats();
+  }
+  void ResetRhiBarrierStats() noexcept override
+  {
+    m_spInner->ResetRhiBarrierStats();
+  }
+  void* NativeWindow() const override
+  {
+    return nullptr;
+  }
+
+  void ClearFrameCaptures()
+  {
+    m_vctBoundPipelines.clear();
+    m_vctBoundStorageSlots.clear();
+    m_vctPushConstants.clear();
+    m_vctDraws.clear();
+    m_vctBarriers.clear();
+    m_vctRenderPasses.clear();
+    m_uRingAllocateCalls = 0u;
+    m_uDepthCopyCalls = 0u;
+  }
+
+  std::unique_ptr<render::IRenderDevice> m_spInner;
+  bool m_bSimultaneousDepthReadAndTest = false;
+  std::vector<std::pair<std::string, std::string>> m_vctLoadedShaders;
+  std::vector<render::BufferDesc> m_vctCreatedBuffers;
+  std::vector<render::PipelineDesc3D> m_vctCreatedPipelines;
+  std::vector<render::Pipeline3D> m_vctBoundPipelines;
+  std::vector<std::uint32_t> m_vctBoundStorageSlots;
+  std::vector<psy::SPsyParticlePushConstants> m_vctPushConstants;
+  std::vector<render::DrawDesc> m_vctDraws;
+  std::vector<render::RGBarrierDesc> m_vctBarriers;
+  std::vector<render::RGRenderPassDesc> m_vctRenderPasses;
+  std::uint32_t m_uRingAllocateCalls = 0u;
+  std::uint32_t m_uDepthCopyCalls = 0u;
+};
+
+psy::CParticleSystemAsset MakeMultiSpriteTestAsset()
+{
+  psy::CParticleSystemAsset oAsset;
+  oAsset.SetName("MultiSpriteTest");
+
+  psy::SParticleSystemConfig oSysCfg{};
+  oSysCfg.m_fDuration = 5.0f;
+  oSysCfg.m_bLoop = true;
+  oSysCfg.m_eSimulationSpace = psy::ESimulationSpace::World;
+  oAsset.SetConfig(oSysCfg);
+
+  psy::SParticleSetAssetDesc oSet{};
+  oSet.m_sName = "CoreAndHalo";
+  oSet.m_uMaxParticles = 32u;
+  oSet.m_fDuration = 5.0f;
+  oSet.m_bLoop = true;
+  oSet.m_uInitialBurstCount = 5u;
+  oSet.AddChannel(psy::EBuiltInChannel::Age);
+  oSet.AddChannel(psy::EBuiltInChannel::Lifetime);
+  oSet.AddChannel(psy::EBuiltInChannel::PosX);
+  oSet.AddChannel(psy::EBuiltInChannel::PosY);
+  oSet.AddChannel(psy::EBuiltInChannel::PosZ);
+  oSet.AddChannel(psy::EBuiltInChannel::ColorR);
+  oSet.AddChannel(psy::EBuiltInChannel::ColorG);
+  oSet.AddChannel(psy::EBuiltInChannel::ColorB);
+  oSet.AddChannel(psy::EBuiltInChannel::ColorA);
+  oSet.AddChannel(psy::EBuiltInChannel::SizeX);
+  oSet.AddChannel(psy::EBuiltInChannel::SizeY);
+  oSet.AddChannel(psy::EBuiltInChannel::Roll);
+
+  // Module 1: Opaque AlphaTest core sprite
+  psy::SPsyModuleDesc oCoreMod{};
+  oCoreMod.m_eStage = psy::EPsyModuleStage::Render;
+  oCoreMod.m_sType = "Sprite";
+  {
+    psy::SPsyModuleParam oBlend{};
+    oBlend.m_sName = "blendMode";
+    oBlend.m_bIsString = true;
+    oBlend.m_sStringValue = "AlphaTest";
+    oCoreMod.m_vctParams.push_back(oBlend);
+
+    psy::SPsyModuleParam oCutoff{};
+    oCutoff.m_sName = "alphaCutoff";
+    oCutoff.m_v4Value = core::math::Vec4(0.35f, 0.0f, 0.0f, 0.0f);
+    oCoreMod.m_vctParams.push_back(oCutoff);
+
+    psy::SPsyModuleParam oDoubleSided{};
+    oDoubleSided.m_sName = "doubleSided";
+    oDoubleSided.m_v4Value = core::math::Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+    oCoreMod.m_vctParams.push_back(oDoubleSided);
+  }
+  oSet.m_vctDeclarativeModules.push_back(oCoreMod);
+
+  // Module 2: Transparent Additive soft halo sprite reading the SAME ParticleSet SoA
+  psy::SPsyModuleDesc oHaloMod{};
+  oHaloMod.m_eStage = psy::EPsyModuleStage::Render;
+  oHaloMod.m_sType = "RenderSprite";
+  {
+    psy::SPsyModuleParam oBlend{};
+    oBlend.m_sName = "blendMode";
+    oBlend.m_bIsString = true;
+    oBlend.m_sStringValue = "Additive";
+    oHaloMod.m_vctParams.push_back(oBlend);
+
+    psy::SPsyModuleParam oSoft{};
+    oSoft.m_sName = "softFadeDistance";
+    oSoft.m_v4Value = core::math::Vec4(0.75f, 0.0f, 0.0f, 0.0f);
+    oHaloMod.m_vctParams.push_back(oSoft);
+
+    psy::SPsyModuleParam oScale{};
+    oScale.m_sName = "sizeScale";
+    oScale.m_uComponentCount = 2u;
+    oScale.m_v4Value = core::math::Vec4(2.5f, 2.5f, 0.0f, 0.0f);
+    oHaloMod.m_vctParams.push_back(oScale);
+
+    psy::SPsyModuleParam oIdxCount{};
+    oIdxCount.m_sName = "indexCountPerSprite";
+    oIdxCount.m_v4Value = core::math::Vec4(12.0f, 0.0f, 0.0f, 0.0f);
+    oHaloMod.m_vctParams.push_back(oIdxCount);
+  }
+  oSet.m_vctDeclarativeModules.push_back(oHaloMod);
+
+  REQUIRE(oAsset.AddSet(oSet) == 0u);
+  REQUIRE(psy::BindDeclarativeModules(oAsset));
+  return oAsset;
+}
+
+} // namespace
+
+TEST_CASE("F6-03a: GPU struct layouts, alignment, flags, and blend routing", "[psy][render][F6-03a]")
+{
+  REQUIRE(sizeof(psy::SGpuParticleRenderData) == 80u);
+  REQUIRE(alignof(psy::SGpuParticleRenderData) == 16u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4PositionAndRoll) == 0u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4Color) == 16u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4SizeAndFade) == 32u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4UvRect) == 48u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uTextureIndex) == 64u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uRenderFlags) == 68u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uAuxData0) == 72u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uParticleId) == 76u);
+
+  REQUIRE(sizeof(psy::SPsyParticlePushConstants) == 128u);
+  REQUIRE(alignof(psy::SPsyParticlePushConstants) == 16u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_m4ViewProj) == 0u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_v4CameraRightAndProj22) == 64u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_v4CameraUpAndProj32) == 80u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_v4CameraPosAndAlphaCutoff) == 96u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_uParticleOffset) == 112u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_uParticleCount) == 116u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_uIndexCountPerSprite) == 120u);
+  REQUIRE(offsetof(psy::SPsyParticlePushConstants, m_uDepthTextureIndex) == 124u);
+
+  REQUIRE(sizeof(psy::SGpuParticleIndirectCommand) == 16u);
+  REQUIRE(alignof(psy::SGpuParticleIndirectCommand) == 16u);
+  REQUIRE(sizeof(psy::SPsySpriteRenderModuleDesc) == 208u);
+
+  REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::Opaque));
+  REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::AlphaTest));
+  REQUIRE(psy::IsTransparentPsyBlendMode(psy::EPsyBlendMode::AlphaBlend));
+  REQUIRE(psy::IsTransparentPsyBlendMode(psy::EPsyBlendMode::Additive));
+  REQUIRE(psy::IsTransparentPsyBlendMode(psy::EPsyBlendMode::PremultipliedAlpha));
+
+  REQUIRE(psy::ToRhiBlendMode(psy::EPsyBlendMode::Opaque) == render::BlendMode::Opaque);
+  REQUIRE(psy::ToRhiBlendMode(psy::EPsyBlendMode::AlphaTest) == render::BlendMode::Opaque);
+  REQUIRE(psy::ToRhiBlendMode(psy::EPsyBlendMode::AlphaBlend) == render::BlendMode::Alpha);
+  REQUIRE(psy::ToRhiBlendMode(psy::EPsyBlendMode::Additive) == render::BlendMode::Additive);
+  REQUIRE(psy::ToRhiBlendMode(psy::EPsyBlendMode::PremultipliedAlpha) == render::BlendMode::PremultipliedAlpha);
+
+  const uint32_t uAlphaTestFlags = psy::PackGpuParticleRenderFlags(psy::EPsyBlendMode::AlphaTest, true);
+  REQUIRE((uAlphaTestFlags & psy::kGpuParticleFlagAlphaTest) != 0u);
+  // Opaque/AlphaTest never enable soft particles.
+  REQUIRE((uAlphaTestFlags & psy::kGpuParticleFlagSoftParticles) == 0u);
+
+  const uint32_t uPremulFlags = psy::PackGpuParticleRenderFlags(psy::EPsyBlendMode::PremultipliedAlpha, true);
+  REQUIRE((uPremulFlags & psy::kGpuParticleFlagSoftParticles) != 0u);
+  REQUIRE((uPremulFlags & psy::kGpuParticleFlagPremultipliedRgb) != 0u);
+}
+
+TEST_CASE("F6-03a: Reverse-Z linearization and Soft-Particle zero-division guards", "[psy][render][F6-03a]")
+{
+  const float fNear = 0.1f;
+  const float fFar = 100.0f;
+  float fProj22 = 0.0f;
+  float fProj32 = 0.0f;
+  psy::MakeReverseZLinearizationParamsFromNearFar(fNear, fFar, fProj22, fProj32);
+
+  // Near plane: z_ndc = 1.0 -> linear depth == fNear.
+  REQUIRE(psy::LinearizeReverseZDepth(1.0f, fProj22, fProj32) == Catch::Approx(fNear).margin(1e-4f));
+  // Far plane: z_ndc = 0.0 -> linear depth == fFar.
+  REQUIRE(psy::LinearizeReverseZDepth(0.0f, fProj22, fProj32) == Catch::Approx(fFar).margin(1e-2f));
+
+  // Infinite Reverse-Z (far <= 0): z_ndc = 1.0 -> near; z_ndc = 0.0 -> clamped safely without Inf/NaN.
+  float fInfProj22 = 0.0f;
+  float fInfProj32 = 0.0f;
+  psy::MakeReverseZLinearizationParamsFromNearFar(0.25f, 0.0f, fInfProj22, fInfProj32);
+  REQUIRE(fInfProj22 == Catch::Approx(0.0f));
+  REQUIRE(fInfProj32 == Catch::Approx(0.25f));
+  REQUIRE(psy::LinearizeReverseZDepth(1.0f, fInfProj22, fInfProj32) == Catch::Approx(0.25f).margin(1e-5f));
+  const float fInfFarDepth = psy::LinearizeReverseZDepth(0.0f, fInfProj22, fInfProj32);
+  REQUIRE(std::isfinite(fInfFarDepth));
+  REQUIRE(fInfFarDepth > 0.0f);
+
+  // NaN / Inf inputs never propagate NaN.
+  const float fNan = std::numeric_limits<float>::quiet_NaN();
+  REQUIRE(psy::LinearizeReverseZDepth(fNan, fProj22, fProj32) == 0.0f);
+
+  // Soft-particle fade smoothstep and zero-division guards.
+  REQUIRE(psy::ComputeSoftParticleFade(10.0f, 5.0f, 0.0f) == 1.0f);
+  REQUIRE(psy::ComputeSoftParticleFade(10.0f, 5.0f, -2.0f) == 1.0f);
+  REQUIRE(psy::ComputeSoftParticleFade(10.0f, 5.0f, 1e-9f) == 1.0f);
+  REQUIRE(psy::ComputeSoftParticleFade(10.0f, 5.0f, fNan) == 1.0f);
+  // Occluded particle (sceneDepth <= particleDepth) -> fade == 0.0.
+  REQUIRE(psy::ComputeSoftParticleFade(5.0f, 6.0f, 1.0f) == 0.0f);
+  REQUIRE(psy::ComputeSoftParticleFade(5.0f, 5.0f, 1.0f) == 0.0f);
+  // Halfway through fade distance (t = 0.5) -> smoothstep(0.5) = 0.5.
+  REQUIRE(psy::ComputeSoftParticleFade(5.5f, 5.0f, 1.0f) == Catch::Approx(0.5f).margin(1e-5f));
+  // Beyond fade distance (t >= 1.0) -> 1.0.
+  REQUIRE(psy::ComputeSoftParticleFade(8.0f, 5.0f, 1.0f) == 1.0f);
+}
+
+TEST_CASE("F6-03a: PackPsySpriteParticles handles RingBufferFIFO wrap, HiddenDead, Alpha<=0, and Local space",
+          "[psy][render][F6-03a]")
+{
+  psy::CChannelRegistry oRegistry;
+  const psy::ChannelId aChannels[] = {
+      psy::ToChannelId(psy::EBuiltInChannel::PosX),
+      psy::ToChannelId(psy::EBuiltInChannel::PosY),
+      psy::ToChannelId(psy::EBuiltInChannel::PosZ),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorR),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorG),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorB),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorA),
+      psy::ToChannelId(psy::EBuiltInChannel::SizeX),
+      psy::ToChannelId(psy::EBuiltInChannel::SizeY),
+      psy::ToChannelId(psy::EBuiltInChannel::Roll),
+  };
+
+  psy::SParticleStorageConfig oCfg{};
+  oCfg.m_uMaxParticles = 6u;
+  oCfg.m_eCompactionMode = psy::ECompactionMode::RingBufferFIFO;
+  oCfg.m_eOverflowPolicy = psy::EOverflowPolicy::RecycleOldest;
+  oCfg.m_puChannels = aChannels;
+  oCfg.m_uChannelCount = static_cast<uint32_t>(sizeof(aChannels) / sizeof(aChannels[0]));
+  oCfg.m_pRegistry = &oRegistry;
+
+  psy::CParticleStorage oStorage;
+  REQUIRE(oStorage.Initialize(oCfg));
+
+  // Spawn 4, kill head 2, spawn 4 more -> forces RingBufferFIFO wrap-around (2 active spans).
+  REQUIRE(oStorage.Spawn(4u).m_uSpawnedCount == 4u);
+  REQUIRE(oStorage.KillAt(0u));
+  REQUIRE(oStorage.KillAt(1u));
+  REQUIRE(oStorage.Spawn(4u).m_uSpawnedCount == 4u);
+
+  const psy::SActiveSpans oSpansBeforeHide = oStorage.GetActiveSpans();
+  REQUIRE(oSpansBeforeHide.m_uSpanCount == 2u);
+  REQUIRE(oStorage.AliveCount() == 6u);
+
+  // Kill an interior node -> becomes kParticleFlagHiddenDead inside RingBufferFIFO.
+  const uint32_t uInteriorSlot = (oStorage.HeadIndex() + 2u) % oStorage.MaxParticles();
+  REQUIRE(oStorage.KillAt(uInteriorSlot));
+  REQUIRE(oStorage.IsNodeHidden(uInteriorSlot));
+  REQUIRE(oStorage.AliveCount() == 5u);
+
+  // Also set another live node's ColorA to 0.0f to verify alpha <= 0 culling.
+  const uint32_t uZeroAlphaSlot = (oStorage.HeadIndex() + 3u) % oStorage.MaxParticles();
+  float* pfColorA = oStorage.GetStore().GetFloat(psy::EBuiltInChannel::ColorA);
+  REQUIRE(pfColorA != nullptr);
+  pfColorA[uZeroAlphaSlot] = 0.0f;
+
+  // Set local positions to (1, 2, 3) and test Local->World transform via translation (+10, +20, +30).
+  float* pfPosX = oStorage.GetStore().GetFloat(psy::EBuiltInChannel::PosX);
+  float* pfPosY = oStorage.GetStore().GetFloat(psy::EBuiltInChannel::PosY);
+  float* pfPosZ = oStorage.GetStore().GetFloat(psy::EBuiltInChannel::PosZ);
+  for (uint32_t uIdx = 0u; uIdx < oStorage.MaxParticles(); ++uIdx)
+  {
+    pfPosX[uIdx] = 1.0f;
+    pfPosY[uIdx] = 2.0f;
+    pfPosZ[uIdx] = 3.0f;
+  }
+
+  psy::SPsySpriteRenderModuleDesc oMod{};
+  oMod.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oMod.m_fSoftFadeDistance = 0.5f;
+  oMod.m_v2SizeScale = core::math::Vec2(2.0f, 3.0f);
+
+  const core::math::Mat4 m4World = core::math::Mat4::Translate(core::math::Vec3(10.0f, 20.0f, 30.0f));
+  psy::SGpuParticleRenderData aOut[8]{};
+  const uint32_t uPacked = psy::PackPsySpriteParticles(
+      oMod,
+      oStorage,
+      oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::Local,
+      m4World,
+      42u,
+      aOut,
+      8u);
+
+  // 6 occupied - 1 HiddenDead - 1 zero-alpha = 4 visible packed particles.
+  REQUIRE(uPacked == 4u);
+  for (uint32_t uIdx = 0u; uIdx < uPacked; ++uIdx)
+  {
+    REQUIRE(aOut[uIdx].m_v4PositionAndRoll.m_fX == Catch::Approx(11.0f));
+    REQUIRE(aOut[uIdx].m_v4PositionAndRoll.m_fY == Catch::Approx(22.0f));
+    REQUIRE(aOut[uIdx].m_v4PositionAndRoll.m_fZ == Catch::Approx(33.0f));
+    REQUIRE(aOut[uIdx].m_v4SizeAndFade.m_fX == Catch::Approx(2.0f));
+    REQUIRE(aOut[uIdx].m_v4SizeAndFade.m_fY == Catch::Approx(3.0f));
+    REQUIRE(aOut[uIdx].m_v4SizeAndFade.m_fZ == Catch::Approx(0.5f));
+    REQUIRE(aOut[uIdx].m_uTextureIndex == 42u);
+    REQUIRE(aOut[uIdx].m_uParticleId >= psy::kFirstParticleId);
+  }
+}
+
+TEST_CASE("F6-03a: CPsyRenderPass prewarms 5 Vertex-Pulling PSOs, ring SSBO, multi-module sets & Vulkan DepthReadOnly path",
+          "[psy][render][F6-03a]")
+{
+  CSpyRenderDevice oDevice(true); // Simulate Vulkan: SupportsSimultaneousDepthReadAndTest() == true
+  render::WindowDesc oWinDesc{};
+  oWinDesc.width = 640;
+  oWinDesc.height = 360;
+  REQUIRE(oDevice.Initialize(oWinDesc));
+
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oPassCfg{};
+  oPassCfg.m_uMaxParticlesPerFrame = 256u;
+  oPassCfg.m_uMaxBatchesPerFrame = 32u;
+  oPassCfg.m_bEnableSoftParticles = true;
+
+  std::string sError;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan, oPassCfg, &sError));
+  REQUIRE(sError.empty());
+  REQUIRE(oPass.IsInitialized());
+  REQUIRE(oPass.AreAllPipelinesValid());
+  REQUIRE(static_cast<bool>(oPass.GetFallbackWhiteTexture()));
+
+  // Verify exact 5 pre-warmed Vertex-Pulling PSOs.
+  REQUIRE(oDevice.m_vctCreatedPipelines.size() == 5u);
+  for (const render::PipelineDesc3D& roPipe : oDevice.m_vctCreatedPipelines)
+  {
+    REQUIRE(roPipe.vertexStride == 0u);
+    REQUIRE(roPipe.attributeCount == 0u);
+    REQUIRE(roPipe.depth.format == render::DepthFormat::D32Float);
+    REQUIRE(roPipe.depth.test == true);
+    REQUIRE(roPipe.depth.compare == render::CompareOp::GreaterOrEqual);
+  }
+  // Variant 0: Opaque BackCull (depth write ON)
+  REQUIRE(oDevice.m_vctCreatedPipelines[0].depth.write == true);
+  REQUIRE(oDevice.m_vctCreatedPipelines[0].raster.cull == render::CullMode::Back);
+  REQUIRE(oDevice.m_vctCreatedPipelines[0].raster.blend == render::BlendMode::Opaque);
+  // Variant 1: Opaque DoubleSided (depth write ON)
+  REQUIRE(oDevice.m_vctCreatedPipelines[1].depth.write == true);
+  REQUIRE(oDevice.m_vctCreatedPipelines[1].raster.cull == render::CullMode::None);
+  REQUIRE(oDevice.m_vctCreatedPipelines[1].raster.blend == render::BlendMode::Opaque);
+  // Variant 2..4: Transparent (depth write OFF, Cull None, Alpha / Additive / PremultipliedAlpha)
+  REQUIRE(oDevice.m_vctCreatedPipelines[2].depth.write == false);
+  REQUIRE(oDevice.m_vctCreatedPipelines[2].raster.cull == render::CullMode::None);
+  REQUIRE(oDevice.m_vctCreatedPipelines[2].raster.blend == render::BlendMode::Alpha);
+  REQUIRE(oDevice.m_vctCreatedPipelines[3].depth.write == false);
+  REQUIRE(oDevice.m_vctCreatedPipelines[3].raster.blend == render::BlendMode::Additive);
+  REQUIRE(oDevice.m_vctCreatedPipelines[4].depth.write == false);
+  REQUIRE(oDevice.m_vctCreatedPipelines[4].raster.blend == render::BlendMode::PremultipliedAlpha);
+
+  // Verify ring SSBO created with ring == true and Storage usage.
+  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 1u);
+  REQUIRE(oDevice.m_vctCreatedBuffers[0].ring == true);
+  REQUIRE(oDevice.m_vctCreatedBuffers[0].usage == render::BufferUsage::Storage);
+
+  // Build multi-sprite asset (AlphaTest core + Additive halo on 1 ParticleSet), prewarm & tick.
+  psy::CParticleSystemAsset oAsset = MakeMultiSpriteTestAsset();
+  REQUIRE(oAsset.GetSet(0u)->m_vctRenderPackers.size() == 2u);
+  REQUIRE(oPass.PrewarmAsset(oDevice, oAsset, nullptr, &sError));
+
+  psy::CParticleSystemPool oPool;
+  REQUIRE(oPool.Initialize(4u));
+  const psy::ParticleSystemInstanceHandle hInst = oPool.Spawn(oAsset);
+  REQUIRE(static_cast<bool>(hInst));
+
+  psy::SPsyFrameTime oFrameTime{};
+  oFrameTime.m_fScaledDt = 0.016f;
+  oFrameTime.m_fUnscaledDt = 0.016f;
+  oPool.TickAll(oFrameTime);
+  REQUIRE(oPool.TryGet(hInst)->GetTotalAliveParticles() == 5u);
+
+  // Execute frame through CRenderGraph (Vulkan DepthReadOnly path).
+  const size_t uPsoCountBeforeFrame = oDevice.m_vctCreatedPipelines.size();
+  oDevice.ClearFrameCaptures();
+  oDevice.ResetRhiBarrierStats();
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+
+  const core::math::Mat4 m4View = core::math::Mat4::LookAt(
+      core::math::Vec3(0.0f, 1.0f, 5.0f),
+      core::math::Vec3(0.0f, 0.0f, 0.0f),
+      core::math::Vec3::UnitY());
+  const core::math::Mat4 m4Proj = core::math::Mat4::PerspectiveReverseZ(
+      core::math::kPi / 3.0f,
+      16.0f / 9.0f,
+      0.1f,
+      100.0f);
+  oPass.BeginPass(psy::SPsyCameraViewDesc::FromViewAndProj(m4View, m4Proj, core::math::Vec3(0.0f, 1.0f, 5.0f)));
+
+  // 5 particles x 2 RenderModule:Sprite bindings = 10 packed particles (5 opaque, 5 transparent).
+  const uint32_t uSubmitted = oPass.SubmitPool(oDevice, oPool);
+  REQUIRE(uSubmitted == 10u);
+  REQUIRE(oPass.GetPendingOpaqueBatchCount() == 1u);
+  REQUIRE(oPass.GetPendingTransparentBatchCount() == 1u);
+  REQUIRE(oPass.GetPendingOpaqueParticleCount() == 5u);
+  REQUIRE(oPass.GetPendingTransparentParticleCount() == 5u);
+
+  render::CRenderGraph oGraph;
+  const render::RGResourceHandle hColor = oGraph.ImportBackbuffer();
+  const render::RGResourceHandle hDepth = oGraph.ImportDepthTexture("MainDepth");
+  const psy::SPsyRenderGraphPasses oRgPasses = oPass.AddPassesToRenderGraph(
+      oGraph,
+      oDevice,
+      hColor,
+      hDepth,
+      640,
+      360,
+      render::ELoadOp::Clear,
+      render::Color{0, 0, 0, 255},
+      render::ELoadOp::Clear);
+
+  // Vulkan path: no depth copy pass, sampled depth is the original hDepth.
+  REQUIRE(static_cast<bool>(oRgPasses.m_hOpaquePass));
+  REQUIRE_FALSE(static_cast<bool>(oRgPasses.m_hDepthCopyPass));
+  REQUIRE(static_cast<bool>(oRgPasses.m_hTransparentPass));
+  REQUIRE(oRgPasses.m_hSampledDepth == hDepth);
+
+  REQUIRE(oGraph.Compile());
+  REQUIRE(oGraph.Execute(oDevice));
+  oDevice.EndFrame();
+
+  // Zero runtime PSO creation hitches!
+  REQUIRE(oDevice.m_vctCreatedPipelines.size() == uPsoCountBeforeFrame);
+
+  // Verify Vulkan DepthReadOnly synchronization & zero depth copies.
+  const render::SRhiBarrierStats oBarrierStats = oDevice.GetRhiBarrierStats();
+  REQUIRE(oBarrierStats.m_uToDepthReadOnlyCount >= 1u);
+  REQUIRE(oBarrierStats.m_uDepthCopyCount == 0u);
+  REQUIRE(oDevice.m_uDepthCopyCalls == 0u);
+
+  REQUIRE(oDevice.m_vctRenderPasses.size() == 2u);
+  REQUIRE(oDevice.m_vctRenderPasses[0].m_bDepthReadOnly == false);
+  REQUIRE(oDevice.m_vctRenderPasses[1].m_bDepthReadOnly == true);
+
+  // Verify pure Vertex-Pulling draws: 5 * 6 = 30 (opaque quad) + 5 * 12 = 60 (transparent cutout) = 90 verts.
+  REQUIRE(oDevice.m_vctDraws.size() == 2u);
+  REQUIRE(oDevice.m_vctDraws[0].vertices.buffer.id == 0u);
+  REQUIRE(oDevice.m_vctDraws[0].vertexCount == 30u);
+  REQUIRE(oDevice.m_vctDraws[0].instanceCount == 1u);
+  REQUIRE(oDevice.m_vctDraws[1].vertices.buffer.id == 0u);
+  REQUIRE(oDevice.m_vctDraws[1].vertexCount == 60u);
+  REQUIRE(oDevice.m_vctDraws[1].instanceCount == 1u);
+
+  // Verify push constants: opaque disables depth sampling, transparent gets valid default depth bindless index.
+  REQUIRE(oDevice.m_vctPushConstants.size() == 2u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uIndexCountPerSprite == 6u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uDepthTextureIndex == render::kInvalidBindlessIndex);
+  REQUIRE(oDevice.m_vctPushConstants[1].m_uIndexCountPerSprite == 12u);
+  REQUIRE(oDevice.m_vctPushConstants[1].m_uDepthTextureIndex != render::kInvalidBindlessIndex);
+
+  const psy::SPsyRenderStats oStats = oPass.GetLastFrameStats();
+  REQUIRE(oStats.m_uOpaqueBatchCount == 1u);
+  REQUIRE(oStats.m_uTransparentBatchCount == 1u);
+  REQUIRE(oStats.m_uOpaqueParticleCount == 5u);
+  REQUIRE(oStats.m_uTransparentParticleCount == 5u);
+  REQUIRE(oStats.m_uTotalVerticesPulled == 90u);
+  REQUIRE(oStats.m_uRingBytesUploaded == 10u * sizeof(psy::SGpuParticleRenderData));
+  REQUIRE(oStats.m_bUsedDepthReadOnly == true);
+  REQUIRE(oStats.m_bUsedDepthCopy == false);
+
+  oGraph.ReleaseTransientResources(oDevice);
+  oPass.Shutdown(oDevice);
+  oPool.Shutdown();
+  oDevice.Shutdown();
+}
+
+TEST_CASE("F6-03a: CPsyRenderPass Metal depth-copy Soft-Particles path and multi-frame ring cycling",
+          "[psy][render][F6-03a]")
+{
+  CSpyRenderDevice oDevice(false); // Simulate Metal: SupportsSimultaneousDepthReadAndTest() == false
+  render::WindowDesc oWinDesc{};
+  oWinDesc.width = 320;
+  oWinDesc.height = 180;
+  REQUIRE(oDevice.Initialize(oWinDesc));
+
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oPassCfg{};
+  oPassCfg.m_uMaxParticlesPerFrame = 64u;
+  oPassCfg.m_uMaxBatchesPerFrame = 16u;
+  oPassCfg.m_bEnableSoftParticles = true;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Metal, oPassCfg));
+
+  render::CRenderGraph oGraph;
+
+  // Run 3 consecutive frames (> kMaxFramesInFlight = 2) to verify ring SSBO recycling & transient depth copy reuse.
+  for (uint32_t uFrame = 0u; uFrame < 3u; ++uFrame)
+  {
+    oDevice.ClearFrameCaptures();
+    oDevice.ResetRhiBarrierStats();
+    REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+
+    psy::SPsyCameraViewDesc oCam{};
+    psy::MakeReverseZLinearizationParamsFromNearFar(0.1f, 50.0f, oCam.m_fProj22, oCam.m_fProj32);
+    oPass.BeginPass(oCam);
+
+    psy::SGpuParticleRenderData aParticles[4]{};
+    for (uint32_t uIdx = 0u; uIdx < 4u; ++uIdx)
+    {
+      aParticles[uIdx].m_v4PositionAndRoll = core::math::Vec4(static_cast<float>(uIdx), 0.0f, -3.0f, 0.0f);
+      aParticles[uIdx].m_v4SizeAndFade = core::math::Vec4(1.0f, 1.0f, 0.6f, 0.0f);
+      aParticles[uIdx].m_uRenderFlags =
+          psy::PackGpuParticleRenderFlags(psy::EPsyBlendMode::PremultipliedAlpha, true);
+      aParticles[uIdx].m_uParticleId = uIdx + 1u;
+    }
+
+    psy::SPsyDrawBatchDesc oBatchDesc{};
+    oBatchDesc.m_eBlendMode = psy::EPsyBlendMode::PremultipliedAlpha;
+    oBatchDesc.m_bSoftParticles = true;
+    oBatchDesc.m_uIndexCountPerSprite = 18u; // Max cutout fan vertex count
+    REQUIRE(oPass.SubmitBatch(aParticles, 4u, oBatchDesc));
+
+    oGraph.Reset();
+    const render::RGResourceHandle hColor = oGraph.ImportBackbuffer();
+    const render::RGResourceHandle hDepth = oGraph.ImportDepthTexture("MainDepth");
+    const psy::SPsyRenderGraphPasses oRgPasses = oPass.AddPassesToRenderGraph(
+        oGraph,
+        oDevice,
+        hColor,
+        hDepth,
+        320,
+        180,
+        render::ELoadOp::Clear,
+        render::Color{0, 0, 0, 255},
+        render::ELoadOp::Clear);
+
+    // Metal path: explicit PsyDepthCopyPass inserted before PsyTransparentPass.
+    REQUIRE(static_cast<bool>(oRgPasses.m_hOpaquePass));
+    REQUIRE(static_cast<bool>(oRgPasses.m_hDepthCopyPass));
+    REQUIRE(static_cast<bool>(oRgPasses.m_hTransparentPass));
+    REQUIRE(oRgPasses.m_hSampledDepth != hDepth);
+
+    REQUIRE(oGraph.Compile());
+    const auto& rvctOrder = oGraph.GetExecutionOrder();
+    REQUIRE(rvctOrder.size() == 3u);
+    REQUIRE(rvctOrder[0] == oRgPasses.m_hOpaquePass.m_uIndex);
+    REQUIRE(rvctOrder[1] == oRgPasses.m_hDepthCopyPass.m_uIndex);
+    REQUIRE(rvctOrder[2] == oRgPasses.m_hTransparentPass.m_uIndex);
+
+    REQUIRE(oGraph.Execute(oDevice));
+    oDevice.EndFrame();
+
+    const render::SRhiBarrierStats oBarrierStats = oDevice.GetRhiBarrierStats();
+    REQUIRE(oBarrierStats.m_uDepthCopyCount == 1u);
+    REQUIRE(oDevice.m_uDepthCopyCalls == 1u);
+
+    REQUIRE(oDevice.m_vctDraws.size() == 1u);
+    REQUIRE(oDevice.m_vctDraws[0].vertices.buffer.id == 0u);
+    REQUIRE(oDevice.m_vctDraws[0].vertexCount == 4u * 18u);
+
+    REQUIRE(oDevice.m_vctPushConstants.size() == 1u);
+    REQUIRE(oDevice.m_vctPushConstants[0].m_uIndexCountPerSprite == 18u);
+    REQUIRE(oDevice.m_vctPushConstants[0].m_uDepthTextureIndex != render::kInvalidBindlessIndex);
+
+    const psy::SPsyRenderStats oStats = oPass.GetLastFrameStats();
+    REQUIRE(oStats.m_uTransparentBatchCount == 1u);
+    REQUIRE(oStats.m_uTransparentParticleCount == 4u);
+    REQUIRE(oStats.m_uTotalVerticesPulled == 72u);
+    REQUIRE(oStats.m_bUsedDepthCopy == true);
+    REQUIRE(oStats.m_bUsedDepthReadOnly == false);
+  }
+
+  oGraph.ReleaseTransientResources(oDevice);
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
+}

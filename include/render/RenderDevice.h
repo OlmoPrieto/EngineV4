@@ -278,10 +278,10 @@ namespace render
     virtual void EndRenderGraphPass()
     {
     }
-    // Creates a standalone D32Float depth texture (F3-03a directional shadow map).
+    // Creates a standalone D32Float depth texture (F3-03a directional shadow map / F6-03a depth copy).
     // When oDesc.m_bSampleable == true:
     //   - Allocated with DEPTH_ATTACHMENT + SHADER_READ usage and clamp-to-edge sampler.
-    //   - Initialized in EResourceState::ShaderRead (VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL in Vulkan)
+    //   - Initialized in oDesc.m_eSampledLayout (ShaderRead by default, or DepthReadOnly for scene depth)
     //     and registered in the global Bindless texture table when SupportsBindless() == true.
     //   - Destroyed via DestroyTexture(Texture), which retires GPU resources and the Bindless slot after
     //     kMaxFramesInFlight frames have completed.
@@ -289,8 +289,35 @@ namespace render
     {
       return {};
     }
-    // Telemetry counters tracking validated RenderGraph barriers (including DEPTH_ATTACHMENT -> SHADER_READ)
-    // and depth-only passes executed on the backend.
+    // Soft-Particles RHI capability & depth-copy contract (F6-03a):
+    // - SupportsSimultaneousDepthReadAndTest():
+    //     * Vulkan returns true: transparent passes bind the opaque depth buffer directly in
+    //       EResourceState::DepthReadOnly (VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) to run
+    //       read-only hardware depth testing (DepthWrite OFF) while simultaneously sampling depth in
+    //       the fragment shader with zero texture copies.
+    //     * Metal returns false: reading the active MTLRenderPassDescriptor.depthAttachment inside a
+    //       fragment shader causes a read/write hazard, so CRenderGraph executes CopyDepthTexture()
+    //       before the transparent pass and samples the copied texture instead.
+    virtual bool SupportsSimultaneousDepthReadAndTest() const noexcept
+    {
+      return false;
+    }
+    // Returns a sampleable Texture view (including Bindless index when supported) for the current frame's
+    // backend-managed swapchain D32Float depth buffer, or an invalid Texture{} if unsupported.
+    virtual Texture GetDefaultDepthTexture() const
+    {
+      return {};
+    }
+    // Copies a D32Float depth texture (or the current frame's default swapchain depth buffer when
+    // oSrcDepth.id == 0) into a standalone sampleable D32Float destination texture (oDstDepth).
+    // Must be called outside BeginRenderGraphPass / EndRenderGraphPass (e.g. inside a non-graphics
+    // CRenderGraph::AddDepthCopyPass transfer pass). Increments SRhiBarrierStats::m_uDepthCopyCount.
+    virtual bool CopyDepthTexture(Texture /*oSrcDepth*/, Texture /*oDstDepth*/)
+    {
+      return false;
+    }
+    // Telemetry counters tracking validated RenderGraph barriers (including DEPTH_ATTACHMENT -> SHADER_READ,
+    // -> DEPTH_READ_ONLY, and CopyDepthTexture) and depth-only passes executed on the backend.
     virtual SRhiBarrierStats GetRhiBarrierStats() const noexcept
     {
       return {};

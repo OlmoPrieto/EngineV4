@@ -122,9 +122,18 @@ namespace render
                                Color oClearColor = {0, 0, 0, 255}, EStoreOp eStoreOp = EStoreOp::Store);
 
     // Declares a depth attachment write and configures the graphics pass depth target.
-    // Pass eStoreOp = EStoreOp::Store when downstream passes read the depth buffer (e.g. F3-03a shadow map).
+    // Pass eStoreOp = EStoreOp::Store when downstream passes read the depth buffer (e.g. F3-03a shadow map
+    // or F6-03a Soft Particles).
     CRGPassBuilder &WriteDepth(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Clear,
                                float fClearDepth = kReverseZClearDepth, EStoreOp eStoreOp = EStoreOp::DontCare);
+
+    // Declares a read-only depth attachment (EResourceState::DepthReadOnly, RGRenderPassDesc::m_bDepthReadOnly = true).
+    // Enables hardware depth testing (DepthState::write == false, CompareOp::GreaterOrEqual) while keeping the
+    // depth buffer read-only — allowing simultaneous fragment-shader depth sampling on Vulkan
+    // (VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) or hazard-free read-only depth testing alongside a
+    // sampled depth copy on Metal (F6-03a).
+    CRGPassBuilder &ReadDepthAttachment(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Load,
+                                        EStoreOp eStoreOp = EStoreOp::Store);
 
   private:
     CRenderGraph &m_oGraph;
@@ -189,6 +198,12 @@ namespace render
 
     // ---- Pass declaration ----
     RGPassHandle AddPass(const char *pName, const SetupCallback &fnSetup, ExecuteCallback fnExecute);
+
+    // Registers an explicit non-graphics depth-copy transfer pass (Read TransferSrc -> Write TransferDst)
+    // invoking IRenderDevice::CopyDepthTexture(src, dst) outside any active render pass encoder.
+    // Used on backends where SupportsSimultaneousDepthReadAndTest() is false (e.g. Metal Soft Particles, F6-03a).
+    RGPassHandle AddDepthCopyPass(RGResourceHandle hSrcDepth, RGResourceHandle hDstDepth,
+                                  const char *pPassName = "DepthCopyPass");
 
     // ---- Compilation & execution ----
     // Builds dependency DAG, runs deterministic Kahn topological sort, computes lifetimes and
@@ -278,6 +293,7 @@ namespace render
       Color m_oClearColor{0, 0, 0, 255};
 
       bool m_bHasDepth = false;
+      bool m_bDepthReadOnly = false;
       RGResourceHandle m_hDepthTarget{};
       ELoadOp m_eDepthLoadOp = ELoadOp::Clear;
       EStoreOp m_eDepthStoreOp = EStoreOp::DontCare;
@@ -299,7 +315,7 @@ namespace render
     void SetPassColorAttachment(std::uint32_t uPassIndex, RGResourceHandle hResource, ELoadOp eLoadOp,
                                 Color oClearColor, EStoreOp eStoreOp);
     void SetPassDepthAttachment(std::uint32_t uPassIndex, RGResourceHandle hResource, ELoadOp eLoadOp,
-                                float fClearDepth, EStoreOp eStoreOp);
+                                float fClearDepth, EStoreOp eStoreOp, bool bReadOnly = false);
 
     bool IsValidResource(RGResourceHandle hResource) const noexcept;
     RenderTexture AcquireTransientColorTarget(IRenderDevice &oDevice, int iWidth, int iHeight,

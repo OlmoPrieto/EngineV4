@@ -1559,7 +1559,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
             const uint64_t uDepthId = ++m_uNextTexture;
             m_dctTextures.emplace(uDepthId, oDepth);
-            return {uDepthId, iWidth, iHeight, oDepth.uBindlessIndex, 1u};
+            return {uDepthId, iWidth, iHeight, oDepth.uBindlessIndex, 1u, ETextureFormat::D32Float};
           }
           catch (const std::exception &oError)
           {
@@ -1567,6 +1567,71 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             std::cerr << "[Metal] CreateDepthTexture error: " << oError.what() << '\n';
             return {};
           }
+        }
+      }
+
+      bool SupportsSimultaneousDepthReadAndTest() const noexcept override
+      {
+        return false;
+      }
+
+      Texture GetDefaultDepthTexture() const override
+      {
+        return {};
+      }
+
+      bool CopyDepthTexture(Texture oSrcDepth, Texture oDstDepth) override
+      {
+        if (!m_bReady || !m_bRecording || m_bRenderTargetRecording || m_bScene3DActive || !m_pActiveCommandBuffer ||
+            !oDstDepth)
+          return false;
+        @autoreleasepool
+        {
+          auto itDst = m_dctTextures.find(oDstDepth.id);
+          if (itDst == m_dctTextures.end() || !itDst->second.pTexture)
+            return false;
+          id<MTLTexture> pDst = itDst->second.pTexture;
+          id<MTLTexture> pSrc = nil;
+          if (oSrcDepth)
+          {
+            auto itSrc = m_dctTextures.find(oSrcDepth.id);
+            if (itSrc == m_dctTextures.end() || !itSrc->second.pTexture)
+              return false;
+            pSrc = itSrc->second.pTexture;
+          }
+          else
+          {
+            EnsureDepthTexture(m_uFrame);
+            pSrc = m_apDepthTextures[m_uFrame];
+          }
+          if (!pSrc)
+            return false;
+          const NSUInteger uCopyW = std::min(pSrc.width, pDst.width);
+          const NSUInteger uCopyH = std::min(pSrc.height, pDst.height);
+          if (uCopyW == 0 || uCopyH == 0)
+            return false;
+          if (m_pActiveEncoder)
+          {
+            Flush();
+            [m_pActiveEncoder endEncoding];
+            ENGINEV4_RELEASE(m_pActiveEncoder);
+            m_pActiveEncoder = nil;
+          }
+          id<MTLBlitCommandEncoder> pBlit = [m_pActiveCommandBuffer blitCommandEncoder];
+          if (!pBlit)
+            return false;
+          [pBlit copyFromTexture:pSrc
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(uCopyW, uCopyH, 1)
+                       toTexture:pDst
+                destinationSlice:0
+                destinationLevel:0
+               destinationOrigin:MTLOriginMake(0, 0, 0)];
+          [pBlit endEncoding];
+          ++m_oBarrierStats.m_uDepthCopyCount;
+          return true;
         }
       }
 
@@ -1997,7 +2062,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       Pipeline3D CreatePipeline3D(const PipelineDesc3D &oDesc) override
       {
-        if (!m_bReady || oDesc.vertexStride == 0 || oDesc.attributeCount > kMaxVertexAttributes)
+        if (!m_bReady || (oDesc.vertexStride == 0 && oDesc.attributeCount != 0) ||
+            oDesc.attributeCount > kMaxVertexAttributes)
           return {};
         auto oShaderIt = m_dctShaders.find(oDesc.shader.id);
         if (oShaderIt == m_dctShaders.end() || !oShaderIt->second.pVertexFn)
@@ -2013,40 +2079,48 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             pDesc.vertexFunction = oShaderIt->second.pVertexFn;
             pDesc.fragmentFunction = oDesc.hasColorAttachment ? oShaderIt->second.pFragmentFn : nil;
 
-            MTLVertexDescriptor *pVertexDesc = [MTLVertexDescriptor vertexDescriptor];
-            for (uint32_t uIndex = 0; uIndex < oDesc.attributeCount; ++uIndex)
+            if (oDesc.vertexStride > 0u)
             {
-              const VertexAttribute &oAttr = oDesc.attributes[uIndex];
-              MTLVertexFormat eFormat = MTLVertexFormatFloat3;
-              switch (oAttr.format)
+              MTLVertexDescriptor *pVertexDesc = [MTLVertexDescriptor vertexDescriptor];
+              for (uint32_t uIndex = 0; uIndex < oDesc.attributeCount; ++uIndex)
               {
-              case VertexFormat::Float1:
-                eFormat = MTLVertexFormatFloat;
-                break;
-              case VertexFormat::Float2:
-                eFormat = MTLVertexFormatFloat2;
-                break;
-              case VertexFormat::Float3:
-                eFormat = MTLVertexFormatFloat3;
-                break;
-              case VertexFormat::Float4:
-                eFormat = MTLVertexFormatFloat4;
-                break;
-              case VertexFormat::UByte4Norm:
-                eFormat = MTLVertexFormatUChar4Normalized;
-                break;
-              case VertexFormat::UShort4:
-                eFormat = MTLVertexFormatUShort4;
-                break;
+                const VertexAttribute &oAttr = oDesc.attributes[uIndex];
+                MTLVertexFormat eFormat = MTLVertexFormatFloat3;
+                switch (oAttr.format)
+                {
+                case VertexFormat::Float1:
+                  eFormat = MTLVertexFormatFloat;
+                  break;
+                case VertexFormat::Float2:
+                  eFormat = MTLVertexFormatFloat2;
+                  break;
+                case VertexFormat::Float3:
+                  eFormat = MTLVertexFormatFloat3;
+                  break;
+                case VertexFormat::Float4:
+                  eFormat = MTLVertexFormatFloat4;
+                  break;
+                case VertexFormat::UByte4Norm:
+                  eFormat = MTLVertexFormatUChar4Normalized;
+                  break;
+                case VertexFormat::UShort4:
+                  eFormat = MTLVertexFormatUShort4;
+                  break;
+                }
+                pVertexDesc.attributes[oAttr.location].format = eFormat;
+                pVertexDesc.attributes[oAttr.location].offset = oAttr.offset;
+                pVertexDesc.attributes[oAttr.location].bufferIndex = 0;
               }
-              pVertexDesc.attributes[oAttr.location].format = eFormat;
-              pVertexDesc.attributes[oAttr.location].offset = oAttr.offset;
-              pVertexDesc.attributes[oAttr.location].bufferIndex = 0;
+              pVertexDesc.layouts[0].stride = oDesc.vertexStride;
+              pVertexDesc.layouts[0].stepRate = 1;
+              pVertexDesc.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
+              pDesc.vertexDescriptor = pVertexDesc;
             }
-            pVertexDesc.layouts[0].stride = oDesc.vertexStride;
-            pVertexDesc.layouts[0].stepRate = 1;
-            pVertexDesc.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
-            pDesc.vertexDescriptor = pVertexDesc;
+            else
+            {
+              // Vertex Pulling: no vertex buffer attributes bound; shader pulls from SSBO via [[vertex_id]].
+              pDesc.vertexDescriptor = nil;
+            }
 
             MTLRenderPipelineColorAttachmentDescriptor *pColor = pDesc.colorAttachments[0];
             if (oDesc.hasColorAttachment)
@@ -2058,10 +2132,18 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                 pColor.blendingEnabled = YES;
                 pColor.rgbBlendOperation = MTLBlendOperationAdd;
                 pColor.alphaBlendOperation = MTLBlendOperationAdd;
-                pColor.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-                pColor.destinationRGBBlendFactor = oDesc.raster.blend == BlendMode::Additive
-                                                       ? MTLBlendFactorOne
-                                                       : MTLBlendFactorOneMinusSourceAlpha;
+                if (oDesc.raster.blend == BlendMode::PremultipliedAlpha)
+                {
+                  pColor.sourceRGBBlendFactor = MTLBlendFactorOne;
+                  pColor.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+                }
+                else
+                {
+                  pColor.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+                  pColor.destinationRGBBlendFactor = oDesc.raster.blend == BlendMode::Additive
+                                                         ? MTLBlendFactorOne
+                                                         : MTLBlendFactorOneMinusSourceAlpha;
+                }
                 pColor.sourceAlphaBlendFactor = MTLBlendFactorOne;
                 pColor.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
               }
@@ -2215,6 +2297,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             ++m_oBarrierStats.m_uDepthAttachmentToShaderReadCount;
           if (IsToDepthAttachmentBarrier(oDesc))
             ++m_oBarrierStats.m_uToDepthAttachmentCount;
+          if (IsToDepthReadOnlyBarrier(oDesc))
+            ++m_oBarrierStats.m_uToDepthReadOnlyCount;
         }
       }
 
@@ -2485,9 +2569,19 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         if (!m_bScene3DActive || !m_uBoundPipeline3D || oDesc.vertexCount == 0 || oDesc.instanceCount == 0)
           return;
         auto oPipelineIt = m_dctPipelines3D.find(m_uBoundPipeline3D);
+        if (oPipelineIt == m_dctPipelines3D.end())
+          return;
+        if (oDesc.vertices.buffer.id == 0)
+        {
+          [m_pActiveEncoder drawPrimitives:oPipelineIt->second.ePrimitiveType
+                               vertexStart:oDesc.firstVertex
+                               vertexCount:oDesc.vertexCount
+                             instanceCount:oDesc.instanceCount];
+          return;
+        }
         auto oVertexIt = m_dctBuffers.find(oDesc.vertices.buffer.id);
-        if (oPipelineIt == m_dctPipelines3D.end() || oVertexIt == m_dctBuffers.end() ||
-            oVertexIt->second.eUsage != BufferUsage::Vertex || oDesc.vertices.offset >= oVertexIt->second.uSize)
+        if (oVertexIt == m_dctBuffers.end() || oVertexIt->second.eUsage != BufferUsage::Vertex ||
+            oDesc.vertices.offset >= oVertexIt->second.uSize)
           return;
         [m_pActiveEncoder setVertexBuffer:oVertexIt->second.pBuffer offset:oDesc.vertices.offset atIndex:0];
         [m_pActiveEncoder drawPrimitives:oPipelineIt->second.ePrimitiveType
