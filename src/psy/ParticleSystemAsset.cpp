@@ -30,6 +30,19 @@ bool SParticleSetAssetDesc::AddChannel(ChannelId _uId) noexcept
   return true;
 }
 
+void CParticleSystemAsset::Reset() noexcept
+{
+  m_uSchemaVersion = kPsySchemaVersion;
+  m_uContentVersion = 1u;
+  m_sName.clear();
+  m_oConfig = SParticleSystemConfig{};
+  m_oChannelRegistry.ResetToBuiltIns();
+  m_vctSets.clear();
+  m_vctCurves.clear();
+  m_vctColorGradients.clear();
+  m_vctExpressions.clear();
+}
+
 uint16_t CParticleSystemAsset::AddSet(const SParticleSetAssetDesc& _roSetDesc)
 {
   if (m_vctSets.size() >= kMaxParticleSetsPerSystem)
@@ -90,8 +103,81 @@ ESimulationSpace CParticleSystemAsset::ResolveSetSimulationSpace(uint32_t _uSetI
   return m_oConfig.m_eSimulationSpace;
 }
 
+uint32_t CParticleSystemAsset::AddCurveLut(std::string_view _svName, const CCurveLut& _roLut)
+{
+  for (uint32_t uIdx = 0u; uIdx < static_cast<uint32_t>(m_vctCurves.size()); ++uIdx)
+  {
+    if (m_vctCurves[uIdx].m_sName == _svName)
+    {
+      m_vctCurves[uIdx].m_oLut = _roLut;
+      return uIdx;
+    }
+  }
+
+  SNamedCurveLut oEntry{};
+  oEntry.m_sName.assign(_svName.begin(), _svName.end());
+  oEntry.m_oLut = _roLut;
+  m_vctCurves.push_back(std::move(oEntry));
+  return static_cast<uint32_t>(m_vctCurves.size() - 1u);
+}
+
+const CCurveLut* CParticleSystemAsset::FindCurveLut(std::string_view _svName) const noexcept
+{
+  for (const SNamedCurveLut& roEntry : m_vctCurves)
+  {
+    if (roEntry.m_sName == _svName)
+    {
+      return &roEntry.m_oLut;
+    }
+  }
+  return nullptr;
+}
+
+uint32_t CParticleSystemAsset::AddColorGradientLut(
+    std::string_view _svName,
+    const CColorGradientLut& _roLut)
+{
+  for (uint32_t uIdx = 0u; uIdx < static_cast<uint32_t>(m_vctColorGradients.size()); ++uIdx)
+  {
+    if (m_vctColorGradients[uIdx].m_sName == _svName)
+    {
+      m_vctColorGradients[uIdx].m_oLut = _roLut;
+      return uIdx;
+    }
+  }
+
+  SNamedColorGradientLut oEntry{};
+  oEntry.m_sName.assign(_svName.begin(), _svName.end());
+  oEntry.m_oLut = _roLut;
+  m_vctColorGradients.push_back(std::move(oEntry));
+  return static_cast<uint32_t>(m_vctColorGradients.size() - 1u);
+}
+
+const CColorGradientLut* CParticleSystemAsset::FindColorGradientLut(std::string_view _svName) const noexcept
+{
+  for (const SNamedColorGradientLut& roEntry : m_vctColorGradients)
+  {
+    if (roEntry.m_sName == _svName)
+    {
+      return &roEntry.m_oLut;
+    }
+  }
+  return nullptr;
+}
+
+uint32_t CParticleSystemAsset::AddExpression(SPsyExpressionRecord _oRecord)
+{
+  m_vctExpressions.push_back(std::move(_oRecord));
+  return static_cast<uint32_t>(m_vctExpressions.size() - 1u);
+}
+
 bool CParticleSystemAsset::Validate() const noexcept
 {
+  if (m_uSchemaVersion != kPsySchemaVersion)
+  {
+    return false;
+  }
+
   if (!std::isfinite(m_oConfig.m_fDuration) || (m_oConfig.m_fDuration < 0.0f))
   {
     return false;

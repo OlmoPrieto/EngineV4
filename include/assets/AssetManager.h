@@ -103,6 +103,37 @@ public:
       std::string_view _sVirtualPath,
       EAssetLoadStatus* _pOutStatus = nullptr);
 
+  // Dispatches a background CPU decode for an already-loaded asset handle without
+  // invalidating its generational handle or leaving EAssetState::Loaded during decode.
+  // On FlushPendingUploads() (main thread):
+  // - If decode and FinalizeUpload/UploadCallback succeed, invokes loader->OnBeforeHotSwap(),
+  //   swaps the new asset in-place, and calls loader->Unload() on the previous payload.
+  // - If decode or finalization fails, rolls back cleanly keeping the previous valid asset intact.
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] bool ReloadAsync(
+      core::containers::Handle<TTag> _hAsset,
+      EAssetLoadStatus* _pOutStatus = nullptr);
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] bool ReloadAsync(
+      AssetHandle<TAsset> _hAsset,
+      EAssetLoadStatus* _pOutStatus = nullptr);
+
+  // Replaces the payload of an already-loaded asset handle in-place on the main thread
+  // without invalidating its generational handle (index and generation remain identical).
+  // Finalizes _rNewAsset first; on failure rolls back leaving the previous asset intact.
+  template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType>
+  [[nodiscard]] bool TrySwapLoadedAsset(
+      core::containers::Handle<TTag> _hAsset,
+      TAsset&& _rNewAsset) noexcept;
+
+  template <typename TAsset,
+            std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0>
+  [[nodiscard]] bool TrySwapLoadedAsset(
+      AssetHandle<TAsset> _hAsset,
+      TAsset&& _rNewAsset) noexcept;
+
   // Processes up to _uMaxUploads completed CPU decodes on the main thread, invoking
   // IAssetLoader::FinalizeUpload() and any registered AssetUploadCallback<TAsset>.
   // Returns the number of pending uploads processed.
@@ -261,6 +292,7 @@ private:
     AssetID m_uAssetId = kInvalidAssetID;
     core::containers::RawHandle m_hRawHandle = core::containers::RawHandle::Invalid();
     bool m_bDecodeSuccess = false;
+    bool m_bIsReload = false;
     void* m_pPayload = nullptr;
     void (*m_pfncApply)(CAssetManager* _pManager, SPendingUpload& _rUpload) noexcept = nullptr;
     void (*m_pfncDestroyPayload)(void* _pPayload) noexcept = nullptr;
@@ -273,6 +305,7 @@ private:
     AssetID m_uAssetId = kInvalidAssetID;
     core::containers::RawHandle m_hRawHandle = core::containers::RawHandle::Invalid();
     IAssetLoader<TAsset>* m_pLoader = nullptr;
+    bool m_bIsReload = false;
     std::string m_sVirtualPath;
     std::string m_sResolvedPath;
     std::string m_sExtension;
@@ -444,6 +477,32 @@ void CAssetManager::ApplyUploadFn(CAssetManager* _pManager, SPendingUpload& _rUp
 
   const AssetHandle<TAsset> hHandle = AssetHandle<TAsset>::FromRaw(_rUpload.m_hRawHandle.Raw());
   AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(hHandle);
+
+  if (_rUpload.m_bIsReload)
+  {
+    // Hot-reload path: entry must remain valid and Loaded; failure rolls back cleanly without touching previous asset.
+    if (pEntry == nullptr ||
+        pEntry->m_uAssetId != _rUpload.m_uAssetId ||
+        pEntry->m_eState != EAssetState::Loaded)
+    {
+      if (pDecoded != nullptr && pEntry != nullptr && pEntry->m_pLoader != nullptr)
+      {
+        pEntry->m_pLoader->Unload(*pDecoded);
+      }
+      return;
+    }
+
+    if (!_rUpload.m_bDecodeSuccess || pDecoded == nullptr)
+    {
+      return;
+    }
+
+    (void)_pManager->TrySwapLoadedAsset<typename AssetHandleTraits<TAsset>::TagType, TAsset>(
+        hHandle,
+        std::move(*pDecoded));
+    return;
+  }
+
   if (pEntry == nullptr ||
       pEntry->m_uAssetId != _rUpload.m_uAssetId ||
       pEntry->m_eState != EAssetState::Loading)
@@ -536,6 +595,7 @@ void CAssetManager::DecodeJobFn(void* _pData, uint32_t _uThreadSlot)
   oUpload.m_uAssetId = pJob->m_uAssetId;
   oUpload.m_hRawHandle = pJob->m_hRawHandle;
   oUpload.m_bDecodeSuccess = bOk;
+  oUpload.m_bIsReload = pJob->m_bIsReload;
   oUpload.m_pPayload = pDecoded.release();
   oUpload.m_pfncApply = &ApplyUploadFn<TAsset>;
   oUpload.m_pfncDestroyPayload = &DestroyPayloadFn<TAsset>;
@@ -927,6 +987,144 @@ AssetHandle<TAsset> CAssetManager::LoadAsync(
 
   SetStatus(EAssetLoadStatus::Success);
   return hHandle;
+}
+
+template <typename TTag, typename TAsset>
+bool CAssetManager::ReloadAsync(
+    core::containers::Handle<TTag> _hAsset,
+    EAssetLoadStatus* _pOutStatus)
+{
+  const auto SetStatus = [_pOutStatus](EAssetLoadStatus _eStatus) noexcept
+  {
+    if (_pOutStatus != nullptr)
+    {
+      *_pOutStatus = _eStatus;
+    }
+  };
+
+  TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    SetStatus(EAssetLoadStatus::LoadFailed);
+    return false;
+  }
+
+  AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  if (pEntry == nullptr || pEntry->m_eState != EAssetState::Loaded)
+  {
+    SetStatus(EAssetLoadStatus::LoadFailed);
+    return false;
+  }
+
+  if (pEntry->m_pLoader == nullptr)
+  {
+    SetStatus(EAssetLoadStatus::LoaderNotFound);
+    return false;
+  }
+
+  const std::string sResolvedPath = ResolvePath(pEntry->m_sVirtualPath);
+  auto pJob = std::make_unique<SDecodeJob<TAsset>>();
+  pJob->m_pManager = this;
+  pJob->m_uAssetId = pEntry->m_uAssetId;
+  pJob->m_hRawHandle = _hAsset.ToRawHandle();
+  pJob->m_pLoader = pEntry->m_pLoader;
+  pJob->m_bIsReload = true;
+  pJob->m_sVirtualPath = pEntry->m_sVirtualPath;
+  pJob->m_sResolvedPath = sResolvedPath;
+  pJob->m_sExtension = pEntry->m_sExtension;
+
+  if (m_pJobSystem != nullptr && m_pJobSystem->IsInitialized())
+  {
+    m_pJobSystem->Submit(&DecodeJobFn<TAsset>, pJob.release(), &m_oAsyncCounter);
+  }
+  else
+  {
+    DecodeJobFn<TAsset>(pJob.release(), 0u);
+  }
+
+  SetStatus(EAssetLoadStatus::Success);
+  return true;
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+bool CAssetManager::ReloadAsync(
+    AssetHandle<TAsset> _hAsset,
+    EAssetLoadStatus* _pOutStatus)
+{
+  return ReloadAsync<typename AssetHandleTraits<TAsset>::TagType, TAsset>(_hAsset, _pOutStatus);
+}
+
+template <typename TTag, typename TAsset>
+bool CAssetManager::TrySwapLoadedAsset(
+    core::containers::Handle<TTag> _hAsset,
+    TAsset&& _rNewAsset) noexcept
+{
+  TypedAssetStorage<TAsset>* pStorage = TryGetStorage<TAsset>();
+  if (pStorage == nullptr)
+  {
+    return false;
+  }
+
+  AssetEntry<TAsset>* pEntry = pStorage->m_oPool.TryGet(_hAsset);
+  if (pEntry == nullptr || pEntry->m_eState != EAssetState::Loaded)
+  {
+    return false;
+  }
+
+  const std::string sResolvedPath = ResolvePath(pEntry->m_sVirtualPath);
+  AssetLoadContext oContext{};
+  oContext.m_uAssetId = pEntry->m_uAssetId;
+  oContext.m_sVirtualPath = pEntry->m_sVirtualPath;
+  oContext.m_sResolvedPath = sResolvedPath;
+  oContext.m_sExtension = pEntry->m_sExtension;
+  oContext.m_pAssetManager = this;
+
+  bool bUploadOk = true;
+  if (pEntry->m_pLoader != nullptr)
+  {
+    bUploadOk = pEntry->m_pLoader->FinalizeUpload(oContext, _rNewAsset);
+  }
+
+  if (bUploadOk && pStorage->m_pfncUploadCallback != nullptr)
+  {
+    bUploadOk = pStorage->m_pfncUploadCallback(oContext, _rNewAsset, pStorage->m_pUploadUserData);
+  }
+
+  if (!bUploadOk)
+  {
+    if (pEntry->m_pLoader != nullptr)
+    {
+      pEntry->m_pLoader->Unload(_rNewAsset);
+    }
+    return false;
+  }
+
+  if (pEntry->m_pLoader != nullptr)
+  {
+    pEntry->m_pLoader->OnBeforeHotSwap(pEntry->m_oAsset, _rNewAsset);
+  }
+
+  TAsset oPreviousAsset = std::move(pEntry->m_oAsset);
+  pEntry->m_oAsset = std::move(_rNewAsset);
+
+  if (pEntry->m_pLoader != nullptr)
+  {
+    pEntry->m_pLoader->Unload(oPreviousAsset);
+  }
+
+  return true;
+}
+
+template <typename TAsset,
+          std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>>
+bool CAssetManager::TrySwapLoadedAsset(
+    AssetHandle<TAsset> _hAsset,
+    TAsset&& _rNewAsset) noexcept
+{
+  return TrySwapLoadedAsset<typename AssetHandleTraits<TAsset>::TagType, TAsset>(
+      _hAsset,
+      std::move(_rNewAsset));
 }
 
 template <typename TTag, typename TAsset>

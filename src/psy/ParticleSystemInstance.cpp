@@ -36,6 +36,7 @@ CParticleSystemInstance::CParticleSystemInstance(CParticleSystemInstance&& _roOt
   , m_oWorldBounds(_roOther.m_oWorldBounds)
   , m_pAsset(_roOther.m_pAsset)
   , m_hAsset(_roOther.m_hAsset)
+  , m_uBoundAssetVersion(_roOther.m_uBoundAssetVersion)
   , m_oClock(_roOther.m_oClock)
   , m_oBlackboard(_roOther.m_oBlackboard)
   , m_vctSets(std::move(_roOther.m_vctSets))
@@ -61,6 +62,7 @@ CParticleSystemInstance::CParticleSystemInstance(CParticleSystemInstance&& _roOt
 
   _roOther.m_pAsset = nullptr;
   _roOther.m_hAsset = {};
+  _roOther.m_uBoundAssetVersion = 0u;
   _roOther.m_eState = EPlaybackState::Stopped;
   _roOther.m_bWasStoppingBeforePause = false;
   _roOther.m_bAutoDestroy = false;
@@ -88,6 +90,7 @@ CParticleSystemInstance& CParticleSystemInstance::operator=(CParticleSystemInsta
   m_oWorldBounds = _roOther.m_oWorldBounds;
   m_pAsset = _roOther.m_pAsset;
   m_hAsset = _roOther.m_hAsset;
+  m_uBoundAssetVersion = _roOther.m_uBoundAssetVersion;
   m_oClock = _roOther.m_oClock;
   m_oBlackboard = _roOther.m_oBlackboard;
   m_vctSets = std::move(_roOther.m_vctSets);
@@ -113,6 +116,7 @@ CParticleSystemInstance& CParticleSystemInstance::operator=(CParticleSystemInsta
 
   _roOther.m_pAsset = nullptr;
   _roOther.m_hAsset = {};
+  _roOther.m_uBoundAssetVersion = 0u;
   _roOther.m_eState = EPlaybackState::Stopped;
   _roOther.m_bWasStoppingBeforePause = false;
   _roOther.m_bAutoDestroy = false;
@@ -129,7 +133,7 @@ CParticleSystemInstance& CParticleSystemInstance::operator=(CParticleSystemInsta
 
 bool CParticleSystemInstance::CanReuseAllocatedSets(const CParticleSystemAsset& _roAsset) const noexcept
 {
-  if (m_pAsset != &_roAsset)
+  if ((m_pAsset != &_roAsset) || (m_uBoundAssetVersion != _roAsset.GetContentVersion()))
   {
     return false;
   }
@@ -179,6 +183,7 @@ bool CParticleSystemInstance::Initialize(
   if (CanReuseAllocatedSets(_roAsset))
   {
     m_hAsset = _hAsset;
+    m_uBoundAssetVersion = _roAsset.GetContentVersion();
     m_uInstanceSeed = _uSeed;
     m_oClock.Configure(_roAsset.GetConfig().m_oClockConfig);
     m_oBlackboard.Clear();
@@ -231,6 +236,7 @@ bool CParticleSystemInstance::Initialize(
 
   m_pAsset = &_roAsset;
   m_hAsset = _hAsset;
+  m_uBoundAssetVersion = _roAsset.GetContentVersion();
   m_uInstanceSeed = _uSeed;
   m_oClock.Configure(_roAsset.GetConfig().m_oClockConfig);
   m_oBlackboard.Clear();
@@ -258,6 +264,7 @@ void CParticleSystemInstance::Shutdown() noexcept
 
   m_pAsset = nullptr;
   m_hAsset = {};
+  m_uBoundAssetVersion = 0u;
   m_oClock.Reset();
   m_oBlackboard.Clear();
   m_oBlackboard.SetParent(nullptr);
@@ -277,6 +284,78 @@ void CParticleSystemInstance::Shutdown() noexcept
   m_bAutoDestroy = false;
   m_bWarmupPending = false;
   m_bHasPrevTransform = false;
+}
+
+bool CParticleSystemInstance::SyncWithAsset(
+    const CParticleSystemAsset& _roAsset,
+    bool _bPreservePlaybackState) noexcept
+{
+  if (!_roAsset.Validate())
+  {
+    return false;
+  }
+
+  if ((m_pAsset == &_roAsset) && (m_uBoundAssetVersion == _roAsset.GetContentVersion()))
+  {
+    return true;
+  }
+
+  const uint64_t uSavedSeed = m_uInstanceSeed;
+  const ParticleSystemAssetHandle hSavedHandle = m_hAsset;
+  const core::math::Mat4 m4SavedPrevTransform = m_m4PrevWorldTransform;
+  const core::math::Mat4 m4SavedCurrTransform = m_m4CurrWorldTransform;
+  const core::math::Vec3 v3SavedVelocity = m_v3WorldVelocity;
+  const bool bSavedHasPrevTransform = m_bHasPrevTransform;
+  const bool bSavedAutoDestroy = m_bAutoDestroy;
+  const EPlaybackState eSavedState = m_eState;
+  const bool bWasPlayingOrStopping =
+      (eSavedState == EPlaybackState::Playing) || (eSavedState == EPlaybackState::Stopping);
+  const bool bWasPaused = (eSavedState == EPlaybackState::Paused);
+
+  if (!Initialize(_roAsset, uSavedSeed, hSavedHandle))
+  {
+    return false;
+  }
+
+  m_m4PrevWorldTransform = m4SavedPrevTransform;
+  m_m4CurrWorldTransform = m4SavedCurrTransform;
+  m_v3WorldVelocity = v3SavedVelocity;
+  m_bHasPrevTransform = bSavedHasPrevTransform;
+  m_bAutoDestroy = bSavedAutoDestroy;
+
+  const core::math::Vec3 v3Origin = m_m4CurrWorldTransform.TransformPoint(core::math::Vec3::Zero());
+  for (uint32_t uIdx = 0u; uIdx < static_cast<uint32_t>(m_vctSets.size()); ++uIdx)
+  {
+    SParticleSetRuntimeState& roSet = m_vctSets[uIdx];
+    const SParticleSetAssetDesc* pDesc = m_pAsset->GetSet(uIdx);
+    const float fPad = (pDesc != nullptr) ? pDesc->m_fBoundsPadding : 0.0f;
+    if ((pDesc != nullptr) && (pDesc->m_eBoundsMode == EBoundsMode::Fixed))
+    {
+      roSet.m_oLocalBounds = pDesc->m_oFixedLocalBounds;
+      roSet.m_oWorldBounds = pDesc->m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
+    }
+    else
+    {
+      roSet.m_oLocalBounds = MakeOriginFallbackBounds(core::math::Vec3::Zero(), fPad);
+      roSet.m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, fPad);
+    }
+  }
+  RecomputeSystemWorldBounds();
+
+  if (_bPreservePlaybackState)
+  {
+    if (bWasPlayingOrStopping)
+    {
+      Play();
+    }
+    else if (bWasPaused)
+    {
+      Play();
+      Pause();
+    }
+  }
+
+  return true;
 }
 
 void CParticleSystemInstance::ResetForReuse(uint64_t _uNewSeed, bool _bAutoDestroy) noexcept

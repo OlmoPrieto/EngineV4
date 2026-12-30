@@ -43,6 +43,14 @@ public:
     return true;
   }
 
+  // Optional main-thread hook invoked right before an in-place hot-reload swap replaces _rOldAsset
+  // with _rNewAsset (e.g. to carry over and increment monotonic content versions).
+  virtual void OnBeforeHotSwap(TAsset& _rOldAsset, TAsset& _rNewAsset) noexcept
+  {
+    (void)_rOldAsset;
+    (void)_rNewAsset;
+  }
+
   // Optional deterministic cleanup hook invoked right before an asset is removed from its pool.
   virtual void Unload(TAsset& _rAsset) noexcept
   {

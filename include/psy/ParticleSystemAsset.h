@@ -1,14 +1,17 @@
 #pragma once
 
+#include "assets/AssetTypes.h"
 #include "core/math/AABB.h"
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
+#include "core/math/Vec4.h"
 #include "psy/ChannelStore.h"
 #include "psy/DataProvider.h"
 #include "psy/EventRingBuffer.h"
 #include "psy/ParticleStorage.h"
 #include "psy/Pcg32.h"
 #include "psy/PsyClock.h"
+#include "psy/PsyLut.h"
 #include "psy/PsyTypes.h"
 #include "psy/TransientBuffer.h"
 #include "psy/VfxBlackboard.h"
@@ -16,6 +19,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace psy
@@ -25,8 +30,66 @@ namespace psy
 using ParticleSystemAssetHandle = scene::ParticleEffectHandle;
 using ParticleSystemInstanceHandle = scene::ParticleEmitterHandle;
 
+inline constexpr uint32_t kPsySchemaVersion = 1u;
 inline constexpr uint32_t kMaxParticleSetsPerSystem = 32u;
 inline constexpr uint16_t kInvalidSetIndex = 0xFFFFu;
+inline constexpr uint16_t kInvalidModuleIndex = 0xFFFFu;
+
+// Declarative pipeline stage of a module authored in a .psy JSON document.
+enum class EPsyModuleStage : uint8_t
+{
+  Emitter = 0u,
+  Initializer = 1u,
+  Updater = 2u,
+  Render = 3u
+};
+
+// Named scalar curve LUT owned by a CParticleSystemAsset (pre-baked on load).
+struct SNamedCurveLut
+{
+  std::string m_sName;
+  CCurveLut m_oLut{};
+};
+
+// Named linear HDR RGBA color gradient LUT owned by a CParticleSystemAsset (pre-baked on load).
+struct SNamedColorGradientLut
+{
+  std::string m_sName;
+  CColorGradientLut m_oLut{};
+};
+
+// Generic scalar/vector parameter parsed from a declarative .psy module (zero nlohmann::json leakage).
+struct SPsyModuleParam
+{
+  std::string m_sName;
+  core::math::Vec4 m_v4Value = core::math::Vec4::Zero();
+  uint8_t m_uComponentCount = 1u;
+};
+
+// Cold-path declarative module descriptor parsed from .psy JSON for F6-02a/b/c and F6-03 binding.
+struct SPsyModuleDesc
+{
+  EPsyModuleStage m_eStage = EPsyModuleStage::Updater;
+  std::string m_sType;
+  std::string m_sTargetChannel;
+  std::string m_sLutName;
+  std::string m_sExpression;
+  std::vector<SPsyModuleParam> m_vctParams{};
+};
+
+// Expression declared in a .psy asset; source is preserved and m_vctBytecode is populated by the
+// extensible F6-02c compiler hook during load/reload.
+struct SPsyExpressionRecord
+{
+  std::string m_sName;
+  std::string m_sSource;
+  std::string m_sTargetChannel;
+  uint16_t m_uSetIndex = kInvalidSetIndex;
+  uint16_t m_uModuleIndex = kInvalidModuleIndex;
+  EPsyModuleStage m_eStage = EPsyModuleStage::Updater;
+  bool m_bCompiled = false;
+  std::vector<uint8_t> m_vctBytecode{};
+};
 
 // Coordinate space in which Particle.Pos and Particle.Vel live inside a ParticleSet's CChannelStore.
 enum class ESimulationSpace : uint8_t
@@ -190,6 +253,7 @@ struct SParticleRenderBinding
 // Immutable authoring descriptor for one ParticleSet inside a CParticleSystemAsset.
 struct SParticleSetAssetDesc
 {
+  std::string m_sName;
   uint32_t m_uMaxParticles = 64u;
   uint32_t m_uEventBufferCapacity = 0u;
   ECompactionMode m_eCompactionMode = ECompactionMode::OverwriteAndPop;
@@ -227,6 +291,7 @@ struct SParticleSetAssetDesc
   uint32_t m_uChannelCount = 0u;
 
   // Ordered module pipelines declared in the .psy asset (read-only during runtime simulation).
+  std::vector<SPsyModuleDesc> m_vctDeclarativeModules{};
   std::vector<SParticleEmitterBinding> m_vctEmitters{};
   std::vector<SParticleModuleBinding> m_vctInitializers{};
   std::vector<SParticleModuleBinding> m_vctUpdaters{};
@@ -266,6 +331,51 @@ class CParticleSystemAsset
 public:
   CParticleSystemAsset() noexcept = default;
   ~CParticleSystemAsset() noexcept = default;
+
+  // Resets the asset back to a clean default empty state (m_uSchemaVersion = 1, m_uContentVersion = 1).
+  void Reset() noexcept;
+
+  void SetSchemaVersion(uint32_t _uSchemaVersion) noexcept
+  {
+    m_uSchemaVersion = _uSchemaVersion;
+  }
+
+  [[nodiscard]] uint32_t GetSchemaVersion() const noexcept
+  {
+    return m_uSchemaVersion;
+  }
+
+  // Monotonic content version incremented on every successful hot-reload swap so live
+  // CParticleSystemInstances can detect layout/definition updates and safely re-bind.
+  [[nodiscard]] uint32_t GetContentVersion() const noexcept
+  {
+    return m_uContentVersion;
+  }
+
+  void SetContentVersion(uint32_t _uContentVersion) noexcept
+  {
+    m_uContentVersion = (_uContentVersion != 0u) ? _uContentVersion : 1u;
+  }
+
+  uint32_t BumpContentVersion() noexcept
+  {
+    ++m_uContentVersion;
+    if (m_uContentVersion == 0u)
+    {
+      m_uContentVersion = 1u;
+    }
+    return m_uContentVersion;
+  }
+
+  void SetName(std::string_view _svName)
+  {
+    m_sName.assign(_svName.begin(), _svName.end());
+  }
+
+  [[nodiscard]] std::string_view GetName() const noexcept
+  {
+    return m_sName;
+  }
 
   void SetConfig(const SParticleSystemConfig& _roConfig) noexcept
   {
@@ -311,18 +421,66 @@ public:
     return m_vctSets.data();
   }
 
-  //Resolves effective simulation space for set _uSetIndex (respecting m_bOverrideSimulationSpace).
+  // Pre-baked scalar curve LUT table owned by this asset.
+  uint32_t AddCurveLut(std::string_view _svName, const CCurveLut& _roLut);
+  [[nodiscard]] const CCurveLut* FindCurveLut(std::string_view _svName) const noexcept;
+  [[nodiscard]] const std::vector<SNamedCurveLut>& GetCurveLuts() const noexcept
+  {
+    return m_vctCurves;
+  }
+  void ClearCurveLuts() noexcept
+  {
+    m_vctCurves.clear();
+  }
+
+  // Pre-baked linear HDR RGBA color gradient LUT table owned by this asset.
+  uint32_t AddColorGradientLut(std::string_view _svName, const CColorGradientLut& _roLut);
+  [[nodiscard]] const CColorGradientLut* FindColorGradientLut(std::string_view _svName) const noexcept;
+  [[nodiscard]] const std::vector<SNamedColorGradientLut>& GetColorGradientLuts() const noexcept
+  {
+    return m_vctColorGradients;
+  }
+  void ClearColorGradientLuts() noexcept
+  {
+    m_vctColorGradients.clear();
+  }
+
+  // Expression declarations extracted from .psy (compiled via F6-02c hook when bound).
+  uint32_t AddExpression(SPsyExpressionRecord _oRecord);
+  [[nodiscard]] const std::vector<SPsyExpressionRecord>& GetExpressions() const noexcept
+  {
+    return m_vctExpressions;
+  }
+  [[nodiscard]] std::vector<SPsyExpressionRecord>& GetMutableExpressions() noexcept
+  {
+    return m_vctExpressions;
+  }
+  void ClearExpressions() noexcept
+  {
+    m_vctExpressions.clear();
+  }
+
+  // Resolves effective simulation space for set _uSetIndex (respecting m_bOverrideSimulationSpace).
   [[nodiscard]] ESimulationSpace ResolveSetSimulationSpace(uint32_t _uSetIndex) const noexcept;
 
   // Validates durations, chunk sizes, channel IDs against m_oChannelRegistry, and event source set indices.
   [[nodiscard]] bool Validate() const noexcept;
 
 private:
+  uint32_t m_uSchemaVersion = kPsySchemaVersion;
+  uint32_t m_uContentVersion = 1u;
+  std::string m_sName;
   SParticleSystemConfig m_oConfig{};
   CChannelRegistry m_oChannelRegistry{};
   std::vector<SParticleSetAssetDesc> m_vctSets{};
+  std::vector<SNamedCurveLut> m_vctCurves{};
+  std::vector<SNamedColorGradientLut> m_vctColorGradients{};
+  std::vector<SPsyExpressionRecord> m_vctExpressions{};
 };
 
 using ParticleSystemAsset = CParticleSystemAsset;
 
 } // namespace psy
+
+// Binds psy::CParticleSystemAsset directly to scene::ParticleEffectHandle (scene::ParticleEffectTag).
+ASSETS_BIND_HANDLE_TAG(psy::CParticleSystemAsset, scene::ParticleEffectTag)

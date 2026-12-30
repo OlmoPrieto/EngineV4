@@ -228,6 +228,9 @@ add_library(engine_core STATIC
   src/psy/ParticleSystemPool.cpp
   src/psy/Pcg32.cpp
   src/psy/PsyClock.cpp
+  src/psy/PsyHotReloader.cpp
+  src/psy/PsyLoader.cpp
+  src/psy/PsyLut.cpp
   src/psy/VfxBlackboard.cpp
   src/render/FrustumCuller.cpp
   src/render/SkinningSystem.cpp
@@ -439,6 +442,7 @@ if(ENGINE_BUILD_TESTS)
   # PSY Particle System tests
   engine_add_test(test_psy_core         F6_01a_PsyCore_tests         tests/psy/PsyCoreTests.cpp)
   engine_add_test(test_psy_lifecycle    F6_01b_PsyLifecycle_tests    tests/psy/PsyLifecycleTests.cpp)
+  engine_add_test(test_psy_loader       F6_01c_PsyLoader_tests       tests/psy/PsyLoaderTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)

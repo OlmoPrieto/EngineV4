@@ -115,14 +115,34 @@ public:
   CParticleSystemInstance& operator=(CParticleSystemInstance&& _roOther) noexcept;
 
   // Allocates per-set SoA slabs and double event buffers for _roAsset (or reuses existing slabs with 0 allocations
-  // if already initialized for &_roAsset with matching set count and capacities). Leaves state in Stopped.
+  // if already initialized for &_roAsset with matching contentVersion, set count, and capacities).
+  // Leaves state in Stopped and records m_uBoundAssetVersion = _roAsset.GetContentVersion().
   [[nodiscard]] bool Initialize(
       const CParticleSystemAsset& _roAsset,
       uint64_t _uSeed = kDefaultPcg32Seed,
       ParticleSystemAssetHandle _hAsset = {}) noexcept;
 
-  // Releases all owned SoA and event slabs and detaches from the asset.
+  // Releases all owned SoA and event slabs and detaches from the asset (resets m_uBoundAssetVersion = 0).
   void Shutdown() noexcept;
+
+  // Hot-reload synchronization: compares m_uBoundAssetVersion against _roAsset.GetContentVersion().
+  // If unchanged and already bound to &_roAsset, returns true immediately with 0 allocations.
+  // If the asset contentVersion changed (hot-reload swap), safely re-initializes per-set CChannelStore
+  // and CEventRingBuffer slabs preserving m_uInstanceSeed, m_hAsset, transform, and m_bAutoDestroy.
+  // When _bPreservePlaybackState is true and the instance was Playing/Stopping, restarts playback cleanly.
+  [[nodiscard]] bool SyncWithAsset(
+      const CParticleSystemAsset& _roAsset,
+      bool _bPreservePlaybackState = true) noexcept;
+
+  [[nodiscard]] uint32_t GetBoundAssetVersion() const noexcept
+  {
+    return m_uBoundAssetVersion;
+  }
+
+  [[nodiscard]] bool NeedsAssetSync(const CParticleSystemAsset& _roAsset) const noexcept
+  {
+    return (m_pAsset != &_roAsset) || (m_uBoundAssetVersion != _roAsset.GetContentVersion());
+  }
 
   // Fast pool-recycle reset for an already-initialized instance of the same asset (zero heap allocations).
   void ResetForReuse(uint64_t _uNewSeed, bool _bAutoDestroy = false) noexcept;
@@ -331,6 +351,7 @@ private:
 
   const CParticleSystemAsset* m_pAsset = nullptr;
   ParticleSystemAssetHandle m_hAsset{};
+  uint32_t m_uBoundAssetVersion = 0u;
 
   CPsyClock m_oClock{};
   CVfxBlackboard m_oBlackboard{};
