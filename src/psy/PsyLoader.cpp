@@ -998,7 +998,18 @@ void AddDiagnostic(
     oParam.m_sName = it.key();
 
     const Json& roVal = it.value();
-    if (roVal.is_number() && !roVal.is_boolean())
+    if (roVal.is_boolean())
+    {
+      oParam.m_v4Value = core::math::Vec4(roVal.get<bool>() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+      oParam.m_uComponentCount = 1u;
+    }
+    else if (roVal.is_string())
+    {
+      oParam.m_bIsString = true;
+      oParam.m_sStringValue = roVal.get_ref<const std::string&>();
+      oParam.m_uComponentCount = 0u;
+    }
+    else if (roVal.is_number())
     {
       float fX = 0.0f;
       if (!ReadFiniteFloat(roVal, sParamPath, 0.0f, 0.0f, false, false, false, fX, _roResult))
@@ -1008,9 +1019,9 @@ void AddDiagnostic(
       oParam.m_v4Value = core::math::Vec4(fX, 0.0f, 0.0f, 0.0f);
       oParam.m_uComponentCount = 1u;
     }
-    else if (roVal.is_array() && (roVal.size() >= 1u) && (roVal.size() <= 4u))
+    else if (roVal.is_array() && (roVal.size() >= 1u) && (roVal.size() <= 8u))
     {
-      float afComps[4]{0.0f, 0.0f, 0.0f, 0.0f};
+      float afComps[8]{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
       for (size_t uComp = 0u; uComp < roVal.size(); ++uComp)
       {
         if (!ReadFiniteFloat(
@@ -1028,11 +1039,15 @@ void AddDiagnostic(
         }
       }
       oParam.m_v4Value = core::math::Vec4(afComps[0], afComps[1], afComps[2], afComps[3]);
+      oParam.m_afExtraValues[0] = afComps[4];
+      oParam.m_afExtraValues[1] = afComps[5];
+      oParam.m_afExtraValues[2] = afComps[6];
+      oParam.m_afExtraValues[3] = afComps[7];
       oParam.m_uComponentCount = static_cast<uint8_t>(roVal.size());
     }
     else
     {
-      AddDiagnostic(_roResult, sParamPath, "Module param must be a finite number or array of 1..4 finite numbers.");
+      AddDiagnostic(_roResult, sParamPath, "Module param must be a finite number, boolean, string, or array of 1..8 finite numbers.");
       return false;
     }
 

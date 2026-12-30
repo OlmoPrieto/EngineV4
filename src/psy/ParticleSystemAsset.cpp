@@ -224,14 +224,20 @@ uint32_t CParticleSystemAsset::AddCurveLut(std::string_view _svName, const CCurv
 
 const CCurveLut* CParticleSystemAsset::FindCurveLut(std::string_view _svName) const noexcept
 {
-  for (const SNamedCurveLut& roEntry : m_vctCurves)
+  const uint32_t uIdx = FindCurveLutIndex(_svName);
+  return (uIdx != kInvalidLutIndex) ? &m_vctCurves[uIdx].m_oLut : nullptr;
+}
+
+uint32_t CParticleSystemAsset::FindCurveLutIndex(std::string_view _svName) const noexcept
+{
+  for (uint32_t uIdx = 0u; uIdx < static_cast<uint32_t>(m_vctCurves.size()); ++uIdx)
   {
-    if (roEntry.m_sName == _svName)
+    if (m_vctCurves[uIdx].m_sName == _svName)
     {
-      return &roEntry.m_oLut;
+      return uIdx;
     }
   }
-  return nullptr;
+  return kInvalidLutIndex;
 }
 
 uint32_t CParticleSystemAsset::AddColorGradientLut(
@@ -256,14 +262,20 @@ uint32_t CParticleSystemAsset::AddColorGradientLut(
 
 const CColorGradientLut* CParticleSystemAsset::FindColorGradientLut(std::string_view _svName) const noexcept
 {
-  for (const SNamedColorGradientLut& roEntry : m_vctColorGradients)
+  const uint32_t uIdx = FindColorGradientLutIndex(_svName);
+  return (uIdx != kInvalidLutIndex) ? &m_vctColorGradients[uIdx].m_oLut : nullptr;
+}
+
+uint32_t CParticleSystemAsset::FindColorGradientLutIndex(std::string_view _svName) const noexcept
+{
+  for (uint32_t uIdx = 0u; uIdx < static_cast<uint32_t>(m_vctColorGradients.size()); ++uIdx)
   {
-    if (roEntry.m_sName == _svName)
+    if (m_vctColorGradients[uIdx].m_sName == _svName)
     {
-      return &roEntry.m_oLut;
+      return uIdx;
     }
   }
-  return nullptr;
+  return kInvalidLutIndex;
 }
 
 uint32_t CParticleSystemAsset::AddExpression(SPsyExpressionRecord _oRecord)

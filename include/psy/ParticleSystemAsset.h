@@ -91,12 +91,31 @@ struct SNamedColorGradientLut
   CColorGradientLut m_oLut{};
 };
 
-// Generic scalar/vector parameter parsed from a declarative .psy module (zero nlohmann::json leakage).
+// Generic scalar/vector/string parameter parsed from a declarative .psy module (zero nlohmann::json leakage).
 struct SPsyModuleParam
 {
   std::string m_sName;
   core::math::Vec4 m_v4Value = core::math::Vec4::Zero();
+  float m_afExtraValues[4]{0.0f, 0.0f, 0.0f, 0.0f};
   uint8_t m_uComponentCount = 1u;
+  bool m_bIsString = false;
+  std::string m_sStringValue{};
+
+  [[nodiscard]] float GetComponent(uint32_t _uIndex) const noexcept
+  {
+    switch (_uIndex)
+    {
+      case 0u: return m_v4Value.m_fX;
+      case 1u: return m_v4Value.m_fY;
+      case 2u: return m_v4Value.m_fZ;
+      case 3u: return m_v4Value.m_fW;
+      case 4u: return m_afExtraValues[0u];
+      case 5u: return m_afExtraValues[1u];
+      case 6u: return m_afExtraValues[2u];
+      case 7u: return m_afExtraValues[3u];
+      default: return 0.0f;
+    }
+  }
 };
 
 // Cold-path declarative module descriptor parsed from .psy JSON for F6-02a/b/c and F6-03 binding.
@@ -157,6 +176,8 @@ enum class EBoundsMode : uint8_t
   Fixed = 1u    // Uses pre-authored local AABB transformed to world space at O(1) cost.
 };
 
+class CParticleSystemAsset;
+
 // Unified chunk simulation context shared by Step 3 (Initializers on newborn spans)
 // and Step 5 (Updaters on active spans), matching PLAN_PSY.md §2 & §4.1.
 struct SParticleSimContext
@@ -177,6 +198,7 @@ struct SParticleSimContext
   uint32_t m_uSetIndex = 0u;
   uint32_t m_uChunkSize = kDefaultTransientChunkSize;
   ESimulationSpace m_eEffectiveSimSpace = ESimulationSpace::World;
+  const CParticleSystemAsset* m_pAsset = nullptr;
 };
 
 // RTTI-free chunk execution signature shared by Initializers and Updaters (zero virtuals, zero std::function).
@@ -463,8 +485,10 @@ public:
   }
 
   // Pre-baked scalar curve LUT table owned by this asset.
+  static constexpr uint32_t kInvalidLutIndex = 0xFFFFFFFFu;
   uint32_t AddCurveLut(std::string_view _svName, const CCurveLut& _roLut);
   [[nodiscard]] const CCurveLut* FindCurveLut(std::string_view _svName) const noexcept;
+  [[nodiscard]] uint32_t FindCurveLutIndex(std::string_view _svName) const noexcept;
   [[nodiscard]] const std::vector<SNamedCurveLut>& GetCurveLuts() const noexcept
   {
     return m_vctCurves;
@@ -477,6 +501,7 @@ public:
   // Pre-baked linear HDR RGBA color gradient LUT table owned by this asset.
   uint32_t AddColorGradientLut(std::string_view _svName, const CColorGradientLut& _roLut);
   [[nodiscard]] const CColorGradientLut* FindColorGradientLut(std::string_view _svName) const noexcept;
+  [[nodiscard]] uint32_t FindColorGradientLutIndex(std::string_view _svName) const noexcept;
   [[nodiscard]] const std::vector<SNamedColorGradientLut>& GetColorGradientLuts() const noexcept
   {
     return m_vctColorGradients;

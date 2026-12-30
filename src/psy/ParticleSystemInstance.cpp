@@ -1,5 +1,7 @@
 #include "psy/ParticleSystemInstance.h"
 
+#include "core/jobs/JobSystem.h"
+
 #include "core/math/Quat.h"
 #include "core/math/Vec4.h"
 #include "psy/PsyModules.h"
@@ -624,7 +626,8 @@ void CParticleSystemInstance::SwapEventBuffers() noexcept
 
 void CParticleSystemInstance::ExecuteWarmupIfPending(
     const IDataProvider& _roDataProvider,
-    SParticleTickStats& _roStats) noexcept
+    SParticleTickStats& _roStats,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
 {
   if (!m_bWarmupPending || (m_eState != EPlaybackState::Playing))
   {
@@ -640,20 +643,21 @@ void CParticleSystemInstance::ExecuteWarmupIfPending(
     {
       return;
     }
-    ExecuteSingleStep(oPlan.m_fStepDt, _roDataProvider, &_roStats);
+    ExecuteSingleStep(oPlan.m_fStepDt, _roDataProvider, &_roStats, _pJobSystem);
     ++_roStats.m_uWarmupStepsExecuted;
   }
 
   if ((oPlan.m_fRemainderDt > 0.0f) && (m_eState != EPlaybackState::Stopped))
   {
-    ExecuteSingleStep(oPlan.m_fRemainderDt, _roDataProvider, &_roStats);
+    ExecuteSingleStep(oPlan.m_fRemainderDt, _roDataProvider, &_roStats, _pJobSystem);
     ++_roStats.m_uWarmupStepsExecuted;
   }
 }
 
 SParticleTickStats CParticleSystemInstance::Tick(
     const SPsyFrameTime& _roFrameTime,
-    const IDataProvider* _pDataProvider) noexcept
+    const IDataProvider* _pDataProvider,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
 {
   SParticleTickStats oStats{};
 
@@ -669,7 +673,7 @@ SParticleTickStats CParticleSystemInstance::Tick(
   const IDataProvider& roProvider =
       (_pDataProvider != nullptr) ? *_pDataProvider : CNullDataProvider::GetDefault();
 
-  ExecuteWarmupIfPending(roProvider, oStats);
+  ExecuteWarmupIfPending(roProvider, oStats, _pJobSystem);
   if (m_eState == EPlaybackState::Stopped)
   {
     oStats.m_uTotalAlive = GetTotalAliveParticles();
@@ -688,7 +692,7 @@ SParticleTickStats CParticleSystemInstance::Tick(
     {
       break;
     }
-    ExecuteSingleStep(oClockRes.m_fStepDt, roProvider, &oStats);
+    ExecuteSingleStep(oClockRes.m_fStepDt, roProvider, &oStats, _pJobSystem);
   }
 
   if (oClockRes.m_uStepCount > 0u)
@@ -705,7 +709,8 @@ SParticleTickStats CParticleSystemInstance::Tick(
 void CParticleSystemInstance::ExecuteSingleStep(
     float _fStepDt,
     const IDataProvider& _roDataProvider,
-    SParticleTickStats* _pOutAccumStats) noexcept
+    SParticleTickStats* _pOutAccumStats,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
 {
   if ((m_pAsset == nullptr) ||
       (m_eState == EPlaybackState::Stopped) ||
@@ -766,11 +771,39 @@ void CParticleSystemInstance::ExecuteSingleStep(
     }
   }
 
-  // Execute deterministic 7-step simulation per ParticleSet.
+  // Execute deterministic 7-step simulation per ParticleSet (1 active ParticleSet per job when CJobSystem is supplied).
   const uint32_t uSetCount = static_cast<uint32_t>(m_vctSets.size());
-  for (uint32_t uSetIdx = 0u; uSetIdx < uSetCount; ++uSetIdx)
+  if ((_pJobSystem != nullptr) && _pJobSystem->IsInitialized() && (uSetCount > 1u))
   {
-    TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, roStats);
+    // Fixed stack array bounded by kMaxParticleSetsPerSystem (32): zero heap allocations, zero data races.
+    SParticleTickStats aoSetStats[kMaxParticleSetsPerSystem]{};
+    const uint32_t uClampedSets =
+        (uSetCount <= kMaxParticleSetsPerSystem) ? uSetCount : kMaxParticleSetsPerSystem;
+
+    _pJobSystem->ParallelFor(
+        uClampedSets,
+        1u,
+        [this, _fStepDt, &_roDataProvider, &aoSetStats](uint32_t _uBegin, uint32_t _uEnd) noexcept
+        {
+          for (uint32_t uSetIdx = _uBegin; uSetIdx < _uEnd; ++uSetIdx)
+          {
+            TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, aoSetStats[uSetIdx]);
+          }
+        });
+
+    for (uint32_t uSetIdx = 0u; uSetIdx < uClampedSets; ++uSetIdx)
+    {
+      roStats.m_uTotalSpawned += aoSetStats[uSetIdx].m_uTotalSpawned;
+      roStats.m_uTotalExpired += aoSetStats[uSetIdx].m_uTotalExpired;
+      roStats.m_uDeathEventsWritten += aoSetStats[uSetIdx].m_uDeathEventsWritten;
+    }
+  }
+  else
+  {
+    for (uint32_t uSetIdx = 0u; uSetIdx < uSetCount; ++uSetIdx)
+    {
+      TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, roStats);
+    }
   }
 
   if ((m_eState == EPlaybackState::Stopping) && (GetTotalOccupiedParticles() == 0u))
@@ -1041,7 +1074,8 @@ void CParticleSystemInstance::RunSetInitializers(
       roDesc.m_fDuration,
       _uSetIndex,
       roDesc.m_uSimChunkSize,
-      m_pAsset->ResolveSetSimulationSpace(_uSetIndex)};
+      m_pAsset->ResolveSetSimulationSpace(_uSetIndex),
+      m_pAsset};
 
   (void)ExecuteModulePipeline(
       roDesc.m_vctInitializers.data(),
@@ -1265,7 +1299,8 @@ void CParticleSystemInstance::RunSetUpdaters(
       roDesc.m_fDuration,
       _uSetIndex,
       roDesc.m_uSimChunkSize,
-      m_pAsset->ResolveSetSimulationSpace(_uSetIndex)};
+      m_pAsset->ResolveSetSimulationSpace(_uSetIndex),
+      m_pAsset};
 
   (void)ExecuteModulePipeline(
       roDesc.m_vctUpdaters.data(),

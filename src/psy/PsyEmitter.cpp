@@ -1,5 +1,7 @@
 #include "psy/PsyEmitter.h"
 
+#include "psy/PsySamplers.h"
+
 #include "core/math/MathCommon.h"
 #include "core/math/Quat.h"
 #include "core/math/Vec4.h"
@@ -909,7 +911,8 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
 
     for (const SPsyModuleDesc& roMod : pSet->m_vctDeclarativeModules)
     {
-      uTotalPayloadBytes += GetPayloadSizeForKind(ClassifyDeclarativeModule(roMod));
+      const size_t uBaseBytes = GetPayloadSizeForKind(ClassifyDeclarativeModule(roMod));
+      uTotalPayloadBytes += (uBaseBytes > 0u) ? uBaseBytes : detail::EstimateSamplerModulePayloadBytes(roMod);
     }
   }
 
@@ -1236,8 +1239,15 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
 
         case ERecognizedModuleKind::Unknown:
         default:
-          // Safely skip unrecognized/future declarative modules (F6-02b / F6-02c / F6-03).
+        {
+          bool bRecognizedSampler = false;
+          if (!detail::BindSamplerModule(_roAsset, *pSet, roMod, bRecognizedSampler))
+          {
+            return false;
+          }
+          (void)bRecognizedSampler;
           break;
+        }
       }
     }
   }

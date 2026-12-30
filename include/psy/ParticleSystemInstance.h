@@ -15,6 +15,11 @@
 #include <type_traits>
 #include <vector>
 
+namespace core::jobs
+{
+class CJobSystem;
+}
+
 namespace psy
 {
 
@@ -173,9 +178,12 @@ public:
   void Restart(bool _bResetRngToInitialSeed = true) noexcept;
 
   // Advances the simulation for one frame according to CPsyClock and executes 0..N deterministic 7-step ticks.
+  // When _pJobSystem is non-null and initialized, dispatches 1 active ParticleSet per job via ParallelFor
+  // with bit-for-bit deterministic parity against single-threaded execution (workerCount == 0).
   SParticleTickStats Tick(
       const SPsyFrameTime& _roFrameTime,
-      const IDataProvider* _pDataProvider = nullptr) noexcept;
+      const IDataProvider* _pDataProvider = nullptr,
+      core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
 
   // Explicit single-threaded sync point flipping writeBuffer -> readBuffer across all sets.
   void SwapEventBuffers() noexcept;
@@ -184,7 +192,8 @@ public:
   void ExecuteSingleStep(
       float _fStepDt,
       const IDataProvider& _roDataProvider,
-      SParticleTickStats* _pOutAccumStats = nullptr) noexcept;
+      SParticleTickStats* _pOutAccumStats = nullptr,
+      core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
 
   // Enqueues an extra manual burst of _uCount particles on _uSetIndex to fire on the next Step 2 emission pass.
   bool TriggerBurst(uint32_t _uSetIndex, uint32_t _uCount) noexcept;
@@ -322,7 +331,10 @@ private:
   void EnterStoppingOrStopped() noexcept;
   void KillAllSetsImmediate() noexcept;
   void KillSetImmediate(SParticleSetRuntimeState& _roSetState) noexcept;
-  void ExecuteWarmupIfPending(const IDataProvider& _roDataProvider, SParticleTickStats& _roStats) noexcept;
+  void ExecuteWarmupIfPending(
+      const IDataProvider& _roDataProvider,
+      SParticleTickStats& _roStats,
+      core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
   void TickSetSingleStep(
       uint32_t _uSetIndex,
       float _fStepDt,
