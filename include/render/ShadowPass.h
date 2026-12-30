@@ -261,6 +261,11 @@ namespace render
       return m_uLastFrameDrawCount;
     }
 
+    [[nodiscard]] std::uint64_t GetLastFrameTriangleCount() const noexcept
+    {
+      return m_uLastFrameTriangleCount;
+    }
+
   private:
     enum class EPipelineVariant : std::uint8_t
     {
@@ -287,6 +292,7 @@ namespace render
     std::vector<SShadowDrawItem> m_vctDrawItems;
 
     std::uint32_t m_uLastFrameDrawCount = 0u;
+    std::uint64_t m_uLastFrameTriangleCount = 0u;
     bool m_bShadowActive = false;
     bool m_bInitialized = false;
   };

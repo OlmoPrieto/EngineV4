@@ -363,6 +363,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/HierarchyPanel.cpp
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
+    src/editor/MetricsPanel.cpp
     src/editor/TransformGizmo.cpp
     src/render/core/RenderGraph.cpp
     src/render/core/AnimationDemo.cpp
@@ -444,6 +445,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_skinning               F5_02_Skinning_tests         tests/render/test_skinning.cpp)
   engine_add_test(test_frustum_culling        F5_03a_FrustumCulling_tests  tests/render/test_frustum_culling.cpp)
   engine_add_test(test_compressed_textures    F5_03b_CompressedTextures_tests tests/render/test_compressed_textures.cpp)
+  engine_add_test(test_metrics_panel          F5_03c_MetricsPanel_tests    tests/editor/test_metrics_panel.cpp)
   engine_add_test(test_debug_draw_and_capsule debug_draw_and_capsule_tests tests/render/test_debug_draw_and_capsule.cpp)
 
   foreach(_render_test
@@ -464,6 +466,7 @@ if(ENGINE_BUILD_TESTS)
     test_skinning
     test_frustum_culling
     test_compressed_textures
+    test_metrics_panel
     test_debug_draw_and_capsule
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)

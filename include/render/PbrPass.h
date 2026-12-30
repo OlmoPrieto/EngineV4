@@ -144,9 +144,24 @@ namespace render
       return m_uLastFrameDrawCount;
     }
 
+    [[nodiscard]] std::uint32_t GetLastFrameSubmittedDrawCount() const noexcept
+    {
+      return m_uLastFrameSubmittedDrawCount;
+    }
+
     [[nodiscard]] std::uint32_t GetLastFrameCulledDrawCount() const noexcept
     {
       return m_uLastFrameCulledDrawCount;
+    }
+
+    [[nodiscard]] std::uint64_t GetLastFrameTriangleCount() const noexcept
+    {
+      return m_uLastFrameTriangleCount;
+    }
+
+    [[nodiscard]] std::uint64_t GetLastFrameCulledTriangleCount() const noexcept
+    {
+      return m_uLastFrameCulledTriangleCount;
     }
 
     [[nodiscard]] const SGpuDirectionalShadowData &GetDirectionalShadowData() const noexcept
@@ -196,7 +211,10 @@ namespace render
     core::jobs::CJobSystem *m_pCullJobSystem = nullptr;
 
     std::uint32_t m_uLastFrameDrawCount = 0u;
+    std::uint32_t m_uLastFrameSubmittedDrawCount = 0u;
     std::uint32_t m_uLastFrameCulledDrawCount = 0u;
+    std::uint64_t m_uLastFrameTriangleCount = 0u;
+    std::uint64_t m_uLastFrameCulledTriangleCount = 0u;
     bool m_bFrustumCullingEnabled = false;
     bool m_bInitialized = false;
   };

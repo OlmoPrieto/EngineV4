@@ -1,6 +1,7 @@
 #include "core/jobs/JobSystem.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace core::jobs
 {
@@ -12,6 +13,14 @@ thread_local const CJobSystem* t_pOwner = nullptr;
 thread_local uint32_t t_uSlot = 0u;
 
 constexpr uint32_t kSpinsBeforeSleep = 64u;
+
+uint64_t SteadyNowNs() noexcept
+{
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+}
 } // namespace
 
 // ---------------------------------------------------------------------------------------
@@ -117,6 +126,8 @@ bool CJobSystem::Init(uint32_t uWorkerCount)
   m_bStop.store(false, std::memory_order_relaxed);
   m_uWakeEpoch.store(0u, std::memory_order_relaxed);
   m_uSleepers.store(0u, std::memory_order_relaxed);
+  m_aSlotStats = std::make_unique<SSlotStats[]>(uWorkerCount + 1u);
+  m_uLastSampleTimeNs = SteadyNowNs();
 
   if (uWorkerCount > 0u)
   {
@@ -164,7 +175,9 @@ void CJobSystem::Shutdown()
     m_aWorkers.reset();
     m_aQueues.reset();
   }
+  m_aSlotStats.reset();
   m_uWorkerCount = 0u;
+  m_uLastSampleTimeNs = 0u;
   m_bInitialized = false;
 }
 
@@ -175,13 +188,101 @@ uint32_t CJobSystem::CurrentThreadSlot() const noexcept
 
 void CJobSystem::RunJob(const SJob& oJob, uint32_t uThreadSlot) noexcept
 {
+  SSlotStats* pStats = (m_aSlotStats && uThreadSlot <= m_uWorkerCount) ? &m_aSlotStats[uThreadSlot] : nullptr;
+  uint64_t uStartNs = 0u;
+  if (pStats != nullptr)
+  {
+    pStats->m_uIsBusy.store(1u, std::memory_order_relaxed);
+    uStartNs = SteadyNowNs();
+  }
+
   oJob.m_pfnFunc(oJob.m_pData, uThreadSlot);
+
+  if (pStats != nullptr)
+  {
+    const uint64_t uEndNs = SteadyNowNs();
+    const uint64_t uElapsedNs = (uEndNs >= uStartNs) ? (uEndNs - uStartNs) : 0u;
+    pStats->m_uBusyTimeNs.fetch_add(uElapsedNs, std::memory_order_relaxed);
+    pStats->m_uJobsExecuted.fetch_add(1u, std::memory_order_relaxed);
+    pStats->m_uIsBusy.store(0u, std::memory_order_relaxed);
+  }
+
   if (oJob.m_pCounter != nullptr)
   {
-    // acq_rel: releases the job's writes to the waiter's acquire load in Wait()/IsDone().
+    // acq_rel: releases the job's writes (and stats updates) to the waiter's acquire load in Wait()/IsDone().
     // Must be the last access to the job's memory and to the counter.
     oJob.m_pCounter->m_iPending.fetch_sub(1, std::memory_order_acq_rel);
   }
+}
+
+void CJobSystem::SampleAndResetMetrics(SJobSystemMetrics& _rOutMetrics) noexcept
+{
+  const uint64_t uNowNs = SteadyNowNs();
+  const uint64_t uWindowNs = (uNowNs > m_uLastSampleTimeNs) ? (uNowNs - m_uLastSampleTimeNs) : 0u;
+  m_uLastSampleTimeNs = uNowNs;
+
+  _rOutMetrics.m_uWorkerCount = m_uWorkerCount;
+  _rOutMetrics.m_uActiveWorkerCount = 0u;
+  _rOutMetrics.m_uTotalJobsExecuted = 0u;
+  _rOutMetrics.m_uMainThreadJobsExecuted = 0u;
+  _rOutMetrics.m_fSampleWindowMs = static_cast<float>(static_cast<double>(uWindowNs) * 1e-6);
+  _rOutMetrics.m_fAverageOccupancyPercent = 0.0f;
+
+  if (!m_bInitialized || !m_aSlotStats)
+  {
+    _rOutMetrics.m_vctWorkers.clear();
+    return;
+  }
+
+  // Slot 0: external/main thread.
+  const uint64_t uMainJobs = m_aSlotStats[0].m_uJobsExecuted.exchange(0u, std::memory_order_relaxed);
+  (void)m_aSlotStats[0].m_uBusyTimeNs.exchange(0u, std::memory_order_relaxed);
+  _rOutMetrics.m_uMainThreadJobsExecuted = uMainJobs;
+  _rOutMetrics.m_uTotalJobsExecuted = uMainJobs;
+
+  _rOutMetrics.m_vctWorkers.resize(m_uWorkerCount);
+  double dOccupancySum = 0.0;
+  for (uint32_t uWorker = 0u; uWorker < m_uWorkerCount; ++uWorker)
+  {
+    SSlotStats& oStats = m_aSlotStats[uWorker + 1u];
+    const uint64_t uBusyNs = oStats.m_uBusyTimeNs.exchange(0u, std::memory_order_relaxed);
+    const uint64_t uJobs = oStats.m_uJobsExecuted.exchange(0u, std::memory_order_relaxed);
+    const bool bBusy = (oStats.m_uIsBusy.load(std::memory_order_relaxed) != 0u);
+
+    float fOccupancy = 0.0f;
+    if (uWindowNs > 0u)
+    {
+      const double dPct = (static_cast<double>(uBusyNs) / static_cast<double>(uWindowNs)) * 100.0;
+      fOccupancy = static_cast<float>(std::clamp(dPct, 0.0, 100.0));
+    }
+
+    SWorkerMetrics& oOut = _rOutMetrics.m_vctWorkers[uWorker];
+    oOut.m_uWorkerIndex = uWorker;
+    oOut.m_uJobsExecuted = uJobs;
+    oOut.m_fBusyTimeMs = static_cast<float>(static_cast<double>(uBusyNs) * 1e-6);
+    oOut.m_fOccupancyPercent = fOccupancy;
+    oOut.m_bCurrentlyBusy = bBusy;
+
+    _rOutMetrics.m_uTotalJobsExecuted += uJobs;
+    if (uJobs > 0u || bBusy)
+    {
+      ++_rOutMetrics.m_uActiveWorkerCount;
+    }
+    dOccupancySum += static_cast<double>(fOccupancy);
+  }
+
+  if (m_uWorkerCount > 0u)
+  {
+    _rOutMetrics.m_fAverageOccupancyPercent =
+        static_cast<float>(dOccupancySum / static_cast<double>(m_uWorkerCount));
+  }
+}
+
+SJobSystemMetrics CJobSystem::SampleAndResetMetrics() noexcept
+{
+  SJobSystemMetrics oMetrics;
+  SampleAndResetMetrics(oMetrics);
+  return oMetrics;
 }
 
 void CJobSystem::Submit(JobFunc pfnFunc, void* pData, SJobCounter* pCounter) noexcept
@@ -347,11 +448,26 @@ void CJobSystem::ParallelForRange(uint32_t uCount, uint32_t uBatchSize, RangeFun
   if (m_uWorkerCount == 0u || uBatches == 1u)
   {
     // Deterministic sequential path: ascending batches.
+    SSlotStats* pStats = (m_aSlotStats && uSlot <= m_uWorkerCount) ? &m_aSlotStats[uSlot] : nullptr;
+    uint64_t uStartNs = 0u;
+    if (pStats != nullptr)
+    {
+      pStats->m_uIsBusy.store(1u, std::memory_order_relaxed);
+      uStartNs = SteadyNowNs();
+    }
     for (uint32_t uBegin = 0u; uBegin < uCount;)
     {
       const uint32_t uEnd = static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(uBegin) + uBatch, uCount));
       pfnRange(pUser, uBegin, uEnd, uSlot);
       uBegin = uEnd;
+    }
+    if (pStats != nullptr)
+    {
+      const uint64_t uEndNs = SteadyNowNs();
+      const uint64_t uElapsedNs = (uEndNs >= uStartNs) ? (uEndNs - uStartNs) : 0u;
+      pStats->m_uBusyTimeNs.fetch_add(uElapsedNs, std::memory_order_relaxed);
+      pStats->m_uJobsExecuted.fetch_add(uBatches, std::memory_order_relaxed);
+      pStats->m_uIsBusy.store(0u, std::memory_order_relaxed);
     }
     return;
   }

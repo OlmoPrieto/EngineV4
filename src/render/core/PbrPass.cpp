@@ -486,7 +486,10 @@ namespace render
   void CPbrPass::Execute(IRenderDevice &oDevice)
   {
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameSubmittedDrawCount = static_cast<std::uint32_t>(m_vctDrawItems.size());
     m_uLastFrameCulledDrawCount = 0u;
+    m_uLastFrameTriangleCount = 0u;
+    m_uLastFrameCulledTriangleCount = 0u;
     if (!m_bInitialized || m_vctDrawItems.empty() || m_vctMaterials.empty())
       return;
 
@@ -612,6 +615,7 @@ namespace render
         if (uCullIdx != UINT32_MAX && !m_oFrustumCuller.IsVisible(uCullIdx))
         {
           ++m_uLastFrameCulledDrawCount;
+          m_uLastFrameCulledTriangleCount += static_cast<std::uint64_t>(rItem.m_uIndexCount / 3u);
           continue;
         }
       }
@@ -670,6 +674,7 @@ namespace render
       oDraw.baseVertex = rItem.m_iBaseVertex;
       oDevice.DrawIndexed(oDraw);
       ++m_uLastFrameDrawCount;
+      m_uLastFrameTriangleCount += static_cast<std::uint64_t>(rItem.m_uIndexCount / 3u);
     }
   }
 } // namespace render

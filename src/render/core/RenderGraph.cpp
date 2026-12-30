@@ -1,6 +1,8 @@
 #include "render/RenderGraph.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <queue>
 #include <utility>
 
@@ -448,10 +450,15 @@ namespace render
       }
     }
 
-    // 2. Execute passes in compiled topological order.
+    // 2. Execute passes in compiled topological order, recording per-pass CPU timings (F5-03c).
+    m_vctLastPassTimings.clear();
+    m_vctLastPassTimings.reserve(m_vctExecutionOrder.size());
+    const auto oGraphStart = std::chrono::steady_clock::now();
+
     const CRGPassContext oContext(*this);
     for (std::uint32_t uPassIndex : m_vctExecutionOrder)
     {
+      const auto oPassStart = std::chrono::steady_clock::now();
       const SPassNode &oPass = m_vctPasses[uPassIndex];
       if (!oPass.m_vctBarriers.empty())
         EmitBarriersForList(oDevice, oPass.m_vctBarriers);
@@ -469,10 +476,22 @@ namespace render
 
       if (bStartedPass)
         oDevice.EndRenderGraphPass();
+
+      const auto oPassEnd = std::chrono::steady_clock::now();
+      SRGPassTiming oTiming{};
+      oTiming.m_uPassIndex = uPassIndex;
+      oTiming.m_fCpuTimeMs = std::chrono::duration<float, std::milli>(oPassEnd - oPassStart).count();
+      const char *pName = oPass.m_pName ? oPass.m_pName : "UnnamedPass";
+      std::strncpy(oTiming.m_acPassName, pName, SRGPassTiming::kMaxPassNameLength - 1u);
+      oTiming.m_acPassName[SRGPassTiming::kMaxPassNameLength - 1u] = '\0';
+      m_vctLastPassTimings.push_back(oTiming);
     }
 
     if (!m_vctFinalBarriers.empty())
       EmitBarriersForList(oDevice, m_vctFinalBarriers);
+
+    const auto oGraphEnd = std::chrono::steady_clock::now();
+    m_fLastTotalExecuteMs = std::chrono::duration<float, std::milli>(oGraphEnd - oGraphStart).count();
 
     return true;
   }

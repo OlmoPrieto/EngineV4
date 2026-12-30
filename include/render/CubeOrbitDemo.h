@@ -9,6 +9,7 @@
 #include "editor/InspectorPanel.h"
 #include "editor/MaterialEditorContext.h"
 #include "editor/MaterialEditorPanel.h"
+#include "editor/MetricsPanel.h"
 #include "editor/TransformGizmo.h"
 #include "physics/CapsuleController.h"
 #include "physics/PhysicsWorld.h"
@@ -182,6 +183,10 @@ namespace render
     {
       return m_oTransformGizmo;
     }
+    const editor::CMetricsPanel &GetMetricsPanel() const noexcept
+    {
+      return m_oMetricsPanel;
+    }
     bool UsesMaterialPipeline() const noexcept
     {
       return m_bUseMaterialPipeline;
@@ -240,6 +245,7 @@ namespace render
     editor::CHierarchyPanel m_oHierarchyPanel;
     editor::CInspectorPanel m_oInspectorPanel;
     editor::CMaterialEditorPanel m_oMaterialEditorPanel;
+    editor::CMetricsPanel m_oMetricsPanel;
     editor::CTransformGizmoState m_oGizmoState;
     editor::CTransformGizmo m_oTransformGizmo;
     Shader m_oShader{};

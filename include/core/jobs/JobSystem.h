@@ -6,6 +6,7 @@
 #include <memory>
 #include <thread>
 #include <type_traits>
+#include <vector>
 
 namespace core::jobs
 {
@@ -38,6 +39,28 @@ struct SJob
   JobFunc m_pfnFunc = nullptr;
   void* m_pData = nullptr;
   SJobCounter* m_pCounter = nullptr;
+};
+
+// Per-worker execution & occupancy snapshot sampled over a frame/window (F5-03c).
+struct SWorkerMetrics
+{
+  uint32_t m_uWorkerIndex = 0u;
+  uint64_t m_uJobsExecuted = 0u;
+  float m_fBusyTimeMs = 0.0f;
+  float m_fOccupancyPercent = 0.0f;
+  bool m_bCurrentlyBusy = false;
+};
+
+// Aggregated CJobSystem telemetry snapshot sampled over a frame/window (F5-03c).
+struct SJobSystemMetrics
+{
+  uint32_t m_uWorkerCount = 0u;
+  uint32_t m_uActiveWorkerCount = 0u;
+  uint64_t m_uTotalJobsExecuted = 0u;
+  uint64_t m_uMainThreadJobsExecuted = 0u;
+  float m_fSampleWindowMs = 0.0f;
+  float m_fAverageOccupancyPercent = 0.0f;
+  std::vector<SWorkerMetrics> m_vctWorkers;
 };
 
 // Fixed-capacity bounded MPMC ring (Vyukov). Every slot carries its own sequence number:
@@ -106,6 +129,12 @@ public:
   // Number of distinct thread slots a job may observe (workers + external).
   uint32_t ThreadSlotCount() const noexcept { return m_uWorkerCount + 1u; }
 
+  // Samples per-worker busy time, job counts, and occupancy percentage since the previous sample
+  // (or Init()), resetting the accumulated counters for the next window. Reuses _rOutMetrics.m_vctWorkers
+  // capacity to avoid per-frame allocations in steady state.
+  void SampleAndResetMetrics(SJobSystemMetrics& _rOutMetrics) noexcept;
+  [[nodiscard]] SJobSystemMetrics SampleAndResetMetrics() noexcept;
+
   // Enqueue a job. pCounter (optional) is incremented now and decremented after the job ran.
   void Submit(JobFunc pfnFunc, void* pData, SJobCounter* pCounter) noexcept;
 
@@ -139,8 +168,15 @@ public:
 private:
   struct SParallelForContext;
 
+  struct alignas(kCacheLineSize) SSlotStats
+  {
+    std::atomic<uint64_t> m_uBusyTimeNs{0u};
+    std::atomic<uint64_t> m_uJobsExecuted{0u};
+    std::atomic<uint8_t> m_uIsBusy{0u};
+  };
+
   static void ParallelForPull(void* pData, uint32_t uThreadSlot);
-  static void RunJob(const SJob& oJob, uint32_t uThreadSlot) noexcept;
+  void RunJob(const SJob& oJob, uint32_t uThreadSlot) noexcept;
 
   void WorkerMain(uint32_t uWorkerIndex);
   // Pops one job (own queue first, then steal) and runs it. Returns false if none found.
@@ -150,8 +186,10 @@ private:
 
   std::unique_ptr<CJobQueue[]> m_aQueues;
   std::unique_ptr<std::thread[]> m_aWorkers;
+  std::unique_ptr<SSlotStats[]> m_aSlotStats;
   uint32_t m_uWorkerCount = 0u;
   bool m_bInitialized = false;
+  uint64_t m_uLastSampleTimeNs = 0u;
 
   alignas(kCacheLineSize) std::atomic<uint32_t> m_uWakeEpoch{0u};
   alignas(kCacheLineSize) std::atomic<uint32_t> m_uSleepers{0u};

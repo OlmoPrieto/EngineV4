@@ -374,6 +374,7 @@ namespace render
     m_pSkinningMatrices = nullptr;
     m_uSkinningMatrixCount = 0u;
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameTriangleCount = 0u;
     m_bShadowActive = false;
     m_bInitialized = true;
     RebuildGpuShadowData();
@@ -418,6 +419,7 @@ namespace render
     m_m4LightViewProj = core::math::Mat4::Identity();
     m_oGpuShadowData = MakeDisabledDirectionalShadowData();
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameTriangleCount = 0u;
     m_bShadowActive = false;
     m_bInitialized = false;
   }
@@ -530,6 +532,7 @@ namespace render
   void CShadowDepthPass::Execute(IRenderDevice &oDevice)
   {
     m_uLastFrameDrawCount = 0u;
+    m_uLastFrameTriangleCount = 0u;
     if (!m_bInitialized || !m_bShadowActive || m_vctDrawItems.empty())
       return;
 
@@ -619,6 +622,7 @@ namespace render
       oDraw.baseVertex = rItem.m_iBaseVertex;
       oDevice.DrawIndexed(oDraw);
       ++m_uLastFrameDrawCount;
+      m_uLastFrameTriangleCount += static_cast<std::uint64_t>(rItem.m_uIndexCount / 3u);
     }
   }
 

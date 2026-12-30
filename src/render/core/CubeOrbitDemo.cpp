@@ -1089,6 +1089,7 @@ namespace render
       m_oHierarchyPanel.Draw(m_oRegistry, m_oEditorState);
       m_oInspectorPanel.Draw(m_oRegistry, m_oEditorState, "Inspector", &m_oMaterialContext);
       m_oMaterialEditorPanel.Draw(m_oMaterialContext, &m_oRegistry, &m_oEditorState);
+      m_oMetricsPanel.Draw("Metrics");
 
       if (m_bPhysicsDebugEnabled && ImGui::Begin("Physics Debug (F4-05b)"))
       {
@@ -1201,6 +1202,17 @@ namespace render
       pImGuiPass->EndFrameIfUnused();
     m_fLastRenderCpuMs =
         std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - oRenderStart).count();
+
+    if (bExecuted)
+    {
+      editor::SMetricsCollectorSources oSources{};
+      oSources.m_pRenderGraph = &m_oRenderGraph;
+      oSources.m_pDevice = &oDevice;
+      oSources.m_uExtraDrawCalls = m_uDrawCount;
+      oSources.m_uExtraTriangles = static_cast<std::uint64_t>(m_uIndexCount / 3u) * m_uDrawCount;
+      oSources.m_fDeltaSeconds = fDeltaSeconds;
+      m_oMetricsPanel.CollectAndRecord(oSources);
+    }
     return bExecuted;
   }
 #endif // ENGINEV4_ENABLE_IMGUI

@@ -81,6 +81,17 @@ namespace render
     EResourceState m_eAfter = EResourceState::Undefined;
   };
 
+  // Per-pass CPU execution timing captured during CRenderGraph::Execute() (F5-03c).
+  // Copies the pass name into a fixed buffer so timings remain valid across CRenderGraph::Reset().
+  struct SRGPassTiming
+  {
+    static constexpr std::uint32_t kMaxPassNameLength = 64u;
+
+    char m_acPassName[kMaxPassNameLength]{};
+    std::uint32_t m_uPassIndex = kInvalidRGPass;
+    float m_fCpuTimeMs = 0.0f;
+  };
+
   class CRenderGraph;
 
   // Read-only resource resolver passed to each pass's execute callback.
@@ -220,6 +231,17 @@ namespace render
     bool GetResourceLifetime(RGResourceHandle hResource, std::uint32_t &uOutFirstOrder,
                              std::uint32_t &uOutLastOrder) const noexcept;
 
+    // Last executed frame's per-pass CPU timings (persists across Reset() until next Execute()).
+    const std::vector<SRGPassTiming> &GetLastPassTimings() const noexcept
+    {
+      return m_vctLastPassTimings;
+    }
+
+    float GetLastTotalExecuteMs() const noexcept
+    {
+      return m_fLastTotalExecuteMs;
+    }
+
   private:
     friend class CRGPassBuilder;
     friend class CRGPassContext;
@@ -291,6 +313,8 @@ namespace render
     std::vector<RGCompiledBarrier> m_vctFinalBarriers;
     std::vector<STransientPoolEntry> m_vctTransientPool;
     std::vector<RGBarrierDesc> m_vctScratchBarriers;
+    std::vector<SRGPassTiming> m_vctLastPassTimings;
+    float m_fLastTotalExecuteMs = 0.0f;
     bool m_bCompiled = false;
   };
 
