@@ -1,10 +1,10 @@
 # Estado del Motor 3D
 
 - **Fase actual:** Fase 6 (Sistema de Partículas PSY)
-- **Siguiente tarea:** F6-01b
+- **Siguiente tarea:** F6-01c
 - **Estado:** EN PROGRESO (Fases 0, 1, 2, 3, 4 y 5 completas)
 - **Último Error:** Ninguno
-- **Notas para la siguiente sesión:** Completada `F6-01a` (`[arch: deep]` `[asan]`):
-  - Implementado el core de memoria SoA para PSY (`include/psy/PsyTypes.h`, `include/psy/Pcg32.h`, `include/psy/TransientBuffer.h`, `include/psy/ChannelStore.h`, `include/psy/ParticleStorage.h`, `src/psy/Pcg32.cpp`, `src/psy/ChannelStore.cpp`, `src/psy/ParticleStorage.cpp`) con `ChannelStore` alineado a 32/64B, `ParticleID`/`ribbonId` monótonos, PRNG PCG32 determinista, buffers *Transient* en pila L1 y compactación dual *Overwrite-and-Pop* / *Ring-Buffer* FIFO con iterador de 1–2 *spans*.
-  - Añadido `tests/psy/PsyCoreTests.cpp` registrado en `CMakeLists.txt` (`test_psy_core` / `F6_01a_PsyCore_tests`) y documentado en `docs/ARCHITECTURE.md`.
-  - Verificado con `cmake --build --preset debug && ctest --preset debug --output-on-failure` (38/38 passed) y `cmake --build --preset debug-asan --target test_psy_core && ctest --preset debug-asan -R "F6_01a_PsyCore_tests" -Q --output-on-failure --no-tests=error` (exit 0), 0 warnings nuevos en los archivos de la tarea.
+- **Notas para la siguiente sesión:** Completada `F6-01b` (`[arch: deep]` `[asan]`):
+  - Implementado el subsistema de ciclo de vida y ejecución de PSY (`include/psy/DataProvider.h`, `include/psy/PsyClock.h`, `include/psy/VfxBlackboard.h`, `include/psy/EventRingBuffer.h`, `include/psy/ParticleSystemAsset.h`, `include/psy/ParticleSystemInstance.h`, `include/psy/ParticleSystemPool.h` y sus `.cpp` en `src/psy/`): separación Asset/Instance, estados y `autoDestroy`, *pooling*, reloj anti *spiral of death* (`CPsyClock`), `CVfxBlackboard`/`IDataProvider`, `CEventRingBuffer` doble buffer *lock-free* y *tick* determinista de 7 pasos.
+  - Añadido `tests/psy/PsyLifecycleTests.cpp` registrado en `CMakeLists.txt` (`test_psy_lifecycle` / `F6_01b_PsyLifecycle_tests`).
+  - Verificado con `cmake --build --preset debug && ctest --preset debug -Q --output-on-failure` (100% passed) y `cmake --build --preset debug-asan --target test_psy_lifecycle && ctest --preset debug-asan -R "F6_01b_PsyLifecycle_tests" -Q --output-on-failure --no-tests=error` (100% passed, 0 fugas/errores en ASan), 0 warnings nuevos en los archivos de la tarea.
