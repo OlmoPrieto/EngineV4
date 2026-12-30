@@ -1,5 +1,6 @@
 #include "psy/PsyEmitter.h"
 
+#include "psy/PsyExpression.h"
 #include "psy/PsySamplers.h"
 
 #include "core/math/MathCommon.h"
@@ -912,7 +913,10 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
     for (const SPsyModuleDesc& roMod : pSet->m_vctDeclarativeModules)
     {
       const size_t uBaseBytes = GetPayloadSizeForKind(ClassifyDeclarativeModule(roMod));
-      uTotalPayloadBytes += (uBaseBytes > 0u) ? uBaseBytes : detail::EstimateSamplerModulePayloadBytes(roMod);
+      uTotalPayloadBytes += (uBaseBytes > 0u)
+                                ? uBaseBytes
+                                : (detail::EstimateSamplerModulePayloadBytes(roMod) +
+                                   detail::EstimateExpressionModulePayloadBytes(roMod));
     }
   }
 
@@ -937,8 +941,9 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
     pSet->m_vctInitializers.clear();
     pSet->m_vctUpdaters.clear();
 
-    for (const SPsyModuleDesc& roMod : pSet->m_vctDeclarativeModules)
+    for (uint32_t uModIdx = 0u; uModIdx < pSet->m_vctDeclarativeModules.size(); ++uModIdx)
     {
+      const SPsyModuleDesc& roMod = pSet->m_vctDeclarativeModules[uModIdx];
       const ERecognizedModuleKind eKind = ClassifyDeclarativeModule(roMod);
       switch (eKind)
       {
@@ -1240,6 +1245,21 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
         case ERecognizedModuleKind::Unknown:
         default:
         {
+          bool bRecognizedExpression = false;
+          if (!detail::BindExpressionModule(
+                  _roAsset,
+                  *pSet,
+                  static_cast<uint16_t>(uSetIdx),
+                  static_cast<uint16_t>(uModIdx),
+                  roMod,
+                  bRecognizedExpression))
+          {
+            return false;
+          }
+          if (bRecognizedExpression)
+          {
+            break;
+          }
           bool bRecognizedSampler = false;
           if (!detail::BindSamplerModule(_roAsset, *pSet, roMod, bRecognizedSampler))
           {

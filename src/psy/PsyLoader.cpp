@@ -1573,9 +1573,13 @@ void AddDiagnostic(
     {
       const std::string_view svField =
           roRecord.m_sName.empty() ? std::string_view("expressions") : std::string_view(roRecord.m_sName);
-      const std::string_view svReason =
-          oOut.m_sErrorReason.empty() ? std::string_view("Expression compilation failed.") : std::string_view(oOut.m_sErrorReason);
-      AddDiagnostic(_roResult, svField, svReason);
+      std::string sReason =
+          oOut.m_sErrorReason.empty() ? std::string("Expression compilation failed.") : oOut.m_sErrorReason;
+      if (oOut.m_uErrorOffset != 0xFFFFFFFFu)
+      {
+        sReason += " (offset " + std::to_string(oOut.m_uErrorOffset) + ")";
+      }
+      AddDiagnostic(_roResult, svField, sReason);
       return false;
     }
 

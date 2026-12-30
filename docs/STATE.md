@@ -1,10 +1,10 @@
 # Estado del Motor 3D
 
 - **Fase actual:** Fase 6 (Sistema de Partículas PSY)
-- **Siguiente tarea:** F6-02c
-- **Estado:** EN PROGRESO (Fases 0, 1, 2, 3, 4 y 5 completas; F6-01 completa; F6-02a y F6-02b completas)
+- **Siguiente tarea:** F6-03a
+- **Estado:** EN PROGRESO (Fases 0, 1, 2, 3, 4 y 5 completas; F6-01 y F6-02 completas)
 - **Último Error:** Ninguno
-- **Notas para la siguiente sesión:** Completada `F6-02b` (`[direct]` `[asan]`):
-  - Implementado el catálogo completo de `DataSamplers` por *chunks* (64–128 partículas) en `PsySamplers.h/.cpp` y el despacho paralelo por `ParticleSet` en `CJobSystem` (`ParticleSystemAsset`, `ParticleSystemInstance`, `PsyLoader`, `PsyEmitter`).
-  - Añadido `tests/psy/PsySamplersTests.cpp` registrado en `CMakeLists.txt` (`test_psy_samplers` / `F6_02b_PsySamplers_tests`).
-  - Verificado con `cmake --build --preset debug && ctest --preset debug -j 1 -Q --output-on-failure` (exit 0) y `cmake --build --preset debug-asan --target test_psy_samplers && ctest --preset debug-asan -R "F6_02b_PsySamplers_tests" -Q --output-on-failure --no-tests=error` (exit 0, 0 fugas/errores en ASan).
+- **Notas para la siguiente sesión:** Completada `F6-02c` (`[arch: deep]` `[asan]`):
+  - Implementado `ExpressionBytecode` (`PsyExpression.h/.cpp`, `PsyExpressionCompiler.h/.cpp`, `PsyExpressionMath.h`), conectado el *hook* de compilación en `PsyLoader` y la evaluación en `PsyEmitter`.
+  - Añadido `tests/psy/PsyExpressionTests.cpp` registrado en `CMakeLists.txt` (`test_psy_expression` / `F6_02c_PsyExpression_tests`) y ampliado `tests/psy/PsyLoaderTests.cpp`.
+  - Documentada la arquitectura en `docs/ARCHITECTURE.md` y marcada `F6-02c` (y `F6-02`) como `[x]` en `docs/PLAN.md`.

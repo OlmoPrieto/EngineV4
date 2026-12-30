@@ -59,6 +59,8 @@ struct SPsyExpressionCompileOutput
 {
   std::vector<uint8_t> m_vctBytecode{};
   std::string m_sErrorReason;
+  // Byte offset into the expression source where compilation failed (0xFFFFFFFF = unknown / n.a.).
+  uint32_t m_uErrorOffset = 0xFFFFFFFFu;
 };
 
 // RTTI-free function-pointer expression compiler callback (zero std::function).

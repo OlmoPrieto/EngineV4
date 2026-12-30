@@ -2,6 +2,7 @@
 #include "core/jobs/JobSystem.h"
 #include "psy/ParticleSystemAsset.h"
 #include "psy/ParticleSystemInstance.h"
+#include "psy/PsyExpression.h"
 #include "psy/PsyHotReloader.h"
 #include "psy/PsyLoader.h"
 #include "psy/PsyLut.h"
@@ -235,6 +236,25 @@ public:
   std::string m_sLastSource;
   std::string m_sLastTarget;
 
+  static std::vector<uint8_t> MakeMockValidBytecode(uint32_t _uTag)
+  {
+    psy::SExpressionProgram oProgram{};
+    oProgram.m_oHeader.m_uInstructionCount = 1u;
+    oProgram.m_oHeader.m_uConstantCount = 1u;
+    oProgram.m_oHeader.m_uRegisterCount = 1u;
+    oProgram.m_oHeader.m_eResultType = psy::EExprValueType::Float;
+    oProgram.m_oHeader.m_auResultRegs[0u] = 0u;
+    oProgram.m_oHeader.m_uSourceHash = _uTag;
+    oProgram.m_aoInstructions[0u].m_eOp = psy::EExprOp::LoadConst;
+    oProgram.m_aoInstructions[0u].m_uDst = 0u;
+    oProgram.m_aoInstructions[0u].m_uImm = 0u;
+    oProgram.m_afConstants[0u] = 0.0f;
+
+    std::vector<uint8_t> vctBytes(psy::GetSerializedExpressionSize(oProgram));
+    (void)psy::SerializeExpressionProgram(oProgram, vctBytes.data(), vctBytes.size());
+    return vctBytes;
+  }
+
   bool Compile(
       const psy::SPsyExpressionCompileContext& _roContext,
       psy::SPsyExpressionCompileOutput& _roOutResult) override
@@ -249,7 +269,7 @@ public:
       return false;
     }
 
-    _roOutResult.m_vctBytecode = {0x50u, 0x53u, 0x59u, static_cast<uint8_t>(m_uCompileCallCount & 0xFFu)};
+    _roOutResult.m_vctBytecode = MakeMockValidBytecode(m_uCompileCallCount);
     return true;
   }
 };
@@ -475,7 +495,7 @@ TEST_CASE("F6-01c: Expression compiler hook invoked on load and reload, and reje
   REQUIRE(oCompiler.m_sLastTarget == "Particle.Heat");
   REQUIRE(oAsset.GetExpressions().size() == 1u);
   REQUIRE(oAsset.GetExpressions()[0u].m_bCompiled);
-  REQUIRE(oAsset.GetExpressions()[0u].m_vctBytecode.size() == 4u);
+  REQUIRE_FALSE(oAsset.GetExpressions()[0u].m_vctBytecode.empty());
 
   // Rejecting an expression fails cleanly with a structured diagnostic and preserves previous oAsset.
   oCompiler.m_bRejectNext = true;
@@ -497,7 +517,8 @@ TEST_CASE("F6-01c: Expression compiler hook invoked on load and reload, and reje
   {
     auto* pCount = static_cast<uint32_t*>(_pUser);
     ++(*pCount);
-    _roOut.m_vctBytecode.push_back(static_cast<uint8_t>(_roCtx.m_svExpressionSource.size()));
+    _roOut.m_vctBytecode = CMockExpressionCompiler::MakeMockValidBytecode(
+        static_cast<uint32_t>(_roCtx.m_svExpressionSource.size()));
     return true;
   };
   oFnOptions.m_oExpressionCompiler.m_pUserData = &uFnCalls;

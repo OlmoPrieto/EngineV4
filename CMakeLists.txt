@@ -229,6 +229,8 @@ add_library(engine_core STATIC
   src/psy/Pcg32.cpp
   src/psy/PsyClock.cpp
   src/psy/PsyEmitter.cpp
+  src/psy/PsyExpression.cpp
+  src/psy/PsyExpressionCompiler.cpp
   src/psy/PsyHotReloader.cpp
   src/psy/PsyLoader.cpp
   src/psy/PsyLut.cpp
@@ -448,6 +450,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_psy_loader       F6_01c_PsyLoader_tests       tests/psy/PsyLoaderTests.cpp)
   engine_add_test(test_psy_emitter      F6_02a_PsyEmitter_tests      tests/psy/PsyEmitterTests.cpp)
   engine_add_test(test_psy_samplers     F6_02b_PsySamplers_tests     tests/psy/PsySamplersTests.cpp)
+  engine_add_test(test_psy_expression   F6_02c_PsyExpression_tests   tests/psy/PsyExpressionTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)
