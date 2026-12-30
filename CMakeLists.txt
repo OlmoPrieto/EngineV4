@@ -220,6 +220,9 @@ add_library(engine_core STATIC
   src/physics/PhysicsQueries.cpp
   src/physics/PhysicsWorld.cpp
   src/physics/RigidBodyPool.cpp
+  src/psy/ChannelStore.cpp
+  src/psy/ParticleStorage.cpp
+  src/psy/Pcg32.cpp
   src/render/FrustumCuller.cpp
   src/render/SkinningSystem.cpp
   src/render/core/DebugDraw.cpp
@@ -426,6 +429,9 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_epa              physics_EPA_tests            tests/physics/test_epa.cpp)
   engine_add_test(test_physics_world    physics_world_tests          tests/physics/test_physics_world.cpp)
   engine_add_test(test_physics_queries  physics_queries_tests        tests/physics/test_physics_queries.cpp)
+
+  # PSY Particle System tests
+  engine_add_test(test_psy_core         F6_01a_PsyCore_tests         tests/psy/PsyCoreTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)
