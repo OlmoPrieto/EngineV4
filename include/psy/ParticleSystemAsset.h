@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,8 +33,40 @@ using ParticleSystemInstanceHandle = scene::ParticleEmitterHandle;
 
 inline constexpr uint32_t kPsySchemaVersion = 1u;
 inline constexpr uint32_t kMaxParticleSetsPerSystem = 32u;
+inline constexpr uint32_t kMaxBurstsPerEmitter = 8u;
 inline constexpr uint16_t kInvalidSetIndex = 0xFFFFu;
 inline constexpr uint16_t kInvalidModuleIndex = 0xFFFFu;
+
+// 16-byte aligned POD storage block used by CParticleSystemAsset's compiled module payload arena.
+// Guarantees 16-byte alignment for SIMD/Vec4 module descriptors and pointer stability on asset moves.
+struct alignas(16) SPsyPayloadBlock16
+{
+  uint64_t m_auWords[2]{};
+};
+
+static_assert(sizeof(SPsyPayloadBlock16) == 16u, "SPsyPayloadBlock16 must be 16 bytes.");
+static_assert(alignof(SPsyPayloadBlock16) == 16u, "SPsyPayloadBlock16 must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SPsyPayloadBlock16>, "SPsyPayloadBlock16 must be trivially copyable.");
+
+// Per-set runtime burst tracking state (inline POD, zero heap allocations per frame).
+// Automatically reset on Restart(), Play() from Stopped, KillSetImmediate(), and set loop wrap.
+struct SPsyBurstRuntimeState
+{
+  uint32_t m_auCyclesFired[kMaxBurstsPerEmitter]{};
+  uint32_t m_uLastObservedLoopCount = 0u;
+
+  constexpr void Reset() noexcept
+  {
+    for (uint32_t uIdx = 0u; uIdx < kMaxBurstsPerEmitter; ++uIdx)
+    {
+      m_auCyclesFired[uIdx] = 0u;
+    }
+    m_uLastObservedLoopCount = 0u;
+  }
+};
+
+static_assert(std::is_trivially_copyable_v<SPsyBurstRuntimeState>,
+              "SPsyBurstRuntimeState must be trivially copyable.");
 
 // Declarative pipeline stage of a module authored in a .psy JSON document.
 enum class EPsyModuleStage : uint8_t
@@ -184,6 +217,8 @@ struct SEmissionContext
   uint32_t m_uCoalescedRequestCount = 0u;
   EmitBatchCallbackFn m_pfncEmitBatchNow = nullptr;
   void* m_pInternalTickState = nullptr;
+  SPsyBurstRuntimeState* m_pBurstState = nullptr;
+  uint32_t m_uSetLoopCount = 0u;
 
   // Queues _uCount particles into the coalesced default-ribbon spawn executed at the end of Step 2.
   void RequestSpawn(uint32_t _uCount) noexcept
@@ -332,6 +367,12 @@ public:
   CParticleSystemAsset() noexcept = default;
   ~CParticleSystemAsset() noexcept = default;
 
+  CParticleSystemAsset(const CParticleSystemAsset& _roOther);
+  CParticleSystemAsset& operator=(const CParticleSystemAsset& _roOther);
+
+  CParticleSystemAsset(CParticleSystemAsset&&) noexcept = default;
+  CParticleSystemAsset& operator=(CParticleSystemAsset&&) noexcept = default;
+
   // Resets the asset back to a clean default empty state (m_uSchemaVersion = 1, m_uContentVersion = 1).
   void Reset() noexcept;
 
@@ -460,6 +501,47 @@ public:
     m_vctExpressions.clear();
   }
 
+  // Compiled module/emitter payload arena owned by this asset (16B-aligned, zero virtuals).
+  // Call ReserveCompiledPayloadBytes() with the exact total byte budget BEFORE calling
+  // AllocateCompiledPayload<T>() so the backing vector never reallocates while taking pointers.
+  void ClearCompiledPayloads() noexcept
+  {
+    m_vctCompiledPayloads.clear();
+  }
+
+  void ReserveCompiledPayloadBytes(size_t _uTotalBytes)
+  {
+    const size_t uBlocks = (_uTotalBytes + sizeof(SPsyPayloadBlock16) - 1u) / sizeof(SPsyPayloadBlock16);
+    m_vctCompiledPayloads.reserve(uBlocks);
+  }
+
+  template <typename TPayload>
+  [[nodiscard]] TPayload* AllocateCompiledPayload(const TPayload& _roValue) noexcept
+  {
+    static_assert(std::is_trivially_copyable_v<TPayload>,
+                  "Compiled PSY module payloads must be trivially copyable PODs.");
+    static_assert(std::is_trivially_destructible_v<TPayload>,
+                  "Compiled PSY module payloads must be trivially destructible.");
+    static_assert(alignof(TPayload) <= alignof(SPsyPayloadBlock16),
+                  "Compiled PSY module payloads must have alignment <= 16 bytes.");
+
+    const size_t uBlocksNeeded =
+        (sizeof(TPayload) + sizeof(SPsyPayloadBlock16) - 1u) / sizeof(SPsyPayloadBlock16);
+    if ((m_vctCompiledPayloads.size() + uBlocksNeeded) > m_vctCompiledPayloads.capacity())
+    {
+      return nullptr;
+    }
+
+    const size_t uStartBlock = m_vctCompiledPayloads.size();
+    m_vctCompiledPayloads.resize(uStartBlock + uBlocksNeeded);
+    return ::new (static_cast<void*>(m_vctCompiledPayloads.data() + uStartBlock)) TPayload(_roValue);
+  }
+
+  [[nodiscard]] size_t GetCompiledPayloadBytes() const noexcept
+  {
+    return m_vctCompiledPayloads.size() * sizeof(SPsyPayloadBlock16);
+  }
+
   // Resolves effective simulation space for set _uSetIndex (respecting m_bOverrideSimulationSpace).
   [[nodiscard]] ESimulationSpace ResolveSetSimulationSpace(uint32_t _uSetIndex) const noexcept;
 
@@ -476,6 +558,7 @@ private:
   std::vector<SNamedCurveLut> m_vctCurves{};
   std::vector<SNamedColorGradientLut> m_vctColorGradients{};
   std::vector<SPsyExpressionRecord> m_vctExpressions{};
+  std::vector<SPsyPayloadBlock16> m_vctCompiledPayloads{};
 };
 
 using ParticleSystemAsset = CParticleSystemAsset;

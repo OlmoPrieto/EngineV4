@@ -1,10 +1,110 @@
 #include "psy/ParticleSystemAsset.h"
 
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 namespace psy
 {
+
+namespace
+{
+
+void RebasePayloadPointers(
+    std::vector<SParticleSetAssetDesc>& _rvctSets,
+    const SPsyPayloadBlock16* _pOldBase,
+    size_t _uBlockCount,
+    const SPsyPayloadBlock16* _pNewBase) noexcept
+{
+  if ((_pOldBase == nullptr) || (_pNewBase == nullptr) || (_uBlockCount == 0u) || (_pOldBase == _pNewBase))
+  {
+    return;
+  }
+
+  const auto uOldStart = reinterpret_cast<uintptr_t>(_pOldBase);
+  const auto uOldEnd = uOldStart + (_uBlockCount * sizeof(SPsyPayloadBlock16));
+  const auto uNewStart = reinterpret_cast<uintptr_t>(_pNewBase);
+
+  auto Rebase = [uOldStart, uOldEnd, uNewStart](const void*& _rpPtr) noexcept
+  {
+    if (_rpPtr == nullptr)
+    {
+      return;
+    }
+    const auto uAddr = reinterpret_cast<uintptr_t>(_rpPtr);
+    if ((uAddr >= uOldStart) && (uAddr < uOldEnd))
+    {
+      _rpPtr = reinterpret_cast<const void*>(uNewStart + (uAddr - uOldStart));
+    }
+  };
+
+  for (SParticleSetAssetDesc& roSet : _rvctSets)
+  {
+    for (SParticleEmitterBinding& roBind : roSet.m_vctEmitters)
+    {
+      Rebase(roBind.m_pPayload);
+    }
+    for (SParticleModuleBinding& roBind : roSet.m_vctInitializers)
+    {
+      Rebase(roBind.m_pPayload);
+    }
+    for (SParticleModuleBinding& roBind : roSet.m_vctUpdaters)
+    {
+      Rebase(roBind.m_pPayload);
+    }
+    for (SParticleRenderBinding& roBind : roSet.m_vctRenderPackers)
+    {
+      Rebase(roBind.m_pPayload);
+    }
+  }
+}
+
+} // namespace
+
+CParticleSystemAsset::CParticleSystemAsset(const CParticleSystemAsset& _roOther)
+  : m_uSchemaVersion(_roOther.m_uSchemaVersion)
+  , m_uContentVersion(_roOther.m_uContentVersion)
+  , m_sName(_roOther.m_sName)
+  , m_oConfig(_roOther.m_oConfig)
+  , m_oChannelRegistry(_roOther.m_oChannelRegistry)
+  , m_vctSets(_roOther.m_vctSets)
+  , m_vctCurves(_roOther.m_vctCurves)
+  , m_vctColorGradients(_roOther.m_vctColorGradients)
+  , m_vctExpressions(_roOther.m_vctExpressions)
+  , m_vctCompiledPayloads(_roOther.m_vctCompiledPayloads)
+{
+  RebasePayloadPointers(
+      m_vctSets,
+      _roOther.m_vctCompiledPayloads.data(),
+      _roOther.m_vctCompiledPayloads.size(),
+      m_vctCompiledPayloads.data());
+}
+
+CParticleSystemAsset& CParticleSystemAsset::operator=(const CParticleSystemAsset& _roOther)
+{
+  if (this == &_roOther)
+  {
+    return *this;
+  }
+
+  m_uSchemaVersion = _roOther.m_uSchemaVersion;
+  m_uContentVersion = _roOther.m_uContentVersion;
+  m_sName = _roOther.m_sName;
+  m_oConfig = _roOther.m_oConfig;
+  m_oChannelRegistry = _roOther.m_oChannelRegistry;
+  m_vctSets = _roOther.m_vctSets;
+  m_vctCurves = _roOther.m_vctCurves;
+  m_vctColorGradients = _roOther.m_vctColorGradients;
+  m_vctExpressions = _roOther.m_vctExpressions;
+  m_vctCompiledPayloads = _roOther.m_vctCompiledPayloads;
+
+  RebasePayloadPointers(
+      m_vctSets,
+      _roOther.m_vctCompiledPayloads.data(),
+      _roOther.m_vctCompiledPayloads.size(),
+      m_vctCompiledPayloads.data());
+  return *this;
+}
 
 bool SParticleSetAssetDesc::AddChannel(ChannelId _uId) noexcept
 {
@@ -41,6 +141,7 @@ void CParticleSystemAsset::Reset() noexcept
   m_vctCurves.clear();
   m_vctColorGradients.clear();
   m_vctExpressions.clear();
+  m_vctCompiledPayloads.clear();
 }
 
 uint16_t CParticleSystemAsset::AddSet(const SParticleSetAssetDesc& _roSetDesc)

@@ -32,6 +32,7 @@ struct SParticleSetRuntimeState
 
   CParticleStorage m_oStorage{};
   CEventRingBuffer m_oEvents{};
+  SPsyBurstRuntimeState m_oBurstState{};
   core::math::AABB m_oLocalBounds{};
   core::math::AABB m_oWorldBounds{};
 
@@ -166,7 +167,9 @@ public:
   //   stopping emission on Complete sets, and transitioning to Stopped as soon as total occupied count reaches 0).
   void Stop(bool _bForceImmediateKill = false) noexcept;
 
-  // Resets clocks, sets, event buffers, and (optionally) PRNGs to m_uInstanceSeed, then starts Playing (0 allocations).
+  // Resets clocks, sets (including spawn accumulators & burst states), event buffers, snaps
+  // m_m4PrevWorldTransform = m_m4CurrWorldTransform (zeroing velocity so sub-stepping / inheritVelocity
+  // never streak across a restart), optionally resets PRNGs to m_uInstanceSeed, and starts Playing (0 allocations).
   void Restart(bool _bResetRngToInitialSeed = true) noexcept;
 
   // Advances the simulation for one frame according to CPsyClock and executes 0..N deterministic 7-step ticks.

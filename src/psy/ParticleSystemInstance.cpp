@@ -2,6 +2,7 @@
 
 #include "core/math/Quat.h"
 #include "core/math/Vec4.h"
+#include "psy/PsyModules.h"
 
 #include <cmath>
 #include <utility>
@@ -405,6 +406,8 @@ void CParticleSystemInstance::ResetRuntimeState(bool _bResetRngToInitialSeed) no
   m_bWasStoppingBeforePause = false;
   m_bWarmupPending =
       (m_pAsset != nullptr) && (m_pAsset->GetConfig().m_oClockConfig.m_fWarmupTime > 0.0f);
+  m_m4PrevWorldTransform = m_m4CurrWorldTransform;
+  m_v3WorldVelocity = core::math::Vec3::Zero();
 
   const core::math::Vec3 v3Origin = m_m4CurrWorldTransform.TransformPoint(core::math::Vec3::Zero());
 
@@ -422,6 +425,7 @@ void CParticleSystemInstance::ResetRuntimeState(bool _bResetRngToInitialSeed) no
     }
 
     roSet.m_oEvents.Clear();
+    roSet.m_oBurstState.Reset();
     roSet.m_fSetAge = 0.0f;
     roSet.m_fDelayElapsed = 0.0f;
     roSet.m_fSpawnAccumulator = 0.0f;
@@ -472,9 +476,12 @@ void CParticleSystemInstance::Play() noexcept
     m_fSystemAge = 0.0f;
     m_uSystemLoopCount = 0u;
     m_bWarmupPending = (m_pAsset->GetConfig().m_oClockConfig.m_fWarmupTime > 0.0f);
+    m_m4PrevWorldTransform = m_m4CurrWorldTransform;
+    m_v3WorldVelocity = core::math::Vec3::Zero();
 
     for (SParticleSetRuntimeState& roSet : m_vctSets)
     {
+      roSet.m_oBurstState.Reset();
       roSet.m_fSetAge = 0.0f;
       roSet.m_fDelayElapsed = 0.0f;
       roSet.m_fSpawnAccumulator = 0.0f;
@@ -586,6 +593,7 @@ void CParticleSystemInstance::KillSetImmediate(SParticleSetRuntimeState& _roSetS
 {
   _roSetState.m_oStorage.Reset(false);
   _roSetState.m_oEvents.Clear();
+  _roSetState.m_oBurstState.Reset();
   _roSetState.m_bEmitting = false;
   _roSetState.m_uPendingManualBurstCount = 0u;
   _roSetState.m_fSpawnAccumulator = 0.0f;
@@ -681,6 +689,12 @@ SParticleTickStats CParticleSystemInstance::Tick(
       break;
     }
     ExecuteSingleStep(oClockRes.m_fStepDt, roProvider, &oStats);
+  }
+
+  if (oClockRes.m_uStepCount > 0u)
+  {
+    m_m4PrevWorldTransform = m_m4CurrWorldTransform;
+    m_v3WorldVelocity = core::math::Vec3::Zero();
   }
 
   oStats.m_uTotalAlive = GetTotalAliveParticles();
@@ -828,6 +842,8 @@ void CParticleSystemInstance::TickSetSingleStep(
         roSet.m_uSetLoopCount += uWraps;
         roSet.m_fSetAge = std::fmod(roSet.m_fSetAge, roDesc.m_fDuration);
         roSet.m_bInitialBurstFired = false;
+        roSet.m_oBurstState.Reset();
+        roSet.m_oBurstState.m_uLastObservedLoopCount = roSet.m_uSetLoopCount;
       }
       else
       {
@@ -897,7 +913,9 @@ void CParticleSystemInstance::TickSetSingleStep(
       m_pAsset->ResolveSetSimulationSpace(_uSetIndex),
       0u,
       EmitBatchNow,
-      &oImmediateState};
+      &oImmediateState,
+      &roSet.m_oBurstState,
+      roSet.m_uSetLoopCount};
 
   const bool bCanEmit =
       (m_eState == EPlaybackState::Playing) && roSet.m_bEmitting && !roSet.m_bDurationExpired && !bDelayActive;
@@ -1025,19 +1043,10 @@ void CParticleSystemInstance::RunSetInitializers(
       roDesc.m_uSimChunkSize,
       m_pAsset->ResolveSetSimulationSpace(_uSetIndex)};
 
-  SSpanChunkCursor oCursor(_roNewbornSpans, roDesc.m_uSimChunkSize);
-  SSpanChunk oChunk{};
-  while (oCursor.Next(oChunk))
-  {
-    oScratchPad.ResetLanes();
-    for (const SParticleModuleBinding& roInit : roDesc.m_vctInitializers)
-    {
-      if (roInit.m_pfncExecute != nullptr)
-      {
-        roInit.m_pfncExecute(roInit.m_pPayload, oCtx, oChunk);
-      }
-    }
-  }
+  (void)ExecuteModulePipeline(
+      roDesc.m_vctInitializers.data(),
+      static_cast<uint32_t>(roDesc.m_vctInitializers.size()),
+      oCtx);
 }
 
 void CParticleSystemInstance::RunSetAgingAndDeathPass(
@@ -1258,19 +1267,10 @@ void CParticleSystemInstance::RunSetUpdaters(
       roDesc.m_uSimChunkSize,
       m_pAsset->ResolveSetSimulationSpace(_uSetIndex)};
 
-  SSpanChunkCursor oCursor(oActiveSpans, roDesc.m_uSimChunkSize);
-  SSpanChunk oChunk{};
-  while (oCursor.Next(oChunk))
-  {
-    oScratchPad.ResetLanes();
-    for (const SParticleModuleBinding& roUpdater : roDesc.m_vctUpdaters)
-    {
-      if (roUpdater.m_pfncExecute != nullptr)
-      {
-        roUpdater.m_pfncExecute(roUpdater.m_pPayload, oCtx, oChunk);
-      }
-    }
-  }
+  (void)ExecuteModulePipeline(
+      roDesc.m_vctUpdaters.data(),
+      static_cast<uint32_t>(roDesc.m_vctUpdaters.size()),
+      oCtx);
 }
 
 void CParticleSystemInstance::RunSetSemiImplicitEuler(

@@ -1,5 +1,7 @@
 #include "psy/PsyLoader.h"
 
+#include "psy/PsyEmitter.h"
+
 #include <nlohmann/json.hpp>
 
 #include <cmath>
@@ -1823,6 +1825,13 @@ bool CPsyLoader::LoadFromJsonString(
   // Invoke extensible F6-02c expression compiler hook on all declared expressions.
   if (!CompileAssetExpressions(oCandidate, _roOptions.m_oExpressionCompiler, oResult))
   {
+    return FinishFailure();
+  }
+
+  // Compile and bind recognized declarative modules (F6-02a) into the asset's payload arena.
+  if (!BindDeclarativeModules(oCandidate))
+  {
+    AddDiagnostic(oResult, "$", "Failed to bind declarative particle modules.");
     return FinishFailure();
   }
 
