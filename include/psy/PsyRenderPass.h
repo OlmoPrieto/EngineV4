@@ -1,6 +1,7 @@
 #pragma once
 
 #include "assets/AssetManager.h"
+#include "assets/MeshAsset.h"
 #include "assets/TextureAsset.h"
 #include "core/math/Mat4.h"
 #include "core/math/Vec3.h"
@@ -70,6 +71,38 @@ struct SPsyDrawBatchDesc
   SPsyCutoutPolygon m_oCutout{};
 };
 
+// Low-level batch submission descriptor for pre-packed SGpuParticleMeshInstanceData slices (F6-03d).
+struct SPsyMeshDrawBatchDesc
+{
+  EPsyBlendMode m_eBlendMode = EPsyBlendMode::Opaque;
+  bool m_bDoubleSided = false;
+  bool m_bSoftParticles = false;
+  float m_fAlphaCutoff = 0.5f;
+  uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
+  render::Texture m_oFallbackTexture{};
+  // Optional explicit GPU mesh vertex/index ranges (falls back to built-in unit cube when empty).
+  render::BufferRange m_oVertices{};
+  render::BufferRange m_oIndices{};
+  uint32_t m_uIndexCount = 0u;
+  int32_t m_iBaseVertex = 0;
+  EPsySortMode m_eSortMode = EPsySortMode::Auto;
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
+};
+
+// Low-level batch submission descriptor for pre-packed SGpuParticleRibbonNodeData slices (F6-03d).
+struct SPsyRibbonDrawBatchDesc
+{
+  EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;
+  bool m_bDoubleSided = true;
+  bool m_bSoftParticles = false;
+  float m_fAlphaCutoff = 0.5f;
+  uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
+  render::Texture m_oFallbackTexture{};
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
+};
+
 // Initialization budgets and feature toggles for CPsyRenderPass.
 struct SPsyRenderPassConfig
 {
@@ -91,6 +124,11 @@ struct SPsyRenderStats
   uint32_t m_uSortedTransparentBatchCount = 0u;
   uint32_t m_uSortedParticleCount = 0u;
   uint32_t m_uActiveCutoutCount = 0u;
+  uint32_t m_uMeshBatchCount = 0u;
+  uint32_t m_uMeshInstanceCount = 0u;
+  uint32_t m_uRibbonBatchCount = 0u;
+  uint32_t m_uRibbonNodeCount = 0u;
+  uint32_t m_uRibbonSegmentCount = 0u;
   bool m_bUsedDepthReadOnly = false; // Vulkan path: DEPTH_ATTACHMENT -> DEPTH_STENCIL_READ_ONLY
   bool m_bUsedDepthCopy = false;     // Metal path : CopyDepthTexture before transparent pass
 };
@@ -227,6 +265,18 @@ public:
       uint32_t _uParticleCount,
       const SPsyDrawBatchDesc& _roBatchDesc) noexcept;
 
+  // Direct submission of pre-packed hardware-instanced Mesh particles (F6-03d).
+  bool SubmitMeshBatch(
+      const SGpuParticleMeshInstanceData* _pInstances,
+      uint32_t _uInstanceCount,
+      const SPsyMeshDrawBatchDesc& _roBatchDesc) noexcept;
+
+  // Direct submission of pre-packed Vertex-Pulled Ribbon trail nodes (F6-03d).
+  bool SubmitRibbonBatch(
+      const SGpuParticleRibbonNodeData* _pNodes,
+      uint32_t _uNodeCount,
+      const SPsyRibbonDrawBatchDesc& _roBatchDesc) noexcept;
+
   // Registers the Opaque / AlphaTest particle pass onto _roGraph (DepthWrite = ON, EStoreOp::Store).
   render::RGPassHandle AddOpaquePassToRenderGraph(
       render::CRenderGraph& _roGraph,
@@ -302,6 +352,26 @@ public:
     return static_cast<uint32_t>(m_vctTransparentParticles.size());
   }
 
+  [[nodiscard]] uint32_t GetPendingOpaqueMeshInstanceCount() const noexcept
+  {
+    return static_cast<uint32_t>(m_vctOpaqueMeshInstances.size());
+  }
+
+  [[nodiscard]] uint32_t GetPendingTransparentMeshInstanceCount() const noexcept
+  {
+    return static_cast<uint32_t>(m_vctTransparentMeshInstances.size());
+  }
+
+  [[nodiscard]] uint32_t GetPendingOpaqueRibbonNodeCount() const noexcept
+  {
+    return static_cast<uint32_t>(m_vctOpaqueRibbonNodes.size());
+  }
+
+  [[nodiscard]] uint32_t GetPendingTransparentRibbonNodeCount() const noexcept
+  {
+    return static_cast<uint32_t>(m_vctTransparentRibbonNodes.size());
+  }
+
   [[nodiscard]] render::Texture GetFallbackWhiteTexture() const noexcept
   {
     return m_oFallbackWhite;
@@ -311,7 +381,9 @@ public:
   {
     for (size_t uIdx = 0u; uIdx < static_cast<size_t>(EPipelineVariant::Count); ++uIdx)
     {
-      if (!static_cast<bool>(m_aoPipelines[uIdx]))
+      if (!static_cast<bool>(m_aoPipelines[uIdx]) ||
+          !static_cast<bool>(m_aoMeshPipelines[uIdx]) ||
+          !static_cast<bool>(m_aoRibbonPipelines[uIdx]))
       {
         return false;
       }
@@ -330,8 +402,24 @@ private:
     Count = 5u
   };
 
+  enum class EBatchKind : uint8_t
+  {
+    Sprite = 0u,
+    Mesh = 1u,
+    Ribbon = 2u
+  };
+
+  struct SGpuMeshEntry
+  {
+    render::Buffer m_oVertexBuffer{};
+    render::Buffer m_oIndexBuffer{};
+    uint32_t m_uIndexCount = 0u;
+    std::vector<assets::MeshSubmesh> m_vctSubmeshes{};
+  };
+
   struct SPendingBatch
   {
+    EBatchKind m_eKind = EBatchKind::Sprite;
     uint32_t m_uParticleOffset = 0u;
     uint32_t m_uParticleCount = 0u;
     uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;
@@ -345,6 +433,11 @@ private:
     bool m_bDoubleSided = true;
     bool m_bSoftParticles = false;
     render::Texture m_oFallbackTexture{};
+    // Mesh-specific geometry bindings (used only when m_eKind == EBatchKind::Mesh).
+    render::BufferRange m_oMeshVertices{};
+    render::BufferRange m_oMeshIndices{};
+    uint32_t m_uMeshIndexCount = 0u;
+    int32_t m_iMeshBaseVertex = 0;
   };
 
   struct STextureCacheKey
@@ -369,19 +462,28 @@ private:
   };
 
   [[nodiscard]] render::Pipeline3D SelectPipeline(
+      EBatchKind _eKind,
       EPsyBlendMode _eBlendMode,
       bool _bDoubleSided) const noexcept;
 
-  render::Texture ResolveModuleTexture(
+  render::Texture ResolveTextureById(
       render::IRenderDevice& _roDevice,
-      const SPsySpriteRenderModuleDesc& _roModuleDesc,
+      assets::AssetID _uTextureAssetId,
+      bool _bSrgbTexture,
+      const assets::CAssetManager* _pAssetManager);
+
+  const SGpuMeshEntry* ResolveMeshById(
+      render::IRenderDevice& _roDevice,
+      assets::AssetID _uMeshAssetId,
       const assets::CAssetManager* _pAssetManager);
 
   [[nodiscard]] uint16_t RegisterFrameCutout(const SPsyCutoutPolygon& _roCutout) noexcept;
 
   void ExecuteBatchList(
       render::IRenderDevice& _roDevice,
-      const std::vector<SGpuParticleRenderData>& _rvctParticles,
+      const std::vector<SGpuParticleRenderData>& _rvctSprites,
+      const std::vector<SGpuParticleMeshInstanceData>& _rvctMeshInstances,
+      const std::vector<SGpuParticleRibbonNodeData>& _rvctRibbonNodes,
       const std::vector<SPendingBatch>& _rvctBatches,
       uint32_t _uDepthBindlessIndex,
       render::Texture _oDepthFallbackTexture,
@@ -389,11 +491,18 @@ private:
 
   SPsyRenderPassConfig m_oConfig{};
   render::Shader m_oSpriteShader{};
+  render::Shader m_oMeshShader{};
+  render::Shader m_oRibbonShader{};
   render::Pipeline3D m_aoPipelines[static_cast<size_t>(EPipelineVariant::Count)]{};
+  render::Pipeline3D m_aoMeshPipelines[static_cast<size_t>(EPipelineVariant::Count)]{};
+  render::Pipeline3D m_aoRibbonPipelines[static_cast<size_t>(EPipelineVariant::Count)]{};
   render::Buffer m_oParticleRingBuffer{};
   render::Buffer m_oCutoutRingBuffer{};
   render::Buffer m_oLightBuffer{};
+  render::Buffer m_oMeshInstanceRingBuffer{};
+  render::Buffer m_oRibbonNodeRingBuffer{};
   render::Texture m_oFallbackWhite{};
+  SGpuMeshEntry m_oFallbackMesh{};
 
   SPsyCameraViewDesc m_oCameraView{};
   render::SGpuLightSceneData m_oLightScene{};
@@ -404,6 +513,10 @@ private:
 
   std::vector<SGpuParticleRenderData> m_vctOpaqueParticles{};
   std::vector<SGpuParticleRenderData> m_vctTransparentParticles{};
+  std::vector<SGpuParticleMeshInstanceData> m_vctOpaqueMeshInstances{};
+  std::vector<SGpuParticleMeshInstanceData> m_vctTransparentMeshInstances{};
+  std::vector<SGpuParticleRibbonNodeData> m_vctOpaqueRibbonNodes{};
+  std::vector<SGpuParticleRibbonNodeData> m_vctTransparentRibbonNodes{};
   std::vector<SPendingBatch> m_vctOpaqueBatches{};
   std::vector<SPendingBatch> m_vctTransparentBatches{};
   std::vector<SGpuParticleCutout> m_vctFrameCutouts{};
@@ -412,6 +525,7 @@ private:
 
   std::unordered_map<STextureCacheKey, render::Texture, STextureCacheKeyHash> m_dctTextureCache{};
   std::vector<render::Texture> m_vctOwnedTextures{};
+  std::unordered_map<assets::AssetID, SGpuMeshEntry> m_dctMeshCache{};
 
   bool m_bInitialized = false;
 };

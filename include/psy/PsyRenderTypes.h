@@ -2,6 +2,7 @@
 
 #include "assets/AssetTypes.h"
 #include "core/math/Mat4.h"
+#include "core/math/Quat.h"
 #include "core/math/Vec2.h"
 #include "core/math/Vec3.h"
 #include "core/math/Vec4.h"
@@ -1041,10 +1042,470 @@ uint32_t PackPsySpriteRenderData(
   return nullptr;
 }
 
-// Compiles declarative EPsyModuleStage::Render ("Sprite" / "RenderSprite") SPsyModuleDesc entries
-// across all ParticleSets of _roAsset into _roAsset's 16B-aligned compiled payload arena and appends
-// MakePsySpriteRenderBinding entries to each set's m_vctRenderPackers (supporting multiple RenderModules
-// per ParticleSet). Also invoked automatically by BindDeclarativeModules().
+// Compiles declarative EPsyModuleStage::Render ("Sprite" / "RenderSprite", "Mesh" / "RenderMesh",
+// "Ribbon" / "RenderRibbon") SPsyModuleDesc entries across all ParticleSets of _roAsset into
+// _roAsset's 16B-aligned compiled payload arena and appends their bindings to each set's
+// m_vctRenderPackers (supporting multiple RenderModules of any kind per ParticleSet).
+// Also invoked automatically by BindDeclarativeModules().
+[[nodiscard]] size_t EstimatePsyRenderModulePayloadBytes(const SPsyModuleDesc& _roMod) noexcept;
 [[nodiscard]] bool BindPsyRenderModules(CParticleSystemAsset& _roAsset) noexcept;
+
+// -----------------------------------------------------------------------------
+// RenderModule:Mesh GPU SSBO Layout & Compiled Descriptor (F6-03d, PLAN_PSY.md §5.4)
+// -----------------------------------------------------------------------------
+
+// Per-instance GPU payload for hardware-instanced RenderModule:Mesh (96 bytes = 6 x 16B blocks).
+// Strict 16-byte Vec4/uvec4 blocks guarantee identical C++, GLSL std430, and Metal MSL offsets.
+// Bound at kPsyParticleStorageSlot (slot 0: set=0, binding=0 in GLSL; buffer(1) in MSL) and
+// indexed via pushData.particleOffset + gl_InstanceIndex / [[instance_id]].
+struct alignas(16) SGpuParticleMeshInstanceData
+{
+  // Blocks 0..2 (offset 0, 48B): Row-major 3x4 affine world transform (Right-Handed Y-Up, meters):
+  //   worldPos = (dot(row0, vec4(p, 1)), dot(row1, vec4(p, 1)), dot(row2, vec4(p, 1)))
+  core::math::Vec4 m_v4ModelRow0 = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);
+  core::math::Vec4 m_v4ModelRow1 = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+  core::math::Vec4 m_v4ModelRow2 = core::math::Vec4(0.0f, 0.0f, 1.0f, 0.0f);
+
+  // Block 3 (offset 48, 16B): rgb = linear HDR color (>= 0.0f), a = linear opacity in [0.0f, 1.0f].
+  core::math::Vec4 m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+
+  // Block 4 (offset 64, 16B): x = softFadeDistance, y = alphaCutoff, z = metallic [0..1], w = roughness [0.04..1].
+  core::math::Vec4 m_v4MaterialParams = core::math::Vec4(0.0f, 0.5f, 0.0f, 0.5f);
+
+  // Block 5 (offset 80, 16B — uvec4 / uint4):
+  //   m_uTextureIndex : Global Bindless albedo texture index (kInvalidBindlessIndex -> white fallback).
+  //   m_uRenderFlags  : Packed EPsyBlendMode + kGpuParticleFlag* (AlphaTest, SoftParticles, PremultipliedRgb, Lit).
+  //   m_uAuxData0     : Low 16 bits = packed lighting wrap factor (0 -> default 0.5f).
+  //   m_uParticleId   : Stable monotonic ParticleID.
+  uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;
+  uint32_t m_uRenderFlags = 0u;
+  uint32_t m_uAuxData0 = 0u;
+  uint32_t m_uParticleId = 0u;
+};
+
+using GpuParticleMeshInstanceData = SGpuParticleMeshInstanceData;
+
+static_assert(sizeof(SGpuParticleMeshInstanceData) == 96u,
+              "SGpuParticleMeshInstanceData must be exactly 96 bytes (6 x 16B blocks).");
+static_assert(alignof(SGpuParticleMeshInstanceData) == 16u,
+              "SGpuParticleMeshInstanceData must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SGpuParticleMeshInstanceData>,
+              "SGpuParticleMeshInstanceData must be trivially copyable.");
+static_assert(std::is_standard_layout_v<SGpuParticleMeshInstanceData>,
+              "SGpuParticleMeshInstanceData must have standard layout.");
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_v4ModelRow0) == 0u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_v4ModelRow1) == 16u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_v4ModelRow2) == 32u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_v4Color) == 48u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_v4MaterialParams) == 64u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_uTextureIndex) == 80u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_uRenderFlags) == 84u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_uAuxData0) == 88u);
+static_assert(offsetof(SGpuParticleMeshInstanceData, m_uParticleId) == 92u);
+
+// Self-contained, trivially copyable RenderModule:Mesh payload (352 bytes = 22 x 16B blocks, alignas(16)).
+struct alignas(16) SPsyMeshRenderModuleDesc
+{
+  // Offset 0 (16B): Linear HDR RGBA tint multiplied against Particle.Color.
+  core::math::Vec4 m_v4ColorTint = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+
+  // Offset 16 (16B): 3D scale multiplier applied to Particle.SizeX/Y/Z + softFadeDistance.
+  core::math::Vec3 m_v3ScaleMultiplier = core::math::Vec3(1.0f, 1.0f, 1.0f);
+  float m_fSoftFadeDistance = 0.0f;
+
+  // Offset 32 (16B): alphaCutoff, metallic, roughness, lightingWrap.
+  float m_fAlphaCutoff = 0.5f;
+  float m_fMetallic = 0.0f;
+  float m_fRoughness = 0.5f;
+  float m_fLightingWrap = kPsyDefaultLightingWrap;
+
+  // Offset 48 (16B): Pre-hashed 64-bit mesh & albedo texture AssetIDs.
+  assets::AssetID m_uMeshAssetId = assets::kInvalidAssetID;
+  assets::AssetID m_uTextureAssetId = assets::kInvalidAssetID;
+
+  // Offset 64 (16B): Optional Bindless texture override, submesh index (0xFFFFFFFF = all), sort priority & bias.
+  uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
+  uint32_t m_uSubmeshIndex = 0xFFFFFFFFu;
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
+
+  // Offset 80 (16B): Pass routing, culling, soft fade, sRGB, Lit, velocity orientation, sort mode, padding.
+  EPsyBlendMode m_eBlendMode = EPsyBlendMode::Opaque;
+  bool m_bDoubleSided = false;
+  bool m_bEnableSoftParticles = false;
+  bool m_bSrgbTexture = true;
+  bool m_bLit = true;
+  bool m_bOrientToVelocity = false;
+  EPsySortMode m_eSortMode = EPsySortMode::Auto;
+  uint8_t m_uPad0 = 0u;
+  uint32_t m_uReserved0 = 0u;
+  uint32_t m_uReserved1 = 0u;
+
+  // Offset 96 (128B): Null-terminated normalized virtual mesh asset path.
+  char m_acMeshPath[kMaxPsyRenderTexturePathLength]{};
+
+  // Offset 224 (128B): Null-terminated normalized virtual albedo texture path.
+  char m_acTexturePath[kMaxPsyRenderTexturePathLength]{};
+
+  void SetMeshPath(std::string_view _svVirtualPath) noexcept
+  {
+    std::memset(m_acMeshPath, 0, sizeof(m_acMeshPath));
+    if (_svVirtualPath.empty())
+    {
+      m_uMeshAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const std::string sNormalized = assets::NormalizeAssetPath(_svVirtualPath);
+    if (sNormalized.empty())
+    {
+      m_uMeshAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const size_t uCopyLen = std::min(sNormalized.size(), kMaxPsyRenderTexturePathLength - 1u);
+    std::memcpy(m_acMeshPath, sNormalized.data(), uCopyLen);
+    m_acMeshPath[uCopyLen] = '\0';
+    m_uMeshAssetId = assets::HashAssetPath(std::string_view(m_acMeshPath, uCopyLen));
+  }
+
+  [[nodiscard]] std::string_view GetMeshPath() const noexcept
+  {
+    return std::string_view(m_acMeshPath);
+  }
+
+  void SetTexturePath(std::string_view _svVirtualPath) noexcept
+  {
+    std::memset(m_acTexturePath, 0, sizeof(m_acTexturePath));
+    if (_svVirtualPath.empty())
+    {
+      m_uTextureAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const std::string sNormalized = assets::NormalizeAssetPath(_svVirtualPath);
+    if (sNormalized.empty())
+    {
+      m_uTextureAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const size_t uCopyLen = std::min(sNormalized.size(), kMaxPsyRenderTexturePathLength - 1u);
+    std::memcpy(m_acTexturePath, sNormalized.data(), uCopyLen);
+    m_acTexturePath[uCopyLen] = '\0';
+    m_uTextureAssetId = assets::HashAssetPath(std::string_view(m_acTexturePath, uCopyLen));
+  }
+
+  [[nodiscard]] std::string_view GetTexturePath() const noexcept
+  {
+    return std::string_view(m_acTexturePath);
+  }
+
+  [[nodiscard]] constexpr bool IsSoftParticlesActive() const noexcept
+  {
+    return IsTransparentPsyBlendMode(m_eBlendMode) &&
+           (m_bEnableSoftParticles || (m_fSoftFadeDistance > kPsyMinSoftFadeDistance));
+  }
+};
+
+static_assert(sizeof(SPsyMeshRenderModuleDesc) == 352u,
+              "SPsyMeshRenderModuleDesc must be 352 bytes (22 x 16B blocks).");
+static_assert(alignof(SPsyMeshRenderModuleDesc) == 16u,
+              "SPsyMeshRenderModuleDesc must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SPsyMeshRenderModuleDesc>,
+              "SPsyMeshRenderModuleDesc must be trivially copyable.");
+static_assert(std::is_trivially_destructible_v<SPsyMeshRenderModuleDesc>,
+              "SPsyMeshRenderModuleDesc must be trivially destructible.");
+static_assert(std::is_standard_layout_v<SPsyMeshRenderModuleDesc>,
+              "SPsyMeshRenderModuleDesc must have standard layout.");
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_v4ColorTint) == 0u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_v3ScaleMultiplier) == 16u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_fSoftFadeDistance) == 28u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_fAlphaCutoff) == 32u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_uMeshAssetId) == 48u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_uTextureAssetId) == 56u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_uTextureBindlessIndex) == 64u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_eBlendMode) == 80u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_acMeshPath) == 96u);
+static_assert(offsetof(SPsyMeshRenderModuleDesc, m_acTexturePath) == 224u);
+
+// -----------------------------------------------------------------------------
+// RenderModule:Ribbon GPU SSBO Layout & Compiled Descriptor (F6-03d, PLAN_PSY.md §5.4)
+// -----------------------------------------------------------------------------
+
+// Segment connectivity flag stored in SGpuParticleRibbonNodeData::m_uSegmentFlags.
+// Bit 0 is set ONLY when node (i + 1) exists in the same batch, shares the exact same m_uRibbonId,
+// and belongs to a continuous visible ribbon run of >= 2 nodes (never bridging across ribbonId cuts
+// or dead/hidden interior gaps).
+inline constexpr uint32_t kGpuRibbonFlagConnectNext = 1u << 0u;
+
+// Per-node GPU payload for Vertex-Pulling RenderModule:Ribbon (96 bytes = 6 x 16B blocks).
+// Strict 16-byte Vec4/uvec4 blocks guarantee identical C++, GLSL std430, and Metal MSL offsets.
+// Bound at kPsyParticleStorageSlot (slot 0: set=0, binding=0 in GLSL; buffer(1) in MSL) and
+// pulled via gl_VertexIndex / [[vertex_id]] (6 vertices per potential segment: (nodeCount - 1) * 6).
+struct alignas(16) SGpuParticleRibbonNodeData
+{
+  // Block 0 (offset 0, 16B): xyz = world-space node position (RH Y-Up, meters), w = ribbon width (>= 0).
+  core::math::Vec4 m_v4PositionAndWidth = core::math::Vec4(0.0f, 0.0f, 0.0f, 0.25f);
+
+  // Block 1 (offset 16, 16B): xyz = unit smoothed world tangent along the ribbon, w = longitudinal UV (u).
+  core::math::Vec4 m_v4TangentAndU = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+
+  // Block 2 (offset 32, 16B): rgb = linear HDR color (>= 0.0f), a = linear opacity in [0.0f, 1.0f].
+  core::math::Vec4 m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+
+  // Block 3 (offset 48, 16B): x = softFadeDistance, y = alphaCutoff, z = uvVOffset, w = uvVScale.
+  core::math::Vec4 m_v4FadeAndUvV = core::math::Vec4(0.0f, 0.5f, 0.0f, 1.0f);
+
+  // Block 4 (offset 64, 16B — uvec4 / uint4):
+  //   m_uRibbonId     : Topological ribbon identifier (strict cuts when node[i].ribbonId != node[i+1].ribbonId).
+  //   m_uSegmentFlags : kGpuRibbonFlagConnectNext iff segment (i -> i+1) is valid and connected.
+  //   m_uTextureIndex : Global Bindless texture index (kInvalidBindlessIndex -> white fallback).
+  //   m_uRenderFlags  : Packed EPsyBlendMode + kGpuParticleFlag* (AlphaTest, SoftParticles, PremultipliedRgb, Lit).
+  uint32_t m_uRibbonId = kDefaultRibbonId;
+  uint32_t m_uSegmentFlags = 0u;
+  uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;
+  uint32_t m_uRenderFlags = 0u;
+
+  // Block 5 (offset 80, 16B — uvec4 / uint4):
+  //   m_uAuxData0   : Low 16 bits = packed lighting wrap factor (0 -> default 0.5f).
+  //   m_uParticleId : Stable monotonic ParticleID.
+  //   m_uReserved0/1: Explicit zero padding.
+  uint32_t m_uAuxData0 = 0u;
+  uint32_t m_uParticleId = 0u;
+  uint32_t m_uReserved0 = 0u;
+  uint32_t m_uReserved1 = 0u;
+};
+
+using GpuParticleRibbonNodeData = SGpuParticleRibbonNodeData;
+
+static_assert(sizeof(SGpuParticleRibbonNodeData) == 96u,
+              "SGpuParticleRibbonNodeData must be exactly 96 bytes (6 x 16B blocks).");
+static_assert(alignof(SGpuParticleRibbonNodeData) == 16u,
+              "SGpuParticleRibbonNodeData must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SGpuParticleRibbonNodeData>,
+              "SGpuParticleRibbonNodeData must be trivially copyable.");
+static_assert(std::is_standard_layout_v<SGpuParticleRibbonNodeData>,
+              "SGpuParticleRibbonNodeData must have standard layout.");
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_v4PositionAndWidth) == 0u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_v4TangentAndU) == 16u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_v4Color) == 32u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_v4FadeAndUvV) == 48u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uRibbonId) == 64u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uSegmentFlags) == 68u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uTextureIndex) == 72u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uRenderFlags) == 76u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uAuxData0) == 80u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uParticleId) == 84u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uReserved0) == 88u);
+static_assert(offsetof(SGpuParticleRibbonNodeData, m_uReserved1) == 92u);
+
+// Computes camera-facing ribbon side vector & surface normal at a ribbon node (1:1 parity with
+// psy_ribbon.vert & psy_ribbon.metal), with anti-NaN guards when tangent is collinear with view.
+inline void ComputePsyRibbonSideAndNormal(
+    const core::math::Vec3& _rv3NodePos,
+    const core::math::Vec3& _rv3Tangent,
+    const core::math::Vec3& _rv3CamRight,
+    const core::math::Vec3& _rv3CamUp,
+    const core::math::Vec3& _rv3CamPos,
+    core::math::Vec3& _rv3OutSide,
+    core::math::Vec3& _rv3OutNormal) noexcept
+{
+  const core::math::Vec3 v3CamRight = SafeNormalizeVec3(_rv3CamRight, core::math::Vec3::UnitX());
+  const core::math::Vec3 v3CamUp = SafeNormalizeVec3(_rv3CamUp, core::math::Vec3::UnitY());
+  const core::math::Vec3 v3CamBack =
+      SafeNormalizeVec3(core::math::Cross(v3CamRight, v3CamUp), core::math::Vec3(0.0f, 0.0f, 1.0f));
+  const core::math::Vec3 v3ToCam = SafeNormalizeVec3(_rv3CamPos - _rv3NodePos, v3CamBack);
+  const core::math::Vec3 v3T = SafeNormalizeVec3(_rv3Tangent, core::math::Vec3::UnitY());
+
+  core::math::Vec3 v3RawSide = core::math::Cross(v3T, v3ToCam);
+  if (v3RawSide.LengthSquared() <= 1e-8f)
+  {
+    v3RawSide = core::math::Cross(v3T, v3CamUp);
+  }
+  if (v3RawSide.LengthSquared() <= 1e-8f)
+  {
+    v3RawSide = core::math::Cross(v3T, v3CamRight);
+  }
+  if (v3RawSide.LengthSquared() <= 1e-8f)
+  {
+    const core::math::Vec3 v3Ref =
+        (std::fabs(v3T.m_fY) < 0.99f) ? core::math::Vec3::UnitY() : core::math::Vec3::UnitX();
+    v3RawSide = core::math::Cross(v3T, v3Ref);
+  }
+
+  _rv3OutSide = SafeNormalizeVec3(v3RawSide, v3CamRight);
+  _rv3OutNormal = SafeNormalizeVec3(core::math::Cross(_rv3OutSide, v3T), v3ToCam);
+}
+
+// Self-contained, trivially copyable RenderModule:Ribbon payload (224 bytes = 14 x 16B blocks, alignas(16)).
+struct alignas(16) SPsyRibbonRenderModuleDesc
+{
+  // Offset 0 (16B): Linear HDR RGBA tint multiplied against Particle.Color.
+  core::math::Vec4 m_v4ColorTint = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+
+  // Offset 16 (16B): Ribbon width scale, minimum width clamp, softFadeDistance, alphaCutoff.
+  float m_fWidthScale = 1.0f;
+  float m_fMinWidth = 0.0f;
+  float m_fSoftFadeDistance = 0.0f;
+  float m_fAlphaCutoff = 0.5f;
+
+  // Offset 32 (16B): Longitudinal (U) & transverse (V) UV scale and offset.
+  float m_fUvScaleU = 1.0f;
+  float m_fUvOffsetU = 0.0f;
+  float m_fUvScaleV = 1.0f;
+  float m_fUvOffsetV = 0.0f;
+
+  // Offset 48 (16B): Pre-hashed texture AssetID, optional Bindless override, lightingWrap.
+  assets::AssetID m_uTextureAssetId = assets::kInvalidAssetID;
+  uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
+  float m_fLightingWrap = kPsyDefaultLightingWrap;
+
+  // Offset 64 (16B): Blend mode, culling, soft particles, sRGB, Lit, UV tiling mode, sort controls.
+  EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;
+  bool m_bDoubleSided = true;
+  bool m_bEnableSoftParticles = false;
+  bool m_bSrgbTexture = true;
+  bool m_bLit = false;
+  bool m_bTileUvByDistance = false;
+  uint8_t m_uPad0 = 0u;
+  uint8_t m_uPad1 = 0u;
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
+
+  // Offset 80 (16B): Reserved for future ribbon tapering / face modes.
+  uint32_t m_uReserved0 = 0u;
+  uint32_t m_uReserved1 = 0u;
+  uint32_t m_uReserved2 = 0u;
+  uint32_t m_uReserved3 = 0u;
+
+  // Offset 96 (128B): Null-terminated normalized virtual texture path.
+  char m_acTexturePath[kMaxPsyRenderTexturePathLength]{};
+
+  void SetTexturePath(std::string_view _svVirtualPath) noexcept
+  {
+    std::memset(m_acTexturePath, 0, sizeof(m_acTexturePath));
+    if (_svVirtualPath.empty())
+    {
+      m_uTextureAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const std::string sNormalized = assets::NormalizeAssetPath(_svVirtualPath);
+    if (sNormalized.empty())
+    {
+      m_uTextureAssetId = assets::kInvalidAssetID;
+      return;
+    }
+    const size_t uCopyLen = std::min(sNormalized.size(), kMaxPsyRenderTexturePathLength - 1u);
+    std::memcpy(m_acTexturePath, sNormalized.data(), uCopyLen);
+    m_acTexturePath[uCopyLen] = '\0';
+    m_uTextureAssetId = assets::HashAssetPath(std::string_view(m_acTexturePath, uCopyLen));
+  }
+
+  [[nodiscard]] std::string_view GetTexturePath() const noexcept
+  {
+    return std::string_view(m_acTexturePath);
+  }
+
+  [[nodiscard]] constexpr bool IsSoftParticlesActive() const noexcept
+  {
+    return IsTransparentPsyBlendMode(m_eBlendMode) &&
+           (m_bEnableSoftParticles || (m_fSoftFadeDistance > kPsyMinSoftFadeDistance));
+  }
+};
+
+static_assert(sizeof(SPsyRibbonRenderModuleDesc) == 224u,
+              "SPsyRibbonRenderModuleDesc must be 224 bytes (14 x 16B blocks).");
+static_assert(alignof(SPsyRibbonRenderModuleDesc) == 16u,
+              "SPsyRibbonRenderModuleDesc must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SPsyRibbonRenderModuleDesc>,
+              "SPsyRibbonRenderModuleDesc must be trivially copyable.");
+static_assert(std::is_trivially_destructible_v<SPsyRibbonRenderModuleDesc>,
+              "SPsyRibbonRenderModuleDesc must be trivially destructible.");
+static_assert(std::is_standard_layout_v<SPsyRibbonRenderModuleDesc>,
+              "SPsyRibbonRenderModuleDesc must have standard layout.");
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_v4ColorTint) == 0u);
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_fWidthScale) == 16u);
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_fUvScaleU) == 32u);
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_uTextureAssetId) == 48u);
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_eBlendMode) == 64u);
+static_assert(offsetof(SPsyRibbonRenderModuleDesc, m_acTexturePath) == 96u);
+
+// -----------------------------------------------------------------------------
+// Mesh & Ribbon Packing and Binding Adapters (Zero Per-Frame Allocations)
+// -----------------------------------------------------------------------------
+
+[[nodiscard]] uint32_t PackPsyMeshParticles(
+    const SPsyMeshRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    const SActiveSpans& _roActiveSpans,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    uint32_t _uResolvedBindlessTexIndex,
+    SGpuParticleMeshInstanceData* _pOutBuffer,
+    uint32_t _uMaxOutInstances) noexcept;
+
+[[nodiscard]] uint32_t PackPsyMeshParticlesSorted(
+    const SPsyMeshRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    const SActiveSpans& _roActiveSpans,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    const core::math::Vec3& _rv3CameraPos,
+    uint32_t _uResolvedBindlessTexIndex,
+    SPsySortKey* _pSortScratch,
+    uint32_t _uSortScratchCapacity,
+    SGpuParticleMeshInstanceData* _pOutBuffer,
+    uint32_t _uMaxOutInstances) noexcept;
+
+// Packs chronological ribbon nodes across _roActiveSpans (1-2 spans from RingBufferFIFO),
+// computing smoothed tangents, per-ribbon UVs, and strict kGpuRibbonFlagConnectNext cuts by ribbonId
+// and dead/hidden gaps. Zero heap allocations, zero NaNs.
+[[nodiscard]] uint32_t PackPsyRibbonNodes(
+    const SPsyRibbonRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    const SActiveSpans& _roActiveSpans,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    uint32_t _uResolvedBindlessTexIndex,
+    SGpuParticleRibbonNodeData* _pOutBuffer,
+    uint32_t _uMaxOutNodes,
+    uint32_t* _pOutConnectedSegmentCount = nullptr) noexcept;
+
+uint32_t PackPsyMeshRenderData(
+    const void* _pRenderPayload,
+    const SParticleRenderPackContext& _roCtx) noexcept;
+
+[[nodiscard]] inline SParticleRenderBinding MakePsyMeshRenderBinding(
+    const SPsyMeshRenderModuleDesc* _pDesc) noexcept
+{
+  return SParticleRenderBinding{&PackPsyMeshRenderData, _pDesc};
+}
+
+[[nodiscard]] inline const SPsyMeshRenderModuleDesc* TryGetMeshRenderModuleDesc(
+    const SParticleRenderBinding& _roBinding) noexcept
+{
+  if ((_roBinding.m_pfncPack == &PackPsyMeshRenderData) && (_roBinding.m_pPayload != nullptr))
+  {
+    return static_cast<const SPsyMeshRenderModuleDesc*>(_roBinding.m_pPayload);
+  }
+  return nullptr;
+}
+
+uint32_t PackPsyRibbonRenderData(
+    const void* _pRenderPayload,
+    const SParticleRenderPackContext& _roCtx) noexcept;
+
+[[nodiscard]] inline SParticleRenderBinding MakePsyRibbonRenderBinding(
+    const SPsyRibbonRenderModuleDesc* _pDesc) noexcept
+{
+  return SParticleRenderBinding{&PackPsyRibbonRenderData, _pDesc};
+}
+
+[[nodiscard]] inline const SPsyRibbonRenderModuleDesc* TryGetRibbonRenderModuleDesc(
+    const SParticleRenderBinding& _roBinding) noexcept
+{
+  if ((_roBinding.m_pfncPack == &PackPsyRibbonRenderData) && (_roBinding.m_pPayload != nullptr))
+  {
+    return static_cast<const SPsyRibbonRenderModuleDesc*>(_roBinding.m_pPayload);
+  }
+  return nullptr;
+}
 
 } // namespace psy

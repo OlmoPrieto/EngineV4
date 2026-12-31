@@ -233,6 +233,11 @@ public:
     m_vctDraws.push_back(_roDesc);
     m_spInner->Draw(_roDesc);
   }
+  void DrawIndexed(const render::DrawIndexedDesc& _roDesc) override
+  {
+    m_vctIndexedDraws.push_back(_roDesc);
+    m_spInner->DrawIndexed(_roDesc);
+  }
   bool SupportsBindless() const override
   {
     return m_spInner->SupportsBindless();
@@ -302,6 +307,7 @@ public:
     m_vctBoundStorageSlots.clear();
     m_vctPushConstants.clear();
     m_vctDraws.clear();
+    m_vctIndexedDraws.clear();
     m_vctBarriers.clear();
     m_vctRenderPasses.clear();
     m_vctLastUploadedParticles.clear();
@@ -319,6 +325,7 @@ public:
   std::vector<std::uint32_t> m_vctBoundStorageSlots;
   std::vector<psy::SPsyParticlePushConstants> m_vctPushConstants;
   std::vector<render::DrawDesc> m_vctDraws;
+  std::vector<render::DrawIndexedDesc> m_vctIndexedDraws;
   std::vector<render::RGBarrierDesc> m_vctBarriers;
   std::vector<render::RGRenderPassDesc> m_vctRenderPasses;
   std::unordered_map<std::uint64_t, render::RingAllocation> m_dctLastRingAllocs;
@@ -630,12 +637,22 @@ TEST_CASE("F6-03a: CPsyRenderPass prewarms 5 Vertex-Pulling PSOs, ring SSBO, mul
   REQUIRE(oPass.AreAllPipelinesValid());
   REQUIRE(static_cast<bool>(oPass.GetFallbackWhiteTexture()));
 
-  // Verify exact 5 pre-warmed Vertex-Pulling PSOs.
-  REQUIRE(oDevice.m_vctCreatedPipelines.size() == 5u);
-  for (const render::PipelineDesc3D& roPipe : oDevice.m_vctCreatedPipelines)
+  // Verify exact 15 pre-warmed PSOs (5 Sprite Vertex-Pulling + 5 Mesh Instanced + 5 Ribbon Vertex-Pulling).
+  REQUIRE(oDevice.m_vctCreatedPipelines.size() == 15u);
+  for (size_t uIdx = 0u; uIdx < oDevice.m_vctCreatedPipelines.size(); ++uIdx)
   {
-    REQUIRE(roPipe.vertexStride == 0u);
-    REQUIRE(roPipe.attributeCount == 0u);
+    const render::PipelineDesc3D& roPipe = oDevice.m_vctCreatedPipelines[uIdx];
+    const bool bIsMeshPipe = (uIdx >= 5u) && (uIdx < 10u);
+    if (bIsMeshPipe)
+    {
+      REQUIRE(roPipe.vertexStride == static_cast<uint32_t>(sizeof(assets::MeshVertex)));
+      REQUIRE(roPipe.attributeCount == 4u);
+    }
+    else
+    {
+      REQUIRE(roPipe.vertexStride == 0u);
+      REQUIRE(roPipe.attributeCount == 0u);
+    }
     REQUIRE(roPipe.depth.format == render::DepthFormat::D32Float);
     REQUIRE(roPipe.depth.test == true);
     REQUIRE(roPipe.depth.compare == render::CompareOp::GreaterOrEqual);
@@ -657,14 +674,18 @@ TEST_CASE("F6-03a: CPsyRenderPass prewarms 5 Vertex-Pulling PSOs, ring SSBO, mul
   REQUIRE(oDevice.m_vctCreatedPipelines[4].depth.write == false);
   REQUIRE(oDevice.m_vctCreatedPipelines[4].raster.blend == render::BlendMode::PremultipliedAlpha);
 
-  // Verify ring SSBOs created (slot 0 particle SSBO + slot 1 cutout SSBO + slot 2 F3-02 light scene SSBO).
-  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 3u);
-  REQUIRE(oDevice.m_vctCreatedBuffers[0].ring == true);
-  REQUIRE(oDevice.m_vctCreatedBuffers[0].usage == render::BufferUsage::Storage);
-  REQUIRE(oDevice.m_vctCreatedBuffers[1].ring == true);
-  REQUIRE(oDevice.m_vctCreatedBuffers[1].usage == render::BufferUsage::Storage);
-  REQUIRE(oDevice.m_vctCreatedBuffers[2].ring == true);
-  REQUIRE(oDevice.m_vctCreatedBuffers[2].usage == render::BufferUsage::Storage);
+  // Verify buffers created: 5 ring SSBOs (Sprite, Cutout, Light, MeshInstance, RibbonNode)
+  // + 2 static fallback unit cube mesh buffers (Vertex, Index).
+  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 7u);
+  for (size_t uIdx = 0u; uIdx < 5u; ++uIdx)
+  {
+    REQUIRE(oDevice.m_vctCreatedBuffers[uIdx].ring == true);
+    REQUIRE(oDevice.m_vctCreatedBuffers[uIdx].usage == render::BufferUsage::Storage);
+  }
+  REQUIRE(oDevice.m_vctCreatedBuffers[5].ring == false);
+  REQUIRE(oDevice.m_vctCreatedBuffers[5].usage == render::BufferUsage::Vertex);
+  REQUIRE(oDevice.m_vctCreatedBuffers[6].ring == false);
+  REQUIRE(oDevice.m_vctCreatedBuffers[6].usage == render::BufferUsage::Index);
 
   // Build multi-sprite asset (AlphaTest core + Additive halo on 1 ParticleSet), prewarm & tick.
   psy::CParticleSystemAsset oAsset = MakeMultiSpriteTestAsset();
@@ -1982,6 +2003,549 @@ TEST_CASE("F6-03c: Cutout triangle-fan indexing, GPU slot 1 SSBO upload, pivot, 
             Catch::Approx(0.75f).margin(1e-3f));
   }
   REQUIRE(oPass.GetLastFrameStats().m_uActiveCutoutCount == 1u);
+
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
+}
+
+// =============================================================================
+// F6-03d Tests: RenderModule:Mesh (Hardware Instancing) & RenderModule:Ribbon
+// =============================================================================
+
+TEST_CASE(
+    "[F6-03d][PsyRender] Mesh & Ribbon SSBO std430/MSL layouts and .psy JSON loader binding",
+    "[psy][render][F6-03d]")
+{
+  // Strict 16-byte block parity for GLSL std430 and Metal MSL.
+  static_assert(sizeof(psy::SGpuParticleMeshInstanceData) == 96u);
+  static_assert(alignof(psy::SGpuParticleMeshInstanceData) == 16u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_v4ModelRow0) == 0u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_v4ModelRow1) == 16u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_v4ModelRow2) == 32u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_v4Color) == 48u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_v4MaterialParams) == 64u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_uTextureIndex) == 80u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_uRenderFlags) == 84u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_uAuxData0) == 88u);
+  static_assert(offsetof(psy::SGpuParticleMeshInstanceData, m_uParticleId) == 92u);
+
+  static_assert(sizeof(psy::SGpuParticleRibbonNodeData) == 96u);
+  static_assert(alignof(psy::SGpuParticleRibbonNodeData) == 16u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_v4PositionAndWidth) == 0u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_v4TangentAndU) == 16u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_v4Color) == 32u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_v4FadeAndUvV) == 48u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uRibbonId) == 64u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uSegmentFlags) == 68u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uTextureIndex) == 72u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uRenderFlags) == 76u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uAuxData0) == 80u);
+  static_assert(offsetof(psy::SGpuParticleRibbonNodeData, m_uParticleId) == 84u);
+
+  const char* pPsyJson = R"json(
+  {
+    "schemaVersion": 1,
+    "name": "MeshAndRibbonLoaderTest",
+    "system": { "duration": 4.0, "loop": true, "simulationSpace": "World" },
+    "sets": [
+      {
+        "name": "DebrisSet",
+        "maxParticles": 32,
+        "initialBurstCount": 4,
+        "channels": ["Particle.Age", "Particle.Lifetime", "Particle.Pos", "Particle.Rot", "Particle.Size", "Particle.Color"],
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Mesh",
+            "params": {
+              "meshPath": "meshes/rock.glb",
+              "texturePath": "textures/rock_albedo.png",
+              "blendMode": "Opaque",
+              "scaleMultiplier": [1.5, 2.0, 0.5],
+              "metallic": 0.25,
+              "roughness": 0.7,
+              "lit": true,
+              "doubleSided": false,
+              "orientToVelocity": true
+            }
+          },
+          {
+            "stage": "Render",
+            "type": "Sprite",
+            "params": {
+              "blendMode": "Additive",
+              "softFadeDistance": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "name": "TrailSet",
+        "maxParticles": 64,
+        "compactionMode": "RingBufferFIFO",
+        "overflowPolicy": "RecycleOldest",
+        "channels": ["Particle.Age", "Particle.Lifetime", "Particle.Pos", "Particle.SizeX", "Particle.Color"],
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Ribbon",
+            "params": {
+              "texturePath": "textures/trail.png",
+              "blendMode": "AlphaBlend",
+              "widthScale": 0.4,
+              "minWidth": 0.05,
+              "uvScale": [2.0, 1.0],
+              "uvOffset": [0.1, 0.0],
+              "tileUvByDistance": true,
+              "softFadeDistance": 0.35,
+              "lit": false,
+              "sortPriority": 2
+            }
+          }
+        ]
+      }
+    ]
+  }
+  )json";
+
+  psy::CParticleSystemAsset oAsset;
+  psy::SPsyLoadResult oLoadRes{};
+  REQUIRE(psy::CPsyLoader::LoadFromJsonString(pPsyJson, oAsset, &oLoadRes));
+  REQUIRE(oLoadRes.m_bSuccess);
+  REQUIRE(oAsset.GetSetCount() == 2u);
+
+  const psy::SParticleSetAssetDesc* pDebris = oAsset.GetSet(0u);
+  REQUIRE(pDebris != nullptr);
+  REQUIRE(pDebris->m_vctRenderPackers.size() == 2u);
+
+  const psy::SPsyMeshRenderModuleDesc* pMeshDesc =
+      psy::TryGetMeshRenderModuleDesc(pDebris->m_vctRenderPackers[0]);
+  const psy::SPsySpriteRenderModuleDesc* pSpriteDesc =
+      psy::TryGetSpriteRenderModuleDesc(pDebris->m_vctRenderPackers[1]);
+  REQUIRE(pMeshDesc != nullptr);
+  REQUIRE(pSpriteDesc != nullptr);
+  REQUIRE(pMeshDesc->GetMeshPath() == "meshes/rock.glb");
+  REQUIRE(pMeshDesc->GetTexturePath() == "textures/rock_albedo.png");
+  REQUIRE(pMeshDesc->m_eBlendMode == psy::EPsyBlendMode::Opaque);
+  REQUIRE(pMeshDesc->m_v3ScaleMultiplier.m_fX == Catch::Approx(1.5f));
+  REQUIRE(pMeshDesc->m_v3ScaleMultiplier.m_fY == Catch::Approx(2.0f));
+  REQUIRE(pMeshDesc->m_v3ScaleMultiplier.m_fZ == Catch::Approx(0.5f));
+  REQUIRE(pMeshDesc->m_fMetallic == Catch::Approx(0.25f));
+  REQUIRE(pMeshDesc->m_fRoughness == Catch::Approx(0.7f));
+  REQUIRE(pMeshDesc->m_bLit == true);
+  REQUIRE(pMeshDesc->m_bDoubleSided == false);
+  REQUIRE(pMeshDesc->m_bOrientToVelocity == true);
+
+  const psy::SParticleSetAssetDesc* pTrail = oAsset.GetSet(1u);
+  REQUIRE(pTrail != nullptr);
+  REQUIRE(pTrail->m_eCompactionMode == psy::ECompactionMode::RingBufferFIFO);
+  REQUIRE(pTrail->m_vctRenderPackers.size() == 1u);
+
+  const psy::SPsyRibbonRenderModuleDesc* pRibbonDesc =
+      psy::TryGetRibbonRenderModuleDesc(pTrail->m_vctRenderPackers[0]);
+  REQUIRE(pRibbonDesc != nullptr);
+  REQUIRE(pRibbonDesc->GetTexturePath() == "textures/trail.png");
+  REQUIRE(pRibbonDesc->m_eBlendMode == psy::EPsyBlendMode::AlphaBlend);
+  REQUIRE(pRibbonDesc->m_fWidthScale == Catch::Approx(0.4f));
+  REQUIRE(pRibbonDesc->m_fMinWidth == Catch::Approx(0.05f));
+  REQUIRE(pRibbonDesc->m_fUvScaleU == Catch::Approx(2.0f));
+  REQUIRE(pRibbonDesc->m_fUvOffsetU == Catch::Approx(0.1f));
+  REQUIRE(pRibbonDesc->m_bTileUvByDistance == true);
+  REQUIRE(pRibbonDesc->m_fSoftFadeDistance == Catch::Approx(0.35f));
+  REQUIRE(pRibbonDesc->m_iSortPriority == 2);
+}
+
+TEST_CASE(
+    "[F6-03d][PsyRender] Simultaneous RenderModule:Mesh + RenderModule:Sprite on one ParticleSet",
+    "[psy][render][F6-03d]")
+{
+  // Build a single ParticleSet with BOTH an Opaque RenderModule:Mesh and a Transparent Additive
+  // RenderModule:Sprite reading the exact same SoA simulation storage without conflict.
+  const char* pPsyJson = R"json(
+  {
+    "schemaVersion": 1,
+    "name": "DualMeshAndSprite",
+    "system": { "duration": 5.0, "loop": true, "simulationSpace": "Local" },
+    "sets": [
+      {
+        "name": "SharedSet",
+        "maxParticles": 16,
+        "initialBurstCount": 4,
+        "channels": ["Particle.Age", "Particle.Lifetime", "Particle.Pos", "Particle.Rot", "Particle.Size", "Particle.Color"],
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Mesh",
+            "params": {
+              "blendMode": "Opaque",
+              "scaleMultiplier": [2.0, 2.0, 2.0],
+              "lit": true
+            }
+          },
+          {
+            "stage": "Render",
+            "type": "Sprite",
+            "params": {
+              "blendMode": "Additive",
+              "sizeScale": [1.2, 1.2],
+              "softFadeDistance": 0.5
+            }
+          }
+        ]
+      }
+    ]
+  }
+  )json";
+
+  psy::CParticleSystemAsset oAsset;
+  REQUIRE(psy::CPsyLoader::LoadFromJsonString(pPsyJson, oAsset));
+  REQUIRE(oAsset.GetSet(0u)->m_vctRenderPackers.size() == 2u);
+
+  psy::CParticleSystemInstance oInstance;
+  REQUIRE(oInstance.Initialize(oAsset));
+  oInstance.SetWorldTransform(core::math::Mat4::Translate(core::math::Vec3(10.0f, 0.0f, 0.0f)));
+  oInstance.Play();
+
+  psy::SPsyFrameTime oFt{};
+  oFt.m_fScaledDt = 0.016f;
+  oFt.m_fUnscaledDt = 0.016f;
+  oInstance.Tick(oFt);
+
+  psy::SParticleSetRuntimeState* pSetState = oInstance.GetSetState(0u);
+  REQUIRE(pSetState != nullptr);
+  REQUIRE(pSetState->m_oStorage.AliveCount() == 4u);
+
+  // Stamp deterministic local positions, 90-deg Y rotation, and sizes into SoA.
+  psy::CChannelStore& roStore = pSetState->m_oStorage.GetStore();
+  float* pfPosX = roStore.GetFloat(psy::EBuiltInChannel::PosX);
+  float* pfPosY = roStore.GetFloat(psy::EBuiltInChannel::PosY);
+  float* pfPosZ = roStore.GetFloat(psy::EBuiltInChannel::PosZ);
+  float* pfRotX = roStore.GetFloat(psy::EBuiltInChannel::RotX);
+  float* pfRotY = roStore.GetFloat(psy::EBuiltInChannel::RotY);
+  float* pfRotZ = roStore.GetFloat(psy::EBuiltInChannel::RotZ);
+  float* pfRotW = roStore.GetFloat(psy::EBuiltInChannel::RotW);
+  float* pfSizeX = roStore.GetFloat(psy::EBuiltInChannel::SizeX);
+  float* pfSizeY = roStore.GetFloat(psy::EBuiltInChannel::SizeY);
+  float* pfSizeZ = roStore.GetFloat(psy::EBuiltInChannel::SizeZ);
+  const core::math::Quat qRotY90 =
+      core::math::Quat::FromAxisAngle(core::math::Vec3::UnitY(), core::math::kHalfPi);
+  for (uint32_t uIdx = 0u; uIdx < 4u; ++uIdx)
+  {
+    pfPosX[uIdx] = static_cast<float>(uIdx);
+    pfPosY[uIdx] = 1.0f;
+    pfPosZ[uIdx] = -2.0f;
+    pfRotX[uIdx] = qRotY90.m_fX;
+    pfRotY[uIdx] = qRotY90.m_fY;
+    pfRotZ[uIdx] = qRotY90.m_fZ;
+    pfRotW[uIdx] = qRotY90.m_fW;
+    pfSizeX[uIdx] = 1.0f;
+    pfSizeY[uIdx] = 1.5f;
+    pfSizeZ[uIdx] = 2.0f;
+  }
+
+  // Verify PackPsyMeshParticles directly transforms Local -> World and packs 3x4 affine rows.
+  const psy::SPsyMeshRenderModuleDesc* pMeshDesc =
+      psy::TryGetMeshRenderModuleDesc(oAsset.GetSet(0u)->m_vctRenderPackers[0]);
+  REQUIRE(pMeshDesc != nullptr);
+  psy::SGpuParticleMeshInstanceData aPacked[4]{};
+  const uint32_t uPacked = psy::PackPsyMeshParticles(
+      *pMeshDesc,
+      pSetState->m_oStorage,
+      pSetState->m_oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::Local,
+      oInstance.GetWorldTransform(),
+      render::kInvalidBindlessIndex,
+      aPacked,
+      4u);
+  REQUIRE(uPacked == 4u);
+  // Instance 2: local pos (2, 1, -2) + world translation (10, 0, 0) = (12, 1, -2).
+  REQUIRE(aPacked[2].m_v4ModelRow0.m_fW == Catch::Approx(12.0f).margin(1e-4f));
+  REQUIRE(aPacked[2].m_v4ModelRow1.m_fW == Catch::Approx(1.0f).margin(1e-4f));
+  REQUIRE(aPacked[2].m_v4ModelRow2.m_fW == Catch::Approx(-2.0f).margin(1e-4f));
+  // Local point (1, 0, 0) scaled by (2, 3, 4) -> (2, 0, 0), rotated +90 deg around Y -> (0, 0, -2),
+  // then translated to (12, 1, -4).
+  const core::math::Vec4 v4LocalPt(1.0f, 0.0f, 0.0f, 1.0f);
+  const float fWx = core::math::Dot(aPacked[2].m_v4ModelRow0, v4LocalPt);
+  const float fWy = core::math::Dot(aPacked[2].m_v4ModelRow1, v4LocalPt);
+  const float fWz = core::math::Dot(aPacked[2].m_v4ModelRow2, v4LocalPt);
+  REQUIRE(fWx == Catch::Approx(12.0f).margin(1e-4f));
+  REQUIRE(fWy == Catch::Approx(1.0f).margin(1e-4f));
+  REQUIRE(fWz == Catch::Approx(-4.0f).margin(1e-4f));
+
+  // Execute both Opaque (Mesh instanced) and Transparent (Sprite vertex pulled) passes in CPsyRenderPass.
+  CSpyRenderDevice oDevice(true);
+  REQUIRE(oDevice.Initialize(render::WindowDesc{320, 240, "F6_03d_MeshAndSprite", false}));
+
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oCfg{};
+  oCfg.m_uMaxParticlesPerFrame = 64u;
+  oCfg.m_uMaxBatchesPerFrame = 16u;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan, oCfg));
+  REQUIRE(oPass.PrewarmAsset(oDevice, oAsset));
+
+  const size_t uPsoCountBefore = oDevice.m_vctCreatedPipelines.size();
+  oDevice.ClearFrameCaptures();
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+
+  oPass.BeginPass(psy::SPsyCameraViewDesc{});
+  const uint32_t uSubmitted = oPass.SubmitInstance(oDevice, oInstance);
+  REQUIRE(uSubmitted == 8u); // 4 mesh instances + 4 sprites from the SAME 4-particle set!
+  REQUIRE(oPass.GetPendingOpaqueMeshInstanceCount() == 4u);
+  REQUIRE(oPass.GetPendingTransparentParticleCount() == 4u);
+
+  oPass.ExecuteOpaque(oDevice);
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  // Zero runtime PSO creation.
+  REQUIRE(oDevice.m_vctCreatedPipelines.size() == uPsoCountBefore);
+
+  // Verify 1 hardware-instanced DrawIndexed call (4 instances of 36-index unit cube)
+  // AND 1 vertex-pulled Draw call (4 sprites * 6 = 24 vertices) with zero conflict!
+  REQUIRE(oDevice.m_vctIndexedDraws.size() == 1u);
+  REQUIRE(oDevice.m_vctIndexedDraws[0].instanceCount == 4u);
+  REQUIRE(oDevice.m_vctIndexedDraws[0].indexCount == 36u);
+  REQUIRE(oDevice.m_vctDraws.size() == 1u);
+  REQUIRE(oDevice.m_vctDraws[0].vertexCount == 24u);
+  REQUIRE(oDevice.m_vctDraws[0].instanceCount == 1u);
+
+  const psy::SPsyRenderStats& roStats = oPass.GetLastFrameStats();
+  REQUIRE(roStats.m_uMeshBatchCount == 1u);
+  REQUIRE(roStats.m_uMeshInstanceCount == 4u);
+  REQUIRE(roStats.m_uOpaqueBatchCount == 1u);
+  REQUIRE(roStats.m_uTransparentBatchCount == 1u);
+  REQUIRE(roStats.m_uTotalVerticesPulled == 24u);
+
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
+}
+
+TEST_CASE(
+    "[F6-03d][PsyRender] RenderModule:Ribbon RingBufferFIFO wrap-around, strict ribbonId cuts & anti-NaN",
+    "[psy][render][F6-03d]")
+{
+  psy::CChannelRegistry oRegistry;
+  const psy::ChannelId aChannels[] = {
+      psy::ToChannelId(psy::EBuiltInChannel::PosX),
+      psy::ToChannelId(psy::EBuiltInChannel::PosY),
+      psy::ToChannelId(psy::EBuiltInChannel::PosZ),
+      psy::ToChannelId(psy::EBuiltInChannel::SizeX),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorR),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorG),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorB),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorA),
+  };
+
+  // Small capacity (10) RingBufferFIFO with RecycleOldest to force wrap-around (2 active spans).
+  psy::CParticleStorage oStorage;
+  psy::SParticleStorageConfig oStoreCfg{};
+  oStoreCfg.m_uMaxParticles = 10u;
+  oStoreCfg.m_eCompactionMode = psy::ECompactionMode::RingBufferFIFO;
+  oStoreCfg.m_eOverflowPolicy = psy::EOverflowPolicy::RecycleOldest;
+  oStoreCfg.m_puChannels = aChannels;
+  oStoreCfg.m_uChannelCount = static_cast<uint32_t>(sizeof(aChannels) / sizeof(aChannels[0]));
+  oStoreCfg.m_pRegistry = &oRegistry;
+  REQUIRE(oStorage.Initialize(oStoreCfg));
+
+  // Advance head/tail so that the next 9 nodes wrap around slot 9 -> slot 0!
+  // Spawn 7 dummy nodes (slots 0..6), kill slots 0..5 leaving slot 6 alive -> head == 6, tail == 7.
+  // Then kill slot 6 after spawning the first real ribbon node at slot 7 (or keep head at 6 by spawning
+  // 6 dummy nodes, spawning 1st real node at slot 6, then killing slots 0..5).
+  (void)oStorage.Spawn(6u, 1u);
+  auto SpawnPoint = [&](uint32_t _uRibbonId, const core::math::Vec3& _rv3Pos, float _fWidth) -> uint32_t {
+    const psy::SSpawnResult oRes = oStorage.Spawn(1u, _uRibbonId);
+    REQUIRE(oRes.m_uSpawnedCount == 1u);
+    const uint32_t uSlot = oRes.m_oSpawnedSpans.m_aoSpans[0].m_uOffset;
+    psy::CChannelStore& roStore = oStorage.GetStore();
+    roStore.GetFloat(psy::EBuiltInChannel::PosX)[uSlot] = _rv3Pos.m_fX;
+    roStore.GetFloat(psy::EBuiltInChannel::PosY)[uSlot] = _rv3Pos.m_fY;
+    roStore.GetFloat(psy::EBuiltInChannel::PosZ)[uSlot] = _rv3Pos.m_fZ;
+    roStore.GetFloat(psy::EBuiltInChannel::SizeX)[uSlot] = _fWidth;
+    roStore.GetFloat(psy::EBuiltInChannel::ColorR)[uSlot] = 1.0f;
+    roStore.GetFloat(psy::EBuiltInChannel::ColorG)[uSlot] = 1.0f;
+    roStore.GetFloat(psy::EBuiltInChannel::ColorB)[uSlot] = 1.0f;
+    roStore.GetFloat(psy::EBuiltInChannel::ColorA)[uSlot] = 1.0f;
+    return uSlot;
+  };
+
+  // Spawn 1st point of Ribbon 10 at slot 6, then kill dummy slots 0..5 so head advances to 6 without resetting!
+  (void)SpawnPoint(10u, core::math::Vec3(0.0f, 0.0f, 0.0f), 0.5f);
+  for (uint32_t uIdx = 0u; uIdx < 6u; ++uIdx)
+  {
+    REQUIRE(oStorage.KillAt(uIdx));
+  }
+  REQUIRE(oStorage.AliveCount() == 1u);
+  REQUIRE(oStorage.HeadIndex() == 6u);
+
+  // Remaining 4 points of Ribbon 10 (slots 7, 8, 9, 0 — crossing ring wrap-around 9 -> 0!)
+  (void)SpawnPoint(10u, core::math::Vec3(1.0f, 0.0f, 0.0f), 0.5f);
+  (void)SpawnPoint(10u, core::math::Vec3(2.0f, 1.0f, 0.0f), 0.5f);
+  (void)SpawnPoint(10u, core::math::Vec3(3.0f, 1.0f, 0.0f), 0.5f);
+  (void)SpawnPoint(10u, core::math::Vec3(4.0f, 1.0f, 0.0f), 0.5f);
+
+  // Ribbon 20 (1 point: must emit zero segments!)
+  (void)SpawnPoint(20u, core::math::Vec3(10.0f, 5.0f, 0.0f), 0.5f);
+
+  // Ribbon 30 (3 points: first two coincident at (20, 0, 0), third at (20, 0, 2))
+  (void)SpawnPoint(30u, core::math::Vec3(20.0f, 0.0f, 0.0f), 0.3f);
+  (void)SpawnPoint(30u, core::math::Vec3(20.0f, 0.0f, 0.0f), 0.3f);
+  (void)SpawnPoint(30u, core::math::Vec3(20.0f, 0.0f, 2.0f), 0.3f);
+
+  const psy::SActiveSpans oSpans = oStorage.GetActiveSpans();
+  REQUIRE(oSpans.m_uSpanCount == 2u); // Confirmed wrap-around across 2 spans!
+  REQUIRE(oSpans.TotalCount() == 9u);
+
+  psy::SPsyRibbonRenderModuleDesc oRibbonDesc{};
+  oRibbonDesc.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oRibbonDesc.m_fWidthScale = 1.0f;
+  oRibbonDesc.m_bTileUvByDistance = false;
+
+  psy::SGpuParticleRibbonNodeData aNodes[16]{};
+  uint32_t uConnectedSegments = 0u;
+  const uint32_t uNodeCount = psy::PackPsyRibbonNodes(
+      oRibbonDesc,
+      oStorage,
+      oSpans,
+      psy::ESimulationSpace::World,
+      core::math::Mat4::Identity(),
+      render::kInvalidBindlessIndex,
+      aNodes,
+      16u,
+      &uConnectedSegments);
+
+  REQUIRE(uNodeCount == 9u);
+  // Ribbon 10: 5 nodes -> 4 segments; Ribbon 20: 1 node -> 0 segments; Ribbon 30: 3 nodes -> 2 segments.
+  REQUIRE(uConnectedSegments == 6u);
+
+  // Strict ribbonId cut invariant: NEVER connect two nodes with different ribbonId,
+  // and verify zero NaNs/Infs in every packed node.
+  for (uint32_t uIdx = 0u; uIdx < uNodeCount; ++uIdx)
+  {
+    const psy::SGpuParticleRibbonNodeData& roNode = aNodes[uIdx];
+    REQUIRE(std::isfinite(roNode.m_v4PositionAndWidth.m_fX));
+    REQUIRE(std::isfinite(roNode.m_v4PositionAndWidth.m_fY));
+    REQUIRE(std::isfinite(roNode.m_v4PositionAndWidth.m_fZ));
+    REQUIRE(std::isfinite(roNode.m_v4PositionAndWidth.m_fW));
+    REQUIRE(std::isfinite(roNode.m_v4TangentAndU.m_fX));
+    REQUIRE(std::isfinite(roNode.m_v4TangentAndU.m_fY));
+    REQUIRE(std::isfinite(roNode.m_v4TangentAndU.m_fZ));
+    REQUIRE(std::isfinite(roNode.m_v4TangentAndU.m_fW));
+
+    const bool bConnectsNext = (roNode.m_uSegmentFlags & psy::kGpuRibbonFlagConnectNext) != 0u;
+    if ((uIdx + 1u) < uNodeCount)
+    {
+      if (roNode.m_uRibbonId != aNodes[uIdx + 1u].m_uRibbonId)
+      {
+        REQUIRE_FALSE(bConnectsNext); // Strict zero cross-ribbon connection!
+      }
+    }
+    else
+    {
+      REQUIRE_FALSE(bConnectsNext);
+    }
+  }
+
+  // Verify chronological wrap-around order for Ribbon 10 (indices 0..4: x = 0, 1, 2, 3, 4).
+  for (uint32_t uIdx = 0u; uIdx < 5u; ++uIdx)
+  {
+    REQUIRE(aNodes[uIdx].m_uRibbonId == 10u);
+    REQUIRE(aNodes[uIdx].m_v4PositionAndWidth.m_fX == Catch::Approx(static_cast<float>(uIdx)));
+  }
+  REQUIRE(aNodes[0].m_v4TangentAndU.m_fW == Catch::Approx(0.0f).margin(1e-5f));
+  REQUIRE(aNodes[4].m_v4TangentAndU.m_fW == Catch::Approx(1.0f).margin(1e-5f));
+  // Interior smoothed tangent at node 2: P[3] - P[1] = (3,1,0) - (1,0,0) = (2,1,0) normalized.
+  const core::math::Vec3 v3ExpectedT2 = core::math::Vec3(2.0f, 1.0f, 0.0f).Normalize();
+  REQUIRE(aNodes[2].m_v4TangentAndU.m_fX == Catch::Approx(v3ExpectedT2.m_fX).margin(1e-4f));
+  REQUIRE(aNodes[2].m_v4TangentAndU.m_fY == Catch::Approx(v3ExpectedT2.m_fY).margin(1e-4f));
+  REQUIRE(aNodes[2].m_v4TangentAndU.m_fZ == Catch::Approx(v3ExpectedT2.m_fZ).margin(1e-4f));
+
+  // Ribbon 20 (single point at index 5) must be strictly isolated.
+  REQUIRE(aNodes[5].m_uRibbonId == 20u);
+  REQUIRE((aNodes[4].m_uSegmentFlags & psy::kGpuRibbonFlagConnectNext) == 0u);
+  REQUIRE((aNodes[5].m_uSegmentFlags & psy::kGpuRibbonFlagConnectNext) == 0u);
+
+  // Ribbon 30 (indices 6..8 with coincident points 6 & 7) must have finite unit tangents and U in [0, 1].
+  REQUIRE(aNodes[6].m_uRibbonId == 30u);
+  REQUIRE(aNodes[7].m_uRibbonId == 30u);
+  REQUIRE(aNodes[8].m_uRibbonId == 30u);
+  REQUIRE(aNodes[6].m_v4TangentAndU.m_fW == Catch::Approx(0.0f).margin(1e-5f));
+  REQUIRE(aNodes[8].m_v4TangentAndU.m_fW == Catch::Approx(1.0f).margin(1e-5f));
+  // Tangent at coincident start scans ahead to node 8 -> (0, 0, 1).
+  REQUIRE(aNodes[6].m_v4TangentAndU.m_fZ == Catch::Approx(1.0f).margin(1e-4f));
+
+  // Verify collinear camera/tangent anti-NaN guard in ComputePsyRibbonSideAndNormal.
+  core::math::Vec3 v3Side{};
+  core::math::Vec3 v3Normal{};
+  psy::ComputePsyRibbonSideAndNormal(
+      core::math::Vec3(0.0f, 0.0f, 0.0f),
+      core::math::Vec3(0.0f, 0.0f, 1.0f), // Tangent pointing directly at camera!
+      core::math::Vec3::UnitX(),
+      core::math::Vec3::UnitY(),
+      core::math::Vec3(0.0f, 0.0f, 10.0f),
+      v3Side,
+      v3Normal);
+  REQUIRE(std::isfinite(v3Side.m_fX));
+  REQUIRE(std::isfinite(v3Side.m_fY));
+  REQUIRE(std::isfinite(v3Side.m_fZ));
+  REQUIRE(v3Side.Length() == Catch::Approx(1.0f).margin(1e-4f));
+  REQUIRE(std::isfinite(v3Normal.m_fX));
+  REQUIRE(std::isfinite(v3Normal.m_fY));
+  REQUIRE(std::isfinite(v3Normal.m_fZ));
+  REQUIRE(v3Normal.Length() == Catch::Approx(1.0f).margin(1e-4f));
+
+  // Verify interior HiddenDead node in RingBufferFIFO cleanly breaks a ribbon run (no bridging across dead gap).
+  // Kill slot 8 (the 3rd node of Ribbon 10, which is interior to the ring!).
+  REQUIRE(oStorage.KillAt(8u));
+  REQUIRE(oStorage.HiddenCount() == 1u);
+  uint32_t uConnectedAfterKill = 0u;
+  const uint32_t uNodesAfterKill = psy::PackPsyRibbonNodes(
+      oRibbonDesc,
+      oStorage,
+      oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::World,
+      core::math::Mat4::Identity(),
+      render::kInvalidBindlessIndex,
+      aNodes,
+      16u,
+      &uConnectedAfterKill);
+  // Ribbon 10 split into 2 nodes (slots 6,7 -> 1 seg) + 2 nodes (slots 9,0 -> 1 seg) = 2 segs;
+  // Ribbon 20 = 0 segs; Ribbon 30 = 2 segs; Total = 4 connected segments (not 5!).
+  REQUIRE(uNodesAfterKill == 8u);
+  REQUIRE(uConnectedAfterKill == 4u);
+  REQUIRE((aNodes[1].m_uSegmentFlags & psy::kGpuRibbonFlagConnectNext) == 0u); // Cut at dead gap!
+
+  // Verify CPsyRenderPass::SubmitRibbonBatch + ExecuteTransparent emits Vertex-Pulling Draw((N - 1) * 6).
+  CSpyRenderDevice oDevice(true);
+  REQUIRE(oDevice.Initialize(render::WindowDesc{320, 240, "F6_03d_RibbonPass", false}));
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oPassCfg{};
+  oPassCfg.m_uMaxParticlesPerFrame = 64u;
+  oPassCfg.m_uMaxBatchesPerFrame = 8u;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan, oPassCfg));
+
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+  oDevice.ClearFrameCaptures();
+
+  oPass.BeginPass(psy::SPsyCameraViewDesc{});
+  psy::SPsyRibbonDrawBatchDesc oBatchDesc{};
+  oBatchDesc.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oBatchDesc.m_bSoftParticles = true;
+  REQUIRE(oPass.SubmitRibbonBatch(aNodes, uNodesAfterKill, oBatchDesc));
+  REQUIRE(oPass.GetPendingTransparentRibbonNodeCount() == uNodesAfterKill);
+
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  REQUIRE(oDevice.m_vctDraws.size() == 1u);
+  REQUIRE(oDevice.m_vctDraws[0].vertexCount == (uNodesAfterKill - 1u) * 6u);
+  REQUIRE(oDevice.m_vctDraws[0].instanceCount == 1u);
+  REQUIRE(oPass.GetLastFrameStats().m_uRibbonBatchCount == 1u);
+  REQUIRE(oPass.GetLastFrameStats().m_uRibbonNodeCount == uNodesAfterKill);
+  REQUIRE(oPass.GetLastFrameStats().m_uRibbonSegmentCount == uNodesAfterKill - 1u);
 
   oPass.Shutdown(oDevice);
   oDevice.Shutdown();

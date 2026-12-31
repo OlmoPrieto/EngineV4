@@ -918,10 +918,9 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
       {
         uTotalPayloadBytes += uBaseBytes;
       }
-      else if ((roMod.m_eStage == EPsyModuleStage::Render) &&
-               ((roMod.m_sType == "Sprite") || (roMod.m_sType == "RenderSprite")))
+      else if (const size_t uRenderBytes = EstimatePsyRenderModulePayloadBytes(roMod); uRenderBytes > 0u)
       {
-        uTotalPayloadBytes += AlignPayloadSize16(sizeof(SPsySpriteRenderModuleDesc));
+        uTotalPayloadBytes += uRenderBytes;
       }
       else
       {
