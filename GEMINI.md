@@ -189,8 +189,8 @@ At minimum, when applicable:
     `cmake --build --preset debug --target <TestTarget> && ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
   - Run `debug-asan` ONLY if the task has `[asan]` in `docs/PLAN.md` (or touches manual memory/concurrency), and ONLY for the affected target:
     `cmake --build --preset debug-asan --target <TestTarget> && ctest --preset debug-asan -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
-  - During final verification (`qa_agent`), run the full suite in quiet mode:
-    `ctest --preset debug -Q --output-on-failure` (and `ctest --preset debug-asan -Q --output-on-failure` only if the task has the `[asan]` tag in `docs/PLAN.md`).
+  - During final verification (`qa_agent`), run the full `debug` suite in quiet mode:
+    `cmake --build --preset debug && ctest --preset debug -Q --output-on-failure`
 - Inspect compiler warnings and errors.
 - Fix errors caused by the changes.
 - Inspect the Git diff.
@@ -241,10 +241,11 @@ When a task is complete, provide a concise summary containing:
 
 - Before starting a task from `docs/PLAN.md`, check its architecture tag:
   - `[direct]`: Do NOT invoke `architect.md` or `architect_deep.md`. Go directly to `cpp_dev.md` and then `qa_agent.md`.
-  - `[arch: std]`: Invoke `architect.md` first to design the `.h` files, then `cpp_dev.md`, and finally `qa_agent.md`.
-  - `[arch: deep]`: Invoke `architect_deep.md` first (single turn, only `.h` files and `docs/ARCHITECTURE.md`), then `cpp_dev.md`, and finally `qa_agent.md`.
+  - `[arch: std]`: Invoke `architect.md` first to design the `.h` files and update `docs/arch/<phase>.md`, then `cpp_dev.md`, and finally `qa_agent.md`.
+  - `[arch: deep]`: Invoke `architect_deep.md` first (single turn, only `.h` files and the matching `docs/arch/<phase>.md`), then `cpp_dev.md`, and finally `qa_agent.md`.
 - When a task requires a specific role, read the corresponding `.md` file in `.agents/agents/` (`architect.md`, `architect_deep.md`, `cpp_dev.md`, `qa_agent.md`, `asset_agent.md`), register it with `define_subagent`, and launch it with `invoke_subagent` explicitly passing the `Model` value specified in that file's `model:` field.
 - For trivial or single-line changes, resolve them directly in the main session without spawning subagents.
 - Always prioritize token quota efficiency: avoid launching redundant subagents or passing excessive context.
 - If the exact model specified in the `.md` file fails or is unavailable, fall back to `inherit` and notify the user.
 - When invoking `qa_agent.md`, pass the task ID, the exact `--target` / `-R` filter (only if `[asan]` applies), and the list of files to commit. Never instruct `qa_agent` to run sanitizers on unrelated legacy tests.
+- Modular architecture docs: `docs/ARCHITECTURE.md` is a lightweight index only; never append full module specs to it. Read `docs/ARCHITECTURE.md` first and open ONLY the 1–2 files in `docs/arch/` strictly relevant to the current task. Write new architectural decisions into the matching `docs/arch/<phase>.md` (and add a 1-line row to `docs/ARCHITECTURE.md` only when creating a new phase file).

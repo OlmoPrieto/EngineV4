@@ -41,3 +41,7 @@ imgui.ini
 AGENTS.md
 *.zip
 assets/scenes/
+
+# --- Docs ---
+docs/FULL_ARCHITECTURE.md
+docs/ARCHITECTURE.md.bak
