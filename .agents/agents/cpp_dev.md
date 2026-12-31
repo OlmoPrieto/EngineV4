@@ -2,6 +2,7 @@
 name: cpp_dev
 description: Implementa módulos C++ y shaders siguiendo los headers del arquitecto.
 model: Gemini Neon (Medium)
+#model: Gemini Hydrogen (Medium)
 # model: claude-sonnet-5-5-medium
 ---
 Eres el Ingeniero de Implementación C++ y Gráficos.
