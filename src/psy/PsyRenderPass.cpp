@@ -181,6 +181,22 @@ bool CPsyRenderPass::Initialize(
     return false;
   }
 
+  // Persistently-mapped ring SSBO for F3-02 global scene lighting (slot 2, 1 directional + 64 point lights).
+  // Sized for 2 aligned slots per frame so Opaque and Transparent passes never collide in the same frame.
+  const uint32_t uAlignedLightBytes =
+      AlignUpU32(static_cast<uint32_t>(sizeof(render::SGpuLightSceneData)), render::kRingMinAlignment);
+  render::BufferDesc oLightDesc{};
+  oLightDesc.size = uAlignedLightBytes * 2u;
+  oLightDesc.usage = render::BufferUsage::Storage;
+  oLightDesc.ring = true;
+  m_oLightBuffer = _roDevice.CreateBuffer(oLightDesc);
+  if (!m_oLightBuffer)
+  {
+    SetError(_pOutError, "CPsyRenderPass failed to allocate persistently-mapped light scene ring SSBO.");
+    Shutdown(_roDevice);
+    return false;
+  }
+
   // 1x1 white fallback texture for untextured sprites or unresolved virtual texture paths.
   m_oFallbackWhite = _roDevice.CreateTexture(render::ImageData{1, 1, {255u, 255u, 255u, 255u}});
   if (!m_oFallbackWhite)
@@ -228,11 +244,18 @@ void CPsyRenderPass::Shutdown(render::IRenderDevice& _roDevice)
     _roDevice.DestroyTexture(m_oFallbackWhite);
     m_oFallbackWhite = {};
   }
+  if (m_oLightBuffer)
+  {
+    _roDevice.DestroyBuffer(m_oLightBuffer);
+    m_oLightBuffer = {};
+  }
   if (m_oParticleRingBuffer)
   {
     _roDevice.DestroyBuffer(m_oParticleRingBuffer);
     m_oParticleRingBuffer = {};
   }
+  m_oExternalLightRange = {};
+  m_bHasExternalLightRange = false;
   if (m_oSpriteShader)
   {
     _roDevice.DestroyShader(m_oSpriteShader);
@@ -791,6 +814,25 @@ void CPsyRenderPass::ExecuteBatchList(
       kPsyParticleStorageSlot,
       render::BufferRange{oRingAlloc.buffer, oRingAlloc.offset, oRingAlloc.size});
   m_oFrameAccumStats.m_uRingBytesUploaded += uUploadBytes;
+
+  // Bind F3-02 global light scene SSBO at slot 2 (kPbrLightStorageSlot) for optional Lit particles.
+  if (m_bHasExternalLightRange && static_cast<bool>(m_oExternalLightRange.buffer))
+  {
+    _roDevice.BindStorageBuffer(render::kPbrLightStorageSlot, m_oExternalLightRange);
+  }
+  else if (m_oLightBuffer)
+  {
+    const uint32_t uLightBytes = static_cast<uint32_t>(sizeof(render::SGpuLightSceneData));
+    const render::RingAllocation oLightAlloc =
+        _roDevice.RingAllocate(m_oLightBuffer, uLightBytes, 16u);
+    if (oLightAlloc)
+    {
+      std::memcpy(oLightAlloc.pData, &m_oLightScene, uLightBytes);
+      _roDevice.BindStorageBuffer(
+          render::kPbrLightStorageSlot,
+          render::BufferRange{oLightAlloc.buffer, oLightAlloc.offset, oLightAlloc.size});
+    }
+  }
 
   const bool bUseBindless = _roDevice.SupportsBindless();
   if (!bUseBindless && _bIsTransparentPass)

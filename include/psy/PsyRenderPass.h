@@ -8,6 +8,8 @@
 #include "psy/ParticleSystemInstance.h"
 #include "psy/ParticleSystemPool.h"
 #include "psy/PsyRenderTypes.h"
+#include "render/LightSyncSystem.h"
+#include "render/PbrTypes.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
 #include "render/Rhi3D.h"
@@ -159,6 +161,41 @@ public:
 
   // Resets per-frame staging queues (retaining reserved vector capacities) and latches camera state.
   void BeginPass(const SPsyCameraViewDesc& _roCameraView) noexcept;
+
+  // Supplies global scene lighting (1 directional + up to 64 point lights, F3-02) for Lit particles.
+  // Unlit particles ignore the bound light SSBO with zero visual or pass overhead.
+  void SetLightScene(const render::SGpuLightSceneData& _roLightScene) noexcept
+  {
+    m_oLightScene = _roLightScene;
+    m_bHasExternalLightRange = false;
+  }
+
+  // Synchronizes active scene::Light entities from _roRegistry via CLightSyncSystem (F3-02, zero allocs).
+  render::SLightSyncStats SyncLights(
+      const ecs::CRegistry& _roRegistry,
+      const render::SLightSyncConfig& _roConfig = {}) noexcept
+  {
+    m_bHasExternalLightRange = false;
+    return render::CLightSyncSystem::SyncFromRegistry(_roRegistry, m_oLightScene, _roConfig);
+  }
+
+  // Optionally binds an already-uploaded F3-02 global light SSBO range (slot 2) shared with CPbrPass.
+  void SetExternalLightBuffer(const render::BufferRange& _roLightRange) noexcept
+  {
+    m_oExternalLightRange = _roLightRange;
+    m_bHasExternalLightRange = static_cast<bool>(_roLightRange.buffer);
+  }
+
+  void ClearExternalLightBuffer() noexcept
+  {
+    m_oExternalLightRange = {};
+    m_bHasExternalLightRange = false;
+  }
+
+  [[nodiscard]] const render::SGpuLightSceneData& GetLightScene() const noexcept
+  {
+    return m_oLightScene;
+  }
 
   // Packs all active ParticleSets of _roInstance across all bound RenderModule:Sprite modules
   // (supporting multiple RenderModules per ParticleSet) into the Opaque/AlphaTest or Transparent queues.
@@ -339,9 +376,13 @@ private:
   render::Shader m_oSpriteShader{};
   render::Pipeline3D m_aoPipelines[static_cast<size_t>(EPipelineVariant::Count)]{};
   render::Buffer m_oParticleRingBuffer{};
+  render::Buffer m_oLightBuffer{};
   render::Texture m_oFallbackWhite{};
 
   SPsyCameraViewDesc m_oCameraView{};
+  render::SGpuLightSceneData m_oLightScene{};
+  render::BufferRange m_oExternalLightRange{};
+  bool m_bHasExternalLightRange = false;
   SPsyRenderStats m_oFrameAccumStats{};
   SPsyRenderStats m_oLastFrameStats{};
 

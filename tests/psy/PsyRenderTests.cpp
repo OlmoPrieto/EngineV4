@@ -3,15 +3,20 @@
 
 #include "core/math/Mat4.h"
 #include "core/math/MathCommon.h"
+#include "ecs/Registry.h"
 #include "psy/ParticleStorage.h"
 #include "psy/ParticleSystemAsset.h"
 #include "psy/ParticleSystemInstance.h"
 #include "psy/ParticleSystemPool.h"
 #include "psy/PsyEmitter.h"
+#include "psy/PsyLoader.h"
 #include "psy/PsyRenderPass.h"
 #include "psy/PsyRenderTypes.h"
+#include "render/LightSyncSystem.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
+#include "scene/SceneComponents.h"
+#include "scene/Transform.h"
 
 #include <cmath>
 #include <cstring>
@@ -377,7 +382,7 @@ psy::CParticleSystemAsset MakeMultiSpriteTestAsset()
 
 TEST_CASE("F6-03a: GPU struct layouts, alignment, flags, and blend routing", "[psy][render][F6-03a]")
 {
-  REQUIRE(sizeof(psy::SGpuParticleRenderData) == 80u);
+  REQUIRE(sizeof(psy::SGpuParticleRenderData) == 128u);
   REQUIRE(alignof(psy::SGpuParticleRenderData) == 16u);
   REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4PositionAndRoll) == 0u);
   REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4Color) == 16u);
@@ -387,6 +392,9 @@ TEST_CASE("F6-03a: GPU struct layouts, alignment, flags, and blend routing", "[p
   REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uRenderFlags) == 68u);
   REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uAuxData0) == 72u);
   REQUIRE(offsetof(psy::SGpuParticleRenderData, m_uParticleId) == 76u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4AxisAndBlend) == 80u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4UvRectNext) == 96u);
+  REQUIRE(offsetof(psy::SGpuParticleRenderData, m_v4PivotAndProcParams) == 112u);
 
   REQUIRE(sizeof(psy::SPsyParticlePushConstants) == 128u);
   REQUIRE(alignof(psy::SPsyParticlePushConstants) == 16u);
@@ -401,7 +409,7 @@ TEST_CASE("F6-03a: GPU struct layouts, alignment, flags, and blend routing", "[p
 
   REQUIRE(sizeof(psy::SGpuParticleIndirectCommand) == 16u);
   REQUIRE(alignof(psy::SGpuParticleIndirectCommand) == 16u);
-  REQUIRE(sizeof(psy::SPsySpriteRenderModuleDesc) == 208u);
+  REQUIRE(sizeof(psy::SPsySpriteRenderModuleDesc) == 256u);
 
   REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::Opaque));
   REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::AlphaTest));
@@ -609,10 +617,12 @@ TEST_CASE("F6-03a: CPsyRenderPass prewarms 5 Vertex-Pulling PSOs, ring SSBO, mul
   REQUIRE(oDevice.m_vctCreatedPipelines[4].depth.write == false);
   REQUIRE(oDevice.m_vctCreatedPipelines[4].raster.blend == render::BlendMode::PremultipliedAlpha);
 
-  // Verify ring SSBO created with ring == true and Storage usage.
-  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 1u);
+  // Verify ring SSBOs created (slot 0 particle SSBO + slot 2 F3-02 light scene SSBO).
+  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 2u);
   REQUIRE(oDevice.m_vctCreatedBuffers[0].ring == true);
   REQUIRE(oDevice.m_vctCreatedBuffers[0].usage == render::BufferUsage::Storage);
+  REQUIRE(oDevice.m_vctCreatedBuffers[1].ring == true);
+  REQUIRE(oDevice.m_vctCreatedBuffers[1].usage == render::BufferUsage::Storage);
 
   // Build multi-sprite asset (AlphaTest core + Additive halo on 1 ParticleSet), prewarm & tick.
   psy::CParticleSystemAsset oAsset = MakeMultiSpriteTestAsset();
@@ -822,4 +832,459 @@ TEST_CASE("F6-03a: CPsyRenderPass Metal depth-copy Soft-Particles path and multi
   oGraph.ReleaseTransientResources(oDevice);
   oPass.Shutdown(oDevice);
   oDevice.Shutdown();
+}
+
+TEST_CASE("F6-03b: Billboard basis modes, pivot-before-roll/scale, and anti-NaN collinearity guards",
+          "[psy][render][F6-03b]")
+{
+  const core::math::Vec3 v3CamRight(1.0f, 0.0f, 0.0f);
+  const core::math::Vec3 v3CamUp(0.0f, 1.0f, 0.0f);
+  const core::math::Vec3 v3CamPos(0.0f, 0.0f, 10.0f);
+  const core::math::Vec3 v3Center(0.0f, 0.0f, 0.0f);
+
+  auto fnCheckOrthonormal = [](const psy::SPsyBillboardBasis& _roB) {
+    REQUIRE(std::isfinite(_roB.m_v3Right.m_fX));
+    REQUIRE(std::isfinite(_roB.m_v3Right.m_fY));
+    REQUIRE(std::isfinite(_roB.m_v3Right.m_fZ));
+    REQUIRE(std::isfinite(_roB.m_v3Up.m_fX));
+    REQUIRE(std::isfinite(_roB.m_v3Up.m_fY));
+    REQUIRE(std::isfinite(_roB.m_v3Up.m_fZ));
+    REQUIRE(std::isfinite(_roB.m_v3Normal.m_fX));
+    REQUIRE(std::isfinite(_roB.m_v3Normal.m_fY));
+    REQUIRE(std::isfinite(_roB.m_v3Normal.m_fZ));
+    REQUIRE(_roB.m_v3Right.Length() == Catch::Approx(1.0f).margin(1e-4f));
+    REQUIRE(_roB.m_v3Up.Length() == Catch::Approx(1.0f).margin(1e-4f));
+    REQUIRE(_roB.m_v3Normal.Length() == Catch::Approx(1.0f).margin(1e-4f));
+    REQUIRE(std::fabs(core::math::Dot(_roB.m_v3Right, _roB.m_v3Up)) < 1e-4f);
+    REQUIRE(std::fabs(core::math::Dot(_roB.m_v3Right, _roB.m_v3Normal)) < 1e-4f);
+    REQUIRE(std::fabs(core::math::Dot(_roB.m_v3Up, _roB.m_v3Normal)) < 1e-4f);
+    // Right-handed check: dot(cross(Right, Up), Normal) == +1.
+    REQUIRE(core::math::Dot(core::math::Cross(_roB.m_v3Right, _roB.m_v3Up), _roB.m_v3Normal) ==
+            Catch::Approx(1.0f).margin(1e-4f));
+  };
+
+  // 1. CameraFacing
+  {
+    const psy::SPsyBillboardBasis oBasis = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::CameraFacing,
+        v3Center,
+        core::math::Vec3::Zero(),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oBasis);
+    REQUIRE(oBasis.m_v3Right.m_fX == Catch::Approx(1.0f));
+    REQUIRE(oBasis.m_v3Up.m_fY == Catch::Approx(1.0f));
+    REQUIRE(oBasis.m_v3Normal.m_fZ == Catch::Approx(1.0f));
+  }
+
+  // 2. VelocityAligned (normal velocity + zero velocity fallback + collinear with view fallback)
+  {
+    const psy::SPsyBillboardBasis oBasis = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::VelocityAligned,
+        v3Center,
+        core::math::Vec3(0.0f, 5.0f, 0.0f),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oBasis);
+    REQUIRE(oBasis.m_v3Up.m_fY == Catch::Approx(1.0f));
+    REQUIRE(oBasis.m_v3Right.m_fX == Catch::Approx(1.0f));
+
+    // Near-zero velocity -> stable fallback to CameraFacing (no NaN)
+    const psy::SPsyBillboardBasis oZeroVel = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::VelocityAligned,
+        v3Center,
+        core::math::Vec3(1e-9f, 0.0f, 0.0f),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oZeroVel);
+    REQUIRE(oZeroVel.m_v3Right.m_fX == Catch::Approx(1.0f));
+    REQUIRE(oZeroVel.m_v3Up.m_fY == Catch::Approx(1.0f));
+
+    // Velocity collinear with toCam (+Z) -> stable non-NaN orthonormal fallback
+    const psy::SPsyBillboardBasis oCollinearVel = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::VelocityAligned,
+        v3Center,
+        core::math::Vec3(0.0f, 0.0f, 8.0f),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oCollinearVel);
+    REQUIRE(oCollinearVel.m_v3Up.m_fZ == Catch::Approx(1.0f));
+  }
+
+  // 3. WorldAligned (XZ ground plane with +Y normal, plus zero normal fallback)
+  {
+    const psy::SPsyBillboardBasis oGround = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::WorldAligned,
+        v3Center,
+        core::math::Vec3(0.0f, 1.0f, 0.0f),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oGround);
+    REQUIRE(oGround.m_v3Normal.m_fY == Catch::Approx(1.0f));
+    REQUIRE(oGround.m_v3Right.m_fX == Catch::Approx(1.0f));
+    REQUIRE(oGround.m_v3Up.m_fZ == Catch::Approx(-1.0f));
+
+    const psy::SPsyBillboardBasis oZeroNorm = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::WorldAligned,
+        v3Center,
+        core::math::Vec3::Zero(),
+        v3CamRight,
+        v3CamUp,
+        v3CamPos);
+    fnCheckOrthonormal(oZeroNorm);
+    REQUIRE(oZeroNorm.m_v3Normal.m_fY == Catch::Approx(1.0f));
+  }
+
+  // 4. Axial (fixed +Y axis, plus camera directly above particle looking straight down +Y)
+  {
+    const psy::SPsyBillboardBasis oAxial = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::Axial,
+        v3Center,
+        core::math::Vec3(0.0f, 1.0f, 0.0f),
+        v3CamRight,
+        v3CamUp,
+        core::math::Vec3(10.0f, 0.0f, 0.0f));
+    fnCheckOrthonormal(oAxial);
+    REQUIRE(oAxial.m_v3Up.m_fY == Catch::Approx(1.0f));
+    // Facing camera at +X means normal points toward +X.
+    REQUIRE(oAxial.m_v3Normal.m_fX == Catch::Approx(1.0f));
+
+    // Collinear view: camera directly on +Y axis looking down
+    const psy::SPsyBillboardBasis oAxialCollinear = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::Axial,
+        v3Center,
+        core::math::Vec3(0.0f, 1.0f, 0.0f),
+        v3CamRight,
+        core::math::Vec3(0.0f, 0.0f, -1.0f),
+        core::math::Vec3(0.0f, 10.0f, 0.0f));
+    fnCheckOrthonormal(oAxialCollinear);
+    REQUIRE(oAxialCollinear.m_v3Up.m_fY == Catch::Approx(1.0f));
+
+    // Camera on top of particle (zero toCam)
+    const psy::SPsyBillboardBasis oSamePos = psy::ComputePsyBillboardBasis(
+        psy::EPsyBillboardMode::Axial,
+        v3Center,
+        core::math::Vec3(0.0f, 1.0f, 0.0f),
+        v3CamRight,
+        v3CamUp,
+        v3Center);
+    fnCheckOrthonormal(oSamePos);
+  }
+
+  // 5. Pivot applied in local space BEFORE roll rotation and scaling
+  {
+    const psy::SPsyBillboardBasis oBasis{};
+    // Pivot at bottom-center (0, -0.5): bottom-left corner (-0.5, -0.5) shifts to (-0.5, 0.0).
+    // With 90 deg CCW roll (+pi/2), (-0.5, 0.0) rotates to (0.0, -0.5).
+    // Scaled by (width=2, height=4) -> (0.0, -2.0).
+    const core::math::Vec3 v3Pos = psy::ComputePsyBillboardVertexPosition(
+        core::math::Vec3(1.0f, 2.0f, 3.0f),
+        oBasis,
+        core::math::Vec2(-0.5f, -0.5f),
+        core::math::Vec2(0.0f, -0.5f),
+        core::math::kHalfPi,
+        2.0f,
+        4.0f);
+    REQUIRE(v3Pos.m_fX == Catch::Approx(1.0f).margin(1e-4f));
+    REQUIRE(v3Pos.m_fY == Catch::Approx(0.0f).margin(1e-4f));
+    REQUIRE(v3Pos.m_fZ == Catch::Approx(3.0f).margin(1e-4f));
+
+    // Pivot point itself (localCorner == pivot) must stay fixed at worldCenter for any roll & scale!
+    const core::math::Vec3 v3PivotFixed = psy::ComputePsyBillboardVertexPosition(
+        core::math::Vec3(5.0f, -3.0f, 2.0f),
+        oBasis,
+        core::math::Vec2(0.25f, -0.5f),
+        core::math::Vec2(0.25f, -0.5f),
+        1.2345f,
+        10.0f,
+        20.0f);
+    REQUIRE(v3PivotFixed.m_fX == Catch::Approx(5.0f).margin(1e-5f));
+    REQUIRE(v3PivotFixed.m_fY == Catch::Approx(-3.0f).margin(1e-5f));
+    REQUIRE(v3PivotFixed.m_fZ == Catch::Approx(2.0f).margin(1e-5f));
+  }
+}
+
+TEST_CASE("F6-03b: Flipbook UV half-texel Clamp and multi-frame packing", "[psy][render][F6-03b]")
+{
+  // 4x4 atlas on a 256x256 texture -> each cell is 64x64 texels (0.25 UV wide), half-texel = 0.5 / 256.
+  const core::math::Vec4 v4Cell1(0.25f, 0.0f, 0.25f, 0.25f);
+  const float fHalfTexel = 0.5f / 256.0f;
+
+  // Local UV (0, 0) clamps strictly inside cell min + halfTexel.
+  const core::math::Vec2 v2MinClamped = psy::ClampFlipbookCellUv(core::math::Vec2(0.0f, 0.0f), v4Cell1, 256u, 256u);
+  REQUIRE(v2MinClamped.m_fX == Catch::Approx(0.25f + fHalfTexel).margin(1e-6f));
+  REQUIRE(v2MinClamped.m_fY == Catch::Approx(0.0f + fHalfTexel).margin(1e-6f));
+
+  // Local UV (1, 1) clamps strictly inside cell max - halfTexel.
+  const core::math::Vec2 v2MaxClamped = psy::ClampFlipbookCellUv(core::math::Vec2(1.0f, 1.0f), v4Cell1, 256u, 256u);
+  REQUIRE(v2MaxClamped.m_fX == Catch::Approx(0.50f - fHalfTexel).margin(1e-6f));
+  REQUIRE(v2MaxClamped.m_fY == Catch::Approx(0.25f - fHalfTexel).margin(1e-6f));
+
+  // Out-of-range local UV (-0.2, 1.5) cannot bleed into adjacent cells.
+  const core::math::Vec2 v2OutClamped = psy::ClampFlipbookCellUv(core::math::Vec2(-0.2f, 1.5f), v4Cell1, 256u, 256u);
+  REQUIRE(v2OutClamped.m_fX >= 0.25f + fHalfTexel - 1e-6f);
+  REQUIRE(v2OutClamped.m_fY <= 0.25f - fHalfTexel + 1e-6f);
+
+  // Sub-texel cell safety: 1x1 texture with a tiny 0.25 cell clamps to cell midpoint without inversion/NaN.
+  const core::math::Vec2 v2SubTexel = psy::ClampFlipbookCellUv(core::math::Vec2(0.0f, 1.0f), v4Cell1, 1u, 1u);
+  REQUIRE(std::isfinite(v2SubTexel.m_fX));
+  REQUIRE(std::isfinite(v2SubTexel.m_fY));
+  REQUIRE(v2SubTexel.m_fX == Catch::Approx(0.375f).margin(1e-6f));
+  REQUIRE(v2SubTexel.m_fY == Catch::Approx(0.125f).margin(1e-6f));
+
+  // Verify PackPsySpriteParticles packs SubUvFrame into frame0, frame1, and frameBlend.
+  psy::CChannelRegistry oRegistry;
+  const psy::ChannelId aChannels[] = {
+      psy::ToChannelId(psy::EBuiltInChannel::PosX),
+      psy::ToChannelId(psy::EBuiltInChannel::PosY),
+      psy::ToChannelId(psy::EBuiltInChannel::PosZ),
+      psy::ToChannelId(psy::EBuiltInChannel::SubUvFrame),
+  };
+  psy::SParticleStorageConfig oCfg{};
+  oCfg.m_uMaxParticles = 4u;
+  oCfg.m_puChannels = aChannels;
+  oCfg.m_uChannelCount = 4u;
+  oCfg.m_pRegistry = &oRegistry;
+
+  psy::CParticleStorage oStorage;
+  REQUIRE(oStorage.Initialize(oCfg));
+  REQUIRE(oStorage.Spawn(1u).m_uSpawnedCount == 1u);
+
+  float* pfSubUv = oStorage.GetStore().GetFloat(psy::EBuiltInChannel::SubUvFrame);
+  REQUIRE(pfSubUv != nullptr);
+  pfSubUv[0] = 5.4f; // Frame 5 (col=1, row=1 in 4x2 grid) blending 0.4 toward Frame 6 (col=2, row=1)
+
+  psy::SPsySpriteRenderModuleDesc oMod{};
+  oMod.m_uFlipbookColumns = 4u;
+  oMod.m_uFlipbookRows = 2u;
+  oMod.m_fFrameBlending = 1.0f;
+
+  psy::SGpuParticleRenderData oOut{};
+  const uint32_t uPacked = psy::PackPsySpriteParticles(
+      oMod,
+      oStorage,
+      oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::World,
+      core::math::Mat4::Identity(),
+      7u,
+      &oOut,
+      1u);
+  REQUIRE(uPacked == 1u);
+  REQUIRE((oOut.m_uRenderFlags & psy::kGpuParticleFlagFlipbookBlend) != 0u);
+  // Frame 5 in 4x2: col = 1 -> u0 = 0.25, row = 1 -> v0 = 0.5, scale = (0.25, 0.5)
+  REQUIRE(oOut.m_v4UvRect.m_fX == Catch::Approx(0.25f));
+  REQUIRE(oOut.m_v4UvRect.m_fY == Catch::Approx(0.50f));
+  REQUIRE(oOut.m_v4UvRect.m_fZ == Catch::Approx(0.25f));
+  REQUIRE(oOut.m_v4UvRect.m_fW == Catch::Approx(0.50f));
+  // Frame 6 in 4x2: col = 2 -> u1 = 0.50, row = 1 -> v1 = 0.5
+  REQUIRE(oOut.m_v4UvRectNext.m_fX == Catch::Approx(0.50f));
+  REQUIRE(oOut.m_v4UvRectNext.m_fY == Catch::Approx(0.50f));
+  REQUIRE(oOut.m_v4AxisAndBlend.m_fW == Catch::Approx(0.4f).margin(1e-5f));
+}
+
+TEST_CASE("F6-03b: Lit mode F3-02 Light SSBO sync, slot 2 binding, and wrap diffuse math",
+          "[psy][render][F6-03b]")
+{
+  // Build ECS registry with 1 directional light + 1 point light (F3-02).
+  ecs::CRegistry oRegistry;
+  const ecs::Entity oDirEntity = oRegistry.CreateEntity();
+  {
+    auto& roTr = oRegistry.Emplace<scene::Transform>(oDirEntity);
+    scene::CTransformHierarchy::SetLocalRotation(
+        roTr,
+        core::math::Quat::FromAxisAngle(core::math::Vec3::UnitX(), -core::math::kHalfPi));
+    auto& roLight = oRegistry.Emplace<scene::Light>(oDirEntity);
+    roLight.m_eType = scene::ELightType::Directional;
+    roLight.m_v3Color = core::math::Vec3(1.0f, 0.9f, 0.8f);
+    roLight.m_fIntensity = 2.0f;
+    roLight.m_bEnabled = true;
+  }
+  const ecs::Entity oPointEntity = oRegistry.CreateEntity();
+  {
+    auto& roTr = oRegistry.Emplace<scene::Transform>(oPointEntity);
+    scene::CTransformHierarchy::SetLocalPosition(roTr, core::math::Vec3(0.0f, 2.0f, 0.0f));
+    auto& roLight = oRegistry.Emplace<scene::Light>(oPointEntity);
+    roLight.m_eType = scene::ELightType::Point;
+    roLight.m_v3Color = core::math::Vec3(0.2f, 0.6f, 1.0f);
+    roLight.m_fIntensity = 5.0f;
+    roLight.m_fRange = 10.0f;
+    roLight.m_bEnabled = true;
+  }
+  scene::CTransformHierarchy oHierarchy;
+  oHierarchy.UpdateWorldTransforms(oRegistry);
+
+  CSpyRenderDevice oDevice(true);
+  render::WindowDesc oWinDesc{};
+  oWinDesc.width = 320;
+  oWinDesc.height = 180;
+  REQUIRE(oDevice.Initialize(oWinDesc));
+
+  psy::CPsyRenderPass oPass;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan));
+
+  const render::SLightSyncStats oLightStats = oPass.SyncLights(oRegistry);
+  REQUIRE(oLightStats.m_uActiveDirectionalLights == 1u);
+  REQUIRE(oLightStats.m_uUploadedPointLights == 1u);
+
+  // Verify wrap diffuse evaluation is positive & strictly brighter than ambient alone.
+  const core::math::Vec3 v3Lit = psy::EvaluatePsySpriteWrapLighting(
+      core::math::Vec3(0.0f, 0.0f, 0.0f),
+      core::math::Vec3(0.0f, 1.0f, 0.0f),
+      oPass.GetLightScene(),
+      0.5f);
+  REQUIRE(std::isfinite(v3Lit.m_fX));
+  REQUIRE(std::isfinite(v3Lit.m_fY));
+  REQUIRE(std::isfinite(v3Lit.m_fZ));
+  REQUIRE(v3Lit.m_fX > 0.1f);
+  REQUIRE(v3Lit.m_fZ > 0.1f);
+
+  // Verify executing a batch binds both slot 0 (particles) and slot 2 (F3-02 lights) with zero extra RG passes.
+  oDevice.ClearFrameCaptures();
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  oPass.BeginPass(psy::SPsyCameraViewDesc{});
+
+  psy::SGpuParticleRenderData oLitParticle{};
+  oLitParticle.m_uRenderFlags = psy::PackGpuParticleRenderFlags(
+      psy::EPsyBlendMode::AlphaBlend,
+      false,
+      true,
+      false,
+      psy::EPsyBillboardMode::CameraFacing,
+      psy::EPsyProceduralShape::SoftCircle);
+  oLitParticle.m_uAuxData0 = psy::PackPsyLightingWrapAux(0.6f);
+  REQUIRE(psy::UnpackPsyLightingWrapAux(oLitParticle.m_uAuxData0) == Catch::Approx(0.6f).margin(1e-4f));
+  REQUIRE(psy::UnpackPsyLightingWrapAux(0u) == Catch::Approx(psy::kPsyDefaultLightingWrap));
+
+  psy::SPsyDrawBatchDesc oBatchDesc{};
+  oBatchDesc.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  REQUIRE(oPass.SubmitBatch(&oLitParticle, 1u, oBatchDesc));
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndFrame();
+
+  bool bBoundSlot0 = false;
+  bool bBoundSlot2 = false;
+  for (uint32_t uSlot : oDevice.m_vctBoundStorageSlots)
+  {
+    if (uSlot == psy::kPsyParticleStorageSlot)
+    {
+      bBoundSlot0 = true;
+    }
+    if (uSlot == render::kPbrLightStorageSlot)
+    {
+      bBoundSlot2 = true;
+    }
+  }
+  REQUIRE(bBoundSlot0);
+  REQUIRE(bBoundSlot2);
+
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
+}
+
+TEST_CASE("F6-03b: PsyLoader JSON parses billboard, pivot, Lit, procedural shapes, and flipbook params",
+          "[psy][render][F6-03b]")
+{
+  const char* pJson = R"json(
+  {
+    "schemaVersion": 1,
+    "name": "F6_03b_ShaderFeatures",
+    "system": {
+      "duration": 4.0,
+      "loop": true,
+      "simulationSpace": "World"
+    },
+    "sets": [
+      {
+        "name": "SparksAndSmoke",
+        "maxParticles": 16,
+        "duration": 4.0,
+        "loop": true,
+        "initialBurstCount": 2,
+        "channels": [
+          "Particle.PosX", "Particle.PosY", "Particle.PosZ",
+          "Particle.VelX", "Particle.VelY", "Particle.VelZ",
+          "Particle.ColorR", "Particle.ColorG", "Particle.ColorB", "Particle.ColorA",
+          "Particle.SizeX", "Particle.SizeY", "Particle.Roll", "Particle.SubUvFrame"
+        ],
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Sprite",
+            "params": {
+              "blendMode": "Additive",
+              "billboardMode": "VelocityAligned",
+              "pivot": [0.0, -0.5],
+              "velocityStretch": 0.25,
+              "proceduralShape": "Spark4Point",
+              "sharpness": 8.0,
+              "coreRadius": 0.3,
+              "lit": false
+            }
+          },
+          {
+            "stage": "Render",
+            "type": "RenderSprite",
+            "params": {
+              "blendMode": "AlphaBlend",
+              "billboardMode": "Axial",
+              "alignmentAxis": [0.0, 1.0, 0.0],
+              "lit": true,
+              "lightingWrap": 0.75,
+              "proceduralShape": "NoiseDissolve",
+              "dissolveThreshold": 0.4,
+              "noiseScale": 6.0,
+              "flipbookGrid": [4, 4],
+              "frameBlending": 0.8
+            }
+          }
+        ]
+      }
+    ]
+  }
+  )json";
+
+  psy::CParticleSystemAsset oAsset;
+  psy::SPsyLoadResult oLoadRes{};
+  REQUIRE(psy::CPsyLoader::LoadFromJsonString(pJson, oAsset, &oLoadRes));
+  REQUIRE(oLoadRes.m_bSuccess);
+  REQUIRE(psy::BindDeclarativeModules(oAsset));
+
+  const psy::SParticleSetAssetDesc* pSet = oAsset.GetSet(0u);
+  REQUIRE(pSet != nullptr);
+  REQUIRE(pSet->m_vctRenderPackers.size() == 2u);
+
+  // Module 0: VelocityAligned Additive Spark4Point (Unlit)
+  const psy::SPsySpriteRenderModuleDesc* pMod0 =
+      psy::TryGetSpriteRenderModuleDesc(pSet->m_vctRenderPackers[0]);
+  REQUIRE(pMod0 != nullptr);
+  REQUIRE(pMod0->m_eBlendMode == psy::EPsyBlendMode::Additive);
+  REQUIRE(pMod0->m_eBillboardMode == psy::EPsyBillboardMode::VelocityAligned);
+  REQUIRE(pMod0->m_v2Pivot.m_fX == Catch::Approx(0.0f));
+  REQUIRE(pMod0->m_v2Pivot.m_fY == Catch::Approx(-0.5f));
+  REQUIRE(pMod0->m_fVelocityStretch == Catch::Approx(0.25f));
+  REQUIRE(pMod0->m_eProceduralShape == psy::EPsyProceduralShape::Spark4Point);
+  REQUIRE(pMod0->m_fProceduralParam0 == Catch::Approx(8.0f));
+  REQUIRE(pMod0->m_fProceduralParam1 == Catch::Approx(0.3f));
+  REQUIRE(pMod0->m_bLit == false);
+
+  // Module 1: Axial Lit NoiseDissolve + 4x4 Flipbook blending
+  const psy::SPsySpriteRenderModuleDesc* pMod1 =
+      psy::TryGetSpriteRenderModuleDesc(pSet->m_vctRenderPackers[1]);
+  REQUIRE(pMod1 != nullptr);
+  REQUIRE(pMod1->m_eBlendMode == psy::EPsyBlendMode::AlphaBlend);
+  REQUIRE(pMod1->m_eBillboardMode == psy::EPsyBillboardMode::Axial);
+  REQUIRE(pMod1->m_v3AlignmentAxis.m_fY == Catch::Approx(1.0f));
+  REQUIRE(pMod1->m_bLit == true);
+  REQUIRE(pMod1->m_fLightingWrap == Catch::Approx(0.75f));
+  REQUIRE(pMod1->m_eProceduralShape == psy::EPsyProceduralShape::NoiseDissolve);
+  REQUIRE(pMod1->m_fProceduralParam0 == Catch::Approx(0.4f));
+  REQUIRE(pMod1->m_fProceduralParam1 == Catch::Approx(6.0f));
+  REQUIRE(pMod1->m_uFlipbookColumns == 4u);
+  REQUIRE(pMod1->m_uFlipbookRows == 4u);
+  REQUIRE(pMod1->m_fFrameBlending == Catch::Approx(0.8f));
 }

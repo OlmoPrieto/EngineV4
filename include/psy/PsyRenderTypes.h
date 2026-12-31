@@ -7,6 +7,7 @@
 #include "core/math/Vec4.h"
 #include "psy/ParticleSystemAsset.h"
 #include "psy/PsyTypes.h"
+#include "render/PbrTypes.h"
 #include "render/Types.h"
 
 #include <algorithm>
@@ -46,10 +47,33 @@ inline constexpr size_t kMaxPsyRenderTexturePathLength = 128u;
 // Safe denominator floor for Reverse-Z depth linearization and soft-particle fade divisions.
 inline constexpr float kPsyMinDepthLinearizeDenominator = 1e-7f;
 inline constexpr float kPsyMinSoftFadeDistance = 1e-5f;
+inline constexpr float kPsyDefaultLightingWrap = 0.5f;
 
 // -----------------------------------------------------------------------------
-// Blend Modes & Per-Particle Render Flags
+// Billboard Modes, Procedural Shapes, Blend Modes & Per-Particle Render Flags
 // -----------------------------------------------------------------------------
+
+// Sprite billboard orientation mode (F6-03b, PLAN_PSY.md §5.2).
+// Packed into bits [8..9] of SGpuParticleRenderData::m_uRenderFlags.
+enum class EPsyBillboardMode : uint8_t
+{
+  CameraFacing = 0u,    // Classic camera-aligned billboard (default).
+  VelocityAligned = 1u, // Y-axis aligned with particle velocity, X-axis perpendicular to view.
+  WorldAligned = 2u,    // Fixed world-space plane defined by alignmentAxis normal (default +Y / XZ plane).
+  Axial = 3u            // Rotates around a fixed world spin axis (default +Y) to face the camera.
+};
+
+// Fragment-shader procedural shape mask (F6-03b, PLAN_PSY.md §5.2).
+// Packed into bits [10..12] of SGpuParticleRenderData::m_uRenderFlags.
+// Composable with Bindless textures (multiplies final alpha).
+enum class EPsyProceduralShape : uint8_t
+{
+  None = 0u,          // No procedural mask (pure texture * color).
+  SoftCircle = 1u,    // Smooth antialiased radial disc (param0 = softness, param1 = outerRadius).
+  Ring = 2u,          // Smooth antialiased ring (param0 = innerRadius, param1 = edgeSoftness).
+  Spark4Point = 3u,   // 4-point star/flare with soft core (param0 = sharpness, param1 = coreRadius).
+  NoiseDissolve = 4u  // Seeded fBM procedural noise + alpha erosion (param0 = threshold, param1 = noiseScale).
+};
 
 // Authoring blend/pass routing mode for RenderModule:Sprite (F6-03a).
 // - Opaque & AlphaTest route to the Opaque Particle Pass:
@@ -93,18 +117,32 @@ enum class EPsyBlendMode : uint8_t
 }
 
 // Bitmask packed into SGpuParticleRenderData::m_uRenderFlags (shared 1:1 with GLSL & MSL).
-// Bits [0..2]: EPsyBlendMode (0..4).
-// Bit 3      : AlphaTest discard enabled (discard fragment when finalAlpha < alphaCutoff).
-// Bit 4      : Soft-particle depth fade enabled (when softFadeDistance > 0 and depth texture is valid).
-// Bit 5      : Premultiplied RGB output convention in fragment shader (rgb *= finalAlpha when needed).
+// Bits [0..2] : EPsyBlendMode (0..4).
+// Bit  3      : AlphaTest discard enabled (discard fragment when finalAlpha < alphaCutoff).
+// Bit  4      : Soft-particle depth fade enabled (when softFadeDistance > 0 and depth texture is valid).
+// Bit  5      : Premultiplied RGB output convention in fragment shader (rgb *= finalAlpha when needed).
+// Bit  6      : Lit mode enabled (samples global F3-02 Light SSBO at slot 2 with wrap diffuse shading).
+// Bit  7      : Flipbook UV clamping & frame blending enabled (half-texel UV clamp per atlas cell).
+// Bits [8..9] : EPsyBillboardMode (0..3).
+// Bits [10..12]: EPsyProceduralShape (0..4).
 inline constexpr uint32_t kGpuParticleBlendModeMask = 0x7u;
 inline constexpr uint32_t kGpuParticleFlagAlphaTest = 1u << 3u;
 inline constexpr uint32_t kGpuParticleFlagSoftParticles = 1u << 4u;
 inline constexpr uint32_t kGpuParticleFlagPremultipliedRgb = 1u << 5u;
+inline constexpr uint32_t kGpuParticleFlagLit = 1u << 6u;
+inline constexpr uint32_t kGpuParticleFlagFlipbookBlend = 1u << 7u;
+inline constexpr uint32_t kGpuParticleBillboardShift = 8u;
+inline constexpr uint32_t kGpuParticleBillboardMask = 0x3u << kGpuParticleBillboardShift;
+inline constexpr uint32_t kGpuParticleProcShapeShift = 10u;
+inline constexpr uint32_t kGpuParticleProcShapeMask = 0x7u << kGpuParticleProcShapeShift;
 
 [[nodiscard]] constexpr uint32_t PackGpuParticleRenderFlags(
     EPsyBlendMode _eBlendMode,
-    bool _bSoftParticles) noexcept
+    bool _bSoftParticles,
+    bool _bLit = false,
+    bool _bFlipbookBlend = false,
+    EPsyBillboardMode _eBillboardMode = EPsyBillboardMode::CameraFacing,
+    EPsyProceduralShape _eProceduralShape = EPsyProceduralShape::None) noexcept
 {
   uint32_t uFlags = static_cast<uint32_t>(_eBlendMode) & kGpuParticleBlendModeMask;
   if (_eBlendMode == EPsyBlendMode::AlphaTest)
@@ -119,19 +157,59 @@ inline constexpr uint32_t kGpuParticleFlagPremultipliedRgb = 1u << 5u;
   {
     uFlags |= kGpuParticleFlagPremultipliedRgb;
   }
+  if (_bLit)
+  {
+    uFlags |= kGpuParticleFlagLit;
+  }
+  if (_bFlipbookBlend)
+  {
+    uFlags |= kGpuParticleFlagFlipbookBlend;
+  }
+  uFlags |= (static_cast<uint32_t>(_eBillboardMode) & 0x3u) << kGpuParticleBillboardShift;
+  uFlags |= (static_cast<uint32_t>(_eProceduralShape) & 0x7u) << kGpuParticleProcShapeShift;
   return uFlags;
+}
+
+[[nodiscard]] constexpr EPsyBillboardMode UnpackGpuParticleBillboardMode(uint32_t _uFlags) noexcept
+{
+  return static_cast<EPsyBillboardMode>((_uFlags & kGpuParticleBillboardMask) >> kGpuParticleBillboardShift);
+}
+
+[[nodiscard]] constexpr EPsyProceduralShape UnpackGpuParticleProceduralShape(uint32_t _uFlags) noexcept
+{
+  const uint32_t uShape = (_uFlags & kGpuParticleProcShapeMask) >> kGpuParticleProcShapeShift;
+  return (uShape <= static_cast<uint32_t>(EPsyProceduralShape::NoiseDissolve))
+             ? static_cast<EPsyProceduralShape>(uShape)
+             : EPsyProceduralShape::None;
+}
+
+// Encodes lighting wrap factor in [0.0f, 1.0f] into the low 16 bits of m_uAuxData0 (1..65535; 0 = default 0.5f).
+[[nodiscard]] inline uint32_t PackPsyLightingWrapAux(float _fWrap) noexcept
+{
+  const float fClamped = std::isfinite(_fWrap) ? std::clamp(_fWrap, 0.0f, 1.0f) : kPsyDefaultLightingWrap;
+  return 1u + static_cast<uint32_t>(fClamped * 65534.0f + 0.5f);
+}
+
+[[nodiscard]] inline float UnpackPsyLightingWrapAux(uint32_t _uAuxData0) noexcept
+{
+  const uint32_t uEncoded = _uAuxData0 & 0xFFFFu;
+  if (uEncoded == 0u)
+  {
+    return kPsyDefaultLightingWrap;
+  }
+  return static_cast<float>(uEncoded - 1u) / 65534.0f;
 }
 
 // -----------------------------------------------------------------------------
 // GPU SSBO & Push Constant Layouts (Strict 16-Byte Blocks: C++ / std430 / MSL)
 // -----------------------------------------------------------------------------
 
-// Per-particle GPU render payload (80 bytes = 5 x 16-byte Vec4/uvec4 blocks, alignas(16)).
+// Per-particle GPU render payload (128 bytes = 8 x 16-byte Vec4/uvec4 blocks, alignas(16)).
 //
 // Binary parity & GPU-Driven invariants:
 // - Strictly packed in 16-byte registers (zero loose vec3/float3 fields) so C++, GLSL std430,
 //   and Metal MSL share exact byte-for-byte offsets without hidden compiler padding.
-// - Uploaded via persistently-mapped ring SSBO (BufferDesc::ring = true, F0-03) on CPU in F6-03a,
+// - Uploaded via persistently-mapped ring SSBO (BufferDesc::ring = true, F0-03) on CPU,
 //   and designed as the direct RWStructuredBuffer / storage output target of Compute Shaders +
 //   SGpuParticleIndirectCommand (DrawIndirect) in F6-05b.
 struct alignas(16) SGpuParticleRenderData
@@ -150,25 +228,38 @@ struct alignas(16) SGpuParticleRenderData
   //                           w = alphaCutoff (threshold in [0.0f, 1.0f] for AlphaTest).
   core::math::Vec4 m_v4SizeAndFade = core::math::Vec4(1.0f, 1.0f, 0.0f, 0.0f);
 
-  // Block 3 (offset 48, 16B): (uOffset, vOffset, uScale, vScale) mapping local [0, 1]^2 quad UV
-  //                           to final texture UV = uvRect.xy + localUv * uvRect.zw.
+  // Block 3 (offset 48, 16B): Frame 0 UV rect (uOffset, vOffset, uScale, vScale) mapping local [0, 1]^2
+  //                           quad UV to texture UV = uvRect.xy + localUv * uvRect.zw.
   core::math::Vec4 m_v4UvRect = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);
 
   // Block 4 (offset 64, 16B — uvec4 / uint4):
   //   m_uTextureIndex : Global Bindless texture index (render::kInvalidBindlessIndex -> white fallback).
-  //   m_uRenderFlags  : Packed EPsyBlendMode + kGpuParticleFlag* bits.
-  //   m_uAuxData0     : Reserved 32-bit topology/geometry slot for GPU pipeline / F6-05b (0 in F6-03a).
+  //   m_uRenderFlags  : Packed EPsyBlendMode + kGpuParticleFlag* + EPsyBillboardMode + EPsyProceduralShape.
+  //   m_uAuxData0     : Low 16 bits = packed lighting wrap factor (0 -> default 0.5f); high 16 bits reserved.
   //   m_uParticleId   : Stable monotonic ParticleID (deterministic shader hash & F6-05b GPU persistence).
   uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;
   uint32_t m_uRenderFlags = 0u;
   uint32_t m_uAuxData0 = 0u;
   uint32_t m_uParticleId = 0u;
+
+  // Block 5 (offset 80, 16B): xyz = world-space velocity (VelocityAligned) OR plane normal (WorldAligned)
+  //                                 OR fixed spin axis (Axial),
+  //                           w   = flipbook frame blend weight in [0.0f, 1.0f].
+  core::math::Vec4 m_v4AxisAndBlend = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+
+  // Block 6 (offset 96, 16B): Frame 1 UV rect (uOffset1, vOffset1, uScale1, vScale1) for Flipbook blending.
+  core::math::Vec4 m_v4UvRectNext = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);
+
+  // Block 7 (offset 112, 16B): xy = local quad pivot offset (default (0, 0), applied before roll & scale),
+  //                            z  = procedural shape primary parameter (softness / innerRadius / sharpness / dissolve),
+  //                            w  = procedural shape secondary parameter (outerRadius / edgeSoftness / coreRadius / noiseScale).
+  core::math::Vec4 m_v4PivotAndProcParams = core::math::Vec4(0.0f, 0.0f, 0.5f, 1.0f);
 };
 
 using GpuParticleRenderData = SGpuParticleRenderData;
 
-static_assert(sizeof(SGpuParticleRenderData) == 80u,
-              "SGpuParticleRenderData must be exactly 80 bytes (5 x 16B blocks).");
+static_assert(sizeof(SGpuParticleRenderData) == 128u,
+              "SGpuParticleRenderData must be exactly 128 bytes (8 x 16B blocks).");
 static_assert(alignof(SGpuParticleRenderData) == 16u,
               "SGpuParticleRenderData must be 16-byte aligned.");
 static_assert(std::is_trivially_copyable_v<SGpuParticleRenderData>,
@@ -183,6 +274,9 @@ static_assert(offsetof(SGpuParticleRenderData, m_uTextureIndex) == 64u);
 static_assert(offsetof(SGpuParticleRenderData, m_uRenderFlags) == 68u);
 static_assert(offsetof(SGpuParticleRenderData, m_uAuxData0) == 72u);
 static_assert(offsetof(SGpuParticleRenderData, m_uParticleId) == 76u);
+static_assert(offsetof(SGpuParticleRenderData, m_v4AxisAndBlend) == 80u);
+static_assert(offsetof(SGpuParticleRenderData, m_v4UvRectNext) == 96u);
+static_assert(offsetof(SGpuParticleRenderData, m_v4PivotAndProcParams) == 112u);
 
 // Cross-API indirect non-indexed draw argument block (16 bytes, alignas(16)).
 // Bit-for-bit identical to VkDrawIndirectCommand (Vulkan) and MTLDrawPrimitivesIndirectArguments (Metal),
@@ -377,17 +471,278 @@ inline constexpr void MakeReverseZLinearizationParamsFromNearFar(
 }
 
 // -----------------------------------------------------------------------------
+// Billboard Basis, Pivot/Roll, Flipbook UV Clamp & Lit Wrap Math (F6-03b, 1:1 Shader Parity)
+// -----------------------------------------------------------------------------
+
+struct SPsyBillboardBasis
+{
+  core::math::Vec3 m_v3Right = core::math::Vec3::UnitX();
+  core::math::Vec3 m_v3Up = core::math::Vec3::UnitY();
+  core::math::Vec3 m_v3Normal = core::math::Vec3(0.0f, 0.0f, 1.0f);
+};
+
+[[nodiscard]] inline core::math::Vec3 SafeNormalizeVec3(
+    const core::math::Vec3& _rv3Vec,
+    const core::math::Vec3& _rv3Fallback) noexcept
+{
+  if (!std::isfinite(_rv3Vec.m_fX) || !std::isfinite(_rv3Vec.m_fY) || !std::isfinite(_rv3Vec.m_fZ))
+  {
+    return _rv3Fallback;
+  }
+  const float fLenSq = _rv3Vec.LengthSquared();
+  if (fLenSq > 1e-10f)
+  {
+    return _rv3Vec / std::sqrt(fLenSq);
+  }
+  return _rv3Fallback;
+}
+
+// Computes an orthonormal Right-Handed billboard basis (Right, Up, Normal) matching psy_particle.vert &
+// psy_particle.metal 1:1, with anti-NaN fallback guards for zero velocity and collinear view/axis cases.
+[[nodiscard]] inline SPsyBillboardBasis ComputePsyBillboardBasis(
+    EPsyBillboardMode _eMode,
+    const core::math::Vec3& _rv3WorldCenter,
+    const core::math::Vec3& _rv3AxisOrVel,
+    const core::math::Vec3& _rv3CamRight,
+    const core::math::Vec3& _rv3CamUp,
+    const core::math::Vec3& _rv3CamPos) noexcept
+{
+  const core::math::Vec3 v3CamRight = SafeNormalizeVec3(_rv3CamRight, core::math::Vec3::UnitX());
+  const core::math::Vec3 v3CamUp = SafeNormalizeVec3(_rv3CamUp, core::math::Vec3::UnitY());
+  const core::math::Vec3 v3CamBack =
+      SafeNormalizeVec3(core::math::Cross(v3CamRight, v3CamUp), core::math::Vec3(0.0f, 0.0f, 1.0f));
+  const core::math::Vec3 v3ToCam = SafeNormalizeVec3(_rv3CamPos - _rv3WorldCenter, v3CamBack);
+
+  SPsyBillboardBasis oBasis{};
+  switch (_eMode)
+  {
+    case EPsyBillboardMode::CameraFacing:
+    {
+      oBasis.m_v3Right = v3CamRight;
+      oBasis.m_v3Up = v3CamUp;
+      oBasis.m_v3Normal = v3CamBack;
+      return oBasis;
+    }
+
+    case EPsyBillboardMode::VelocityAligned:
+    {
+      const bool bFiniteVel = std::isfinite(_rv3AxisOrVel.m_fX) &&
+                              std::isfinite(_rv3AxisOrVel.m_fY) &&
+                              std::isfinite(_rv3AxisOrVel.m_fZ);
+      const float fVelLenSq = bFiniteVel ? _rv3AxisOrVel.LengthSquared() : 0.0f;
+      if (fVelLenSq <= 1e-8f)
+      {
+        oBasis.m_v3Right = v3CamRight;
+        oBasis.m_v3Up = v3CamUp;
+        oBasis.m_v3Normal = v3CamBack;
+        return oBasis;
+      }
+
+      const core::math::Vec3 v3Up = _rv3AxisOrVel / std::sqrt(fVelLenSq);
+      core::math::Vec3 v3RawRight = core::math::Cross(v3Up, v3ToCam);
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        v3RawRight = core::math::Cross(v3Up, v3CamUp);
+      }
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        v3RawRight = core::math::Cross(v3Up, v3CamRight);
+      }
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        const core::math::Vec3 v3Ref =
+            (std::fabs(v3Up.m_fY) < 0.99f) ? core::math::Vec3::UnitY() : core::math::Vec3::UnitX();
+        v3RawRight = core::math::Cross(v3Up, v3Ref);
+      }
+
+      oBasis.m_v3Right = SafeNormalizeVec3(v3RawRight, v3CamRight);
+      oBasis.m_v3Up = v3Up;
+      oBasis.m_v3Normal = SafeNormalizeVec3(core::math::Cross(oBasis.m_v3Right, oBasis.m_v3Up), v3ToCam);
+      return oBasis;
+    }
+
+    case EPsyBillboardMode::WorldAligned:
+    {
+      const core::math::Vec3 v3Normal = SafeNormalizeVec3(_rv3AxisOrVel, core::math::Vec3::UnitY());
+      const core::math::Vec3 v3Ref =
+          (std::fabs(v3Normal.m_fY) < 0.99f)
+              ? core::math::Vec3::UnitY()
+              : core::math::Vec3(0.0f, 0.0f, -1.0f);
+      oBasis.m_v3Right = SafeNormalizeVec3(core::math::Cross(v3Ref, v3Normal), core::math::Vec3::UnitX());
+      oBasis.m_v3Up = SafeNormalizeVec3(core::math::Cross(v3Normal, oBasis.m_v3Right), core::math::Vec3(0.0f, 0.0f, -1.0f));
+      oBasis.m_v3Normal = v3Normal;
+      return oBasis;
+    }
+
+    case EPsyBillboardMode::Axial:
+    {
+      const core::math::Vec3 v3Up = SafeNormalizeVec3(_rv3AxisOrVel, core::math::Vec3::UnitY());
+      core::math::Vec3 v3RawRight = core::math::Cross(v3Up, v3ToCam);
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        v3RawRight = core::math::Cross(v3Up, v3CamUp);
+      }
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        v3RawRight = core::math::Cross(v3Up, v3CamRight);
+      }
+      if (v3RawRight.LengthSquared() <= 1e-8f)
+      {
+        const core::math::Vec3 v3Ref =
+            (std::fabs(v3Up.m_fY) < 0.99f) ? core::math::Vec3::UnitY() : core::math::Vec3::UnitX();
+        v3RawRight = core::math::Cross(v3Up, v3Ref);
+      }
+
+      oBasis.m_v3Right = SafeNormalizeVec3(v3RawRight, v3CamRight);
+      oBasis.m_v3Up = v3Up;
+      oBasis.m_v3Normal = SafeNormalizeVec3(core::math::Cross(oBasis.m_v3Right, oBasis.m_v3Up), v3ToCam);
+      return oBasis;
+    }
+  }
+
+  oBasis.m_v3Right = v3CamRight;
+  oBasis.m_v3Up = v3CamUp;
+  oBasis.m_v3Normal = v3CamBack;
+  return oBasis;
+}
+
+// Applies local pivot shift BEFORE 2D roll rotation and (width, height) scaling along _roBasis
+// (1:1 parity with psy_particle.vert & psy_particle.metal).
+[[nodiscard]] inline core::math::Vec3 ComputePsyBillboardVertexPosition(
+    const core::math::Vec3& _rv3WorldCenter,
+    const SPsyBillboardBasis& _roBasis,
+    const core::math::Vec2& _rv2LocalCorner,
+    const core::math::Vec2& _rv2Pivot,
+    float _fRollRadians,
+    float _fWidth,
+    float _fHeight) noexcept
+{
+  const float fPivotX = std::isfinite(_rv2Pivot.m_fX) ? _rv2Pivot.m_fX : 0.0f;
+  const float fPivotY = std::isfinite(_rv2Pivot.m_fY) ? _rv2Pivot.m_fY : 0.0f;
+  const float fRoll = std::isfinite(_fRollRadians) ? _fRollRadians : 0.0f;
+  const float fW = (std::isfinite(_fWidth) && (_fWidth > 0.0f)) ? _fWidth : 0.0f;
+  const float fH = (std::isfinite(_fHeight) && (_fHeight > 0.0f)) ? _fHeight : 0.0f;
+
+  const float fShiftedX = _rv2LocalCorner.m_fX - fPivotX;
+  const float fShiftedY = _rv2LocalCorner.m_fY - fPivotY;
+  const float fCos = std::cos(fRoll);
+  const float fSin = std::sin(fRoll);
+  const float fRotX = (fShiftedX * fCos) - (fShiftedY * fSin);
+  const float fRotY = (fShiftedX * fSin) + (fShiftedY * fCos);
+
+  return _rv3WorldCenter +
+         (_roBasis.m_v3Right * (fRotX * fW)) +
+         (_roBasis.m_v3Up * (fRotY * fH));
+}
+
+// Clamps local UV in [0, 1]^2 mapped into _rv4UvRect = (uOffset, vOffset, uScale, vScale) to the
+// cell interior with a strict half-texel inset (0.5 / texSize) to prevent atlas bleeding (1:1 GLSL/MSL).
+[[nodiscard]] inline core::math::Vec2 ClampFlipbookCellUv(
+    const core::math::Vec2& _rv2LocalUv,
+    const core::math::Vec4& _rv4UvRect,
+    uint32_t _uTexWidth,
+    uint32_t _uTexHeight) noexcept
+{
+  const float fRawU = _rv4UvRect.m_fX + (_rv2LocalUv.m_fX * _rv4UvRect.m_fZ);
+  const float fRawV = _rv4UvRect.m_fY + (_rv2LocalUv.m_fY * _rv4UvRect.m_fW);
+  if ((_uTexWidth == 0u) || (_uTexHeight == 0u))
+  {
+    return core::math::Vec2(fRawU, fRawV);
+  }
+
+  const float fP0U = _rv4UvRect.m_fX;
+  const float fP0V = _rv4UvRect.m_fY;
+  const float fP1U = _rv4UvRect.m_fX + _rv4UvRect.m_fZ;
+  const float fP1V = _rv4UvRect.m_fY + _rv4UvRect.m_fW;
+
+  const float fMinU = std::min(fP0U, fP1U);
+  const float fMaxU = std::max(fP0U, fP1U);
+  const float fMinV = std::min(fP0V, fP1V);
+  const float fMaxV = std::max(fP0V, fP1V);
+
+  const float fHalfTexelU = 0.5f / static_cast<float>(_uTexWidth);
+  const float fHalfTexelV = 0.5f / static_cast<float>(_uTexHeight);
+  const float fInsetU = std::min(fHalfTexelU, (fMaxU - fMinU) * 0.5f);
+  const float fInsetV = std::min(fHalfTexelV, (fMaxV - fMinV) * 0.5f);
+
+  return core::math::Vec2(
+      std::clamp(fRawU, fMinU + fInsetU, fMaxU - fInsetU),
+      std::clamp(fRawV, fMinV + fInsetV, fMaxV - fInsetV));
+}
+
+// Evaluates lightweight sprite wrap-diffuse lighting from F3-02 SGpuLightSceneData (1 directional +
+// up to 64 point lights + ambient), matching psy_particle.frag & psy_particle.metal 1:1.
+[[nodiscard]] inline core::math::Vec3 EvaluatePsySpriteWrapLighting(
+    const core::math::Vec3& _rv3WorldPos,
+    const core::math::Vec3& _rv3Normal,
+    const render::SGpuLightSceneData& _roLightScene,
+    float _fWrap = kPsyDefaultLightingWrap) noexcept
+{
+  const core::math::Vec3 v3N = SafeNormalizeVec3(_rv3Normal, core::math::Vec3::UnitY());
+  const float fWrap = std::isfinite(_fWrap) ? std::clamp(_fWrap, 0.0f, 1.0f) : kPsyDefaultLightingWrap;
+  const float fInvOnePlusWrap = 1.0f / (1.0f + fWrap);
+
+  const float fAmbientIntensity = std::max(_roLightScene.m_afAmbientColorIntensity[3], 0.0f);
+  core::math::Vec3 v3Lighting(
+      _roLightScene.m_afAmbientColorIntensity[0] * fAmbientIntensity,
+      _roLightScene.m_afAmbientColorIntensity[1] * fAmbientIntensity,
+      _roLightScene.m_afAmbientColorIntensity[2] * fAmbientIntensity);
+
+  if ((_roLightScene.m_uFlags & render::kGpuLightSceneDirectionalEnabledBit) != 0u)
+  {
+    const core::math::Vec3 v3L = SafeNormalizeVec3(
+        core::math::Vec3(
+            _roLightScene.m_oDirectionalLight.m_afDirectionIntensity[0],
+            _roLightScene.m_oDirectionalLight.m_afDirectionIntensity[1],
+            _roLightScene.m_oDirectionalLight.m_afDirectionIntensity[2]),
+        core::math::Vec3::UnitY());
+    const float fIntensity = std::max(_roLightScene.m_oDirectionalLight.m_afDirectionIntensity[3], 0.0f);
+    const float fWrapDiff = std::clamp((core::math::Dot(v3N, v3L) + fWrap) * fInvOnePlusWrap, 0.0f, 1.0f);
+    v3Lighting.m_fX += _roLightScene.m_oDirectionalLight.m_afColorFlags[0] * fIntensity * fWrapDiff;
+    v3Lighting.m_fY += _roLightScene.m_oDirectionalLight.m_afColorFlags[1] * fIntensity * fWrapDiff;
+    v3Lighting.m_fZ += _roLightScene.m_oDirectionalLight.m_afColorFlags[2] * fIntensity * fWrapDiff;
+  }
+
+  const uint32_t uPointCount = std::min(_roLightScene.m_uPointLightCount, render::kPbrMaxPointLights);
+  for (uint32_t uIdx = 0u; uIdx < uPointCount; ++uIdx)
+  {
+    const render::SGpuPointLight& roPl = _roLightScene.m_aPointLights[uIdx];
+    const core::math::Vec3 v3ToLight(
+        roPl.m_afPositionRadius[0] - _rv3WorldPos.m_fX,
+        roPl.m_afPositionRadius[1] - _rv3WorldPos.m_fY,
+        roPl.m_afPositionRadius[2] - _rv3WorldPos.m_fZ);
+    const float fDistSq = v3ToLight.LengthSquared();
+    const float fRadius = std::max(roPl.m_afPositionRadius[3], 1e-4f);
+    if (fDistSq < (fRadius * fRadius))
+    {
+      const float fDist = std::sqrt(std::max(fDistSq, 1e-6f));
+      const core::math::Vec3 v3L = v3ToLight / fDist;
+      const float fFalloff = std::clamp(1.0f - (fDist / fRadius), 0.0f, 1.0f);
+      const float fAttenuation = (fFalloff * fFalloff) / (fDistSq + 1.0f);
+      const float fWrapDiff = std::clamp((core::math::Dot(v3N, v3L) + fWrap) * fInvOnePlusWrap, 0.0f, 1.0f);
+      const float fIntensity = std::max(roPl.m_afColorIntensity[3], 0.0f) * fAttenuation * fWrapDiff;
+      v3Lighting.m_fX += roPl.m_afColorIntensity[0] * fIntensity;
+      v3Lighting.m_fY += roPl.m_afColorIntensity[1] * fIntensity;
+      v3Lighting.m_fZ += roPl.m_afColorIntensity[2] * fIntensity;
+    }
+  }
+
+  return v3Lighting;
+}
+
+// -----------------------------------------------------------------------------
 // RenderModule:Sprite Compiled Descriptor & Multi-Module SoA Packing Contract
 // -----------------------------------------------------------------------------
 
-// Self-contained, trivially copyable RenderModule:Sprite payload (208 bytes, alignas(16)) allocated
+// Self-contained, trivially copyable RenderModule:Sprite payload (256 bytes, alignas(16)) allocated
 // inside CParticleSystemAsset's 16B-aligned compiled payload arena (m_vctCompiledPayloads).
 //
 // Multiple RenderModules per ParticleSet:
 // - A single SParticleSetAssetDesc may bind 1..N SPsySpriteRenderModuleDesc entries in m_vctRenderPackers
 //   (for example: an AlphaTest core sprite + an Additive glow halo reading the same CParticleStorage).
 // - Each module independently selects its blend mode (routing to Opaque/AlphaTest or Transparent pass),
-//   culling mode, Bindless texture, UV rect, color/size multipliers, alphaCutoff, softFadeDistance, and
+//   billboard mode, pivot, procedural shape, Lit/Unlit shading, flipbook grid & blending, culling mode,
+//   Bindless texture, UV rect, color/size multipliers, alphaCutoff, softFadeDistance, and
 //   indexCountPerSprite without duplicating or mutating the set's simulation SoA channels.
 struct alignas(16) SPsySpriteRenderModuleDesc
 {
@@ -408,14 +763,33 @@ struct alignas(16) SPsySpriteRenderModuleDesc
   uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
   uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;
 
-  // Offset 64 (16B): Pass routing, culling, soft-fade toggle, and texture color space + explicit padding.
+  // Offset 64 (16B): Pass routing, culling, soft-fade, billboard mode, procedural shape, Lit flag, flipbook grid.
   EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;
   bool m_bDoubleSided = true;
   bool m_bEnableSoftParticles = false;
   bool m_bSrgbTexture = true;
-  uint8_t m_auPad[12]{};
+  EPsyBillboardMode m_eBillboardMode = EPsyBillboardMode::CameraFacing;
+  EPsyProceduralShape m_eProceduralShape = EPsyProceduralShape::None;
+  bool m_bLit = false;
+  uint8_t m_uPad0 = 0u;
+  uint32_t m_uFlipbookColumns = 1u;
+  uint32_t m_uFlipbookRows = 1u;
 
-  // Offset 80 (128B): Null-terminated normalized virtual texture path ("" when untextured / procedural white).
+  // Offset 80 (16B): Local pivot offset, flipbook frameBlending [0..1], and optional velocity length stretch.
+  core::math::Vec2 m_v2Pivot = core::math::Vec2(0.0f, 0.0f);
+  float m_fFrameBlending = 0.0f;
+  float m_fVelocityStretch = 0.0f;
+
+  // Offset 96 (16B): Fixed world alignment axis/normal (WorldAligned / Axial) + procedural primary param.
+  core::math::Vec3 m_v3AlignmentAxis = core::math::Vec3(0.0f, 1.0f, 0.0f);
+  float m_fProceduralParam0 = 0.5f;
+
+  // Offset 112 (16B): Procedural secondary param, Lit wrap diffuse factor, and reserved padding.
+  float m_fProceduralParam1 = 1.0f;
+  float m_fLightingWrap = kPsyDefaultLightingWrap;
+  uint32_t m_auReserved[2]{};
+
+  // Offset 128 (128B): Null-terminated normalized virtual texture path ("" when untextured / procedural white).
   char m_acTexturePath[kMaxPsyRenderTexturePathLength]{};
 
   void SetTexturePath(std::string_view _svVirtualPath) noexcept
@@ -448,10 +822,15 @@ struct alignas(16) SPsySpriteRenderModuleDesc
     return IsTransparentPsyBlendMode(m_eBlendMode) &&
            (m_bEnableSoftParticles || (m_fSoftFadeDistance > kPsyMinSoftFadeDistance));
   }
+
+  [[nodiscard]] constexpr bool IsFlipbookActive() const noexcept
+  {
+    return (m_uFlipbookColumns > 1u) || (m_uFlipbookRows > 1u);
+  }
 };
 
-static_assert(sizeof(SPsySpriteRenderModuleDesc) == 208u,
-              "SPsySpriteRenderModuleDesc must be 208 bytes (13 x 16B blocks).");
+static_assert(sizeof(SPsySpriteRenderModuleDesc) == 256u,
+              "SPsySpriteRenderModuleDesc must be 256 bytes (16 x 16B blocks).");
 static_assert(alignof(SPsySpriteRenderModuleDesc) == 16u,
               "SPsySpriteRenderModuleDesc must be 16-byte aligned.");
 static_assert(std::is_trivially_copyable_v<SPsySpriteRenderModuleDesc>,
@@ -472,8 +851,19 @@ static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eBlendMode) == 64u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bDoubleSided) == 65u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bEnableSoftParticles) == 66u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bSrgbTexture) == 67u);
-static_assert(offsetof(SPsySpriteRenderModuleDesc, m_auPad) == 68u);
-static_assert(offsetof(SPsySpriteRenderModuleDesc, m_acTexturePath) == 80u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eBillboardMode) == 68u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eProceduralShape) == 69u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bLit) == 70u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_uFlipbookColumns) == 72u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_uFlipbookRows) == 76u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_v2Pivot) == 80u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fFrameBlending) == 88u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fVelocityStretch) == 92u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_v3AlignmentAxis) == 96u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fProceduralParam0) == 108u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fProceduralParam1) == 112u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fLightingWrap) == 116u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_acTexturePath) == 128u);
 
 // Packs visible live particles from _roStorage across _roActiveSpans (1 or 2 spans for OverwriteAndPop
 // and RingBufferFIFO, automatically skipping kParticleFlagHiddenDead interior slots) into _pOutBuffer
