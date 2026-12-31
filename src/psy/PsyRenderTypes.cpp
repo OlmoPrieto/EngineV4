@@ -148,6 +148,34 @@ namespace
   return EPsyProceduralShape::None;
 }
 
+[[nodiscard]] EPsySortMode ParseSortModeParam(const SPsyModuleParam& _roParam) noexcept
+{
+  if (_roParam.m_bIsString)
+  {
+    const std::string_view sv = _roParam.m_sStringValue;
+    if ((sv == "Auto") || (sv == "auto"))
+    {
+      return EPsySortMode::Auto;
+    }
+    if ((sv == "None") || (sv == "none") || (sv == "Off") || (sv == "Disabled"))
+    {
+      return EPsySortMode::None;
+    }
+    if ((sv == "BackToFront") || (sv == "backToFront") || (sv == "Distance") || (sv == "Always"))
+    {
+      return EPsySortMode::BackToFront;
+    }
+    return EPsySortMode::Auto;
+  }
+
+  const uint32_t uMode = static_cast<uint32_t>(SanitizeNonNegative(_roParam.m_v4Value.m_fX, 0.0f));
+  if (uMode <= static_cast<uint32_t>(EPsySortMode::BackToFront))
+  {
+    return static_cast<EPsySortMode>(uMode);
+  }
+  return EPsySortMode::Auto;
+}
+
 void ApplyDefaultProceduralParams(SPsySpriteRenderModuleDesc& _roDesc) noexcept
 {
   switch (_roDesc.m_eProceduralShape)
@@ -467,8 +495,318 @@ void ApplyDefaultProceduralParams(SPsySpriteRenderModuleDesc& _roDesc) noexcept
     const uint32_t uCount = static_cast<uint32_t>(SanitizeNonNegative(p->m_v4Value.m_fX, 6.0f));
     oDesc.m_uIndexCountPerSprite = std::clamp(uCount, 3u, kPsyMaxCutoutIndexCount);
   }
+  if (const SPsyModuleParam* p = FindModuleParam(_roMod, "sortMode"))
+  {
+    oDesc.m_eSortMode = ParseSortModeParam(*p);
+  }
+  else if (const SPsyModuleParam* pSort = FindModuleParam(_roMod, "sortParticles"))
+  {
+    oDesc.m_eSortMode = (pSort->m_v4Value.m_fX != 0.0f) ? EPsySortMode::BackToFront : EPsySortMode::None;
+  }
+  if (const SPsyModuleParam* p = FindModuleParam(_roMod, "sortPriority"))
+  {
+    if (IsFiniteFloat(p->m_v4Value.m_fX))
+    {
+      oDesc.m_iSortPriority = static_cast<int32_t>(std::lround(p->m_v4Value.m_fX));
+    }
+  }
+  if (const SPsyModuleParam* p = FindModuleParam(_roMod, "sortBias"))
+  {
+    if (IsFiniteFloat(p->m_v4Value.m_fX))
+    {
+      oDesc.m_fSortBias = p->m_v4Value.m_fX;
+    }
+  }
+
+  if (_roMod.m_bHasCutoutConfig)
+  {
+    oDesc.m_oCutout = _roMod.m_oCutout;
+    if (oDesc.m_oCutout.IsCustom())
+    {
+      oDesc.m_uIndexCountPerSprite = oDesc.m_oCutout.GetIndexCount();
+    }
+  }
 
   return oDesc;
+}
+
+// Shared immutable packing state precomputed once per PackPsySpriteParticles* call (zero heap allocs).
+struct SSpritePackState
+{
+  const uint32_t* m_puFlags = nullptr;
+  const uint32_t* m_puParticleId = nullptr;
+  const float* m_pfPosX = nullptr;
+  const float* m_pfPosY = nullptr;
+  const float* m_pfPosZ = nullptr;
+  const float* m_pfVelX = nullptr;
+  const float* m_pfVelY = nullptr;
+  const float* m_pfVelZ = nullptr;
+  const float* m_pfRoll = nullptr;
+  const float* m_pfSubUvFrame = nullptr;
+  const float* m_pfColorR = nullptr;
+  const float* m_pfColorG = nullptr;
+  const float* m_pfColorB = nullptr;
+  const float* m_pfColorA = nullptr;
+  const float* m_pfSizeX = nullptr;
+  const float* m_pfSizeY = nullptr;
+
+  core::math::Mat4 m_m4WorldTransform = core::math::Mat4::Identity();
+  core::math::Vec4 m_v4BaseUvRect = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);
+  core::math::Vec4 m_v4PivotAndProc = core::math::Vec4(0.0f, 0.0f, 0.5f, 1.0f);
+  core::math::Vec3 m_v3ModuleAxis = core::math::Vec3::UnitY();
+
+  uint32_t m_uRenderFlags = 0u;
+  uint32_t m_uAuxData0 = 0u;
+  uint32_t m_uTexIdx = render::kInvalidBindlessIndex;
+  uint32_t m_uFlipCols = 1u;
+  uint32_t m_uTotalFlipCells = 1u;
+
+  float m_fSoftFadeDist = 0.0f;
+  float m_fAlphaCutoff = 0.5f;
+  float m_fTintR = 1.0f;
+  float m_fTintG = 1.0f;
+  float m_fTintB = 1.0f;
+  float m_fTintA = 1.0f;
+  float m_fScaleX = 1.0f;
+  float m_fScaleY = 1.0f;
+  float m_fVelStretch = 0.0f;
+  float m_fInvFlipCols = 1.0f;
+  float m_fInvFlipRows = 1.0f;
+  float m_fFrameBlending = 0.0f;
+
+  bool m_bFlipbookActive = false;
+  bool m_bLocalSpace = false;
+  bool m_bVelocityAligned = false;
+};
+
+[[nodiscard]] bool InitSpritePackState(
+    const SPsySpriteRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    uint32_t _uResolvedBindlessTexIndex,
+    uint16_t _uCutoutIndex,
+    SSpritePackState& _roState) noexcept
+{
+  const float fTintA =
+      IsFiniteFloat(_roModuleDesc.m_v4ColorTint.m_fW)
+          ? std::clamp(_roModuleDesc.m_v4ColorTint.m_fW, 0.0f, 1.0f)
+          : 1.0f;
+  if (fTintA <= 0.0f)
+  {
+    return false;
+  }
+
+  const CChannelStore& roStore = _roStorage.GetStore();
+  _roState.m_puFlags = roStore.GetUInt(EBuiltInChannel::Flags);
+  _roState.m_puParticleId = roStore.GetUInt(EBuiltInChannel::ParticleId);
+  _roState.m_pfPosX = roStore.GetFloat(EBuiltInChannel::PosX);
+  _roState.m_pfPosY = roStore.GetFloat(EBuiltInChannel::PosY);
+  _roState.m_pfPosZ = roStore.GetFloat(EBuiltInChannel::PosZ);
+  _roState.m_pfVelX = roStore.GetFloat(EBuiltInChannel::VelX);
+  _roState.m_pfVelY = roStore.GetFloat(EBuiltInChannel::VelY);
+  _roState.m_pfVelZ = roStore.GetFloat(EBuiltInChannel::VelZ);
+  _roState.m_pfRoll = roStore.GetFloat(EBuiltInChannel::Roll);
+  _roState.m_pfSubUvFrame = roStore.GetFloat(EBuiltInChannel::SubUvFrame);
+  _roState.m_pfColorR = roStore.GetFloat(EBuiltInChannel::ColorR);
+  _roState.m_pfColorG = roStore.GetFloat(EBuiltInChannel::ColorG);
+  _roState.m_pfColorB = roStore.GetFloat(EBuiltInChannel::ColorB);
+  _roState.m_pfColorA = roStore.GetFloat(EBuiltInChannel::ColorA);
+  _roState.m_pfSizeX = roStore.GetFloat(EBuiltInChannel::SizeX);
+  _roState.m_pfSizeY = roStore.GetFloat(EBuiltInChannel::SizeY);
+
+  const bool bSoftActive = _roModuleDesc.IsSoftParticlesActive();
+  const bool bFlipbookActive = _roModuleDesc.IsFlipbookActive();
+
+  _roState.m_m4WorldTransform = _rm4WorldTransform;
+  _roState.m_v4BaseUvRect = _roModuleDesc.m_v4UvRect;
+  _roState.m_v3ModuleAxis = SafeNormalizeVec3(_roModuleDesc.m_v3AlignmentAxis, core::math::Vec3::UnitY());
+  _roState.m_v4PivotAndProc = core::math::Vec4(
+      IsFiniteFloat(_roModuleDesc.m_v2Pivot.m_fX) ? _roModuleDesc.m_v2Pivot.m_fX : 0.0f,
+      IsFiniteFloat(_roModuleDesc.m_v2Pivot.m_fY) ? _roModuleDesc.m_v2Pivot.m_fY : 0.0f,
+      IsFiniteFloat(_roModuleDesc.m_fProceduralParam0) ? _roModuleDesc.m_fProceduralParam0 : 0.5f,
+      IsFiniteFloat(_roModuleDesc.m_fProceduralParam1) ? _roModuleDesc.m_fProceduralParam1 : 1.0f);
+
+  _roState.m_uRenderFlags = PackGpuParticleRenderFlags(
+      _roModuleDesc.m_eBlendMode,
+      bSoftActive,
+      _roModuleDesc.m_bLit,
+      bFlipbookActive,
+      _roModuleDesc.m_eBillboardMode,
+      _roModuleDesc.m_eProceduralShape);
+  _roState.m_uAuxData0 = PackPsyAuxData0(_roModuleDesc.m_bLit, _roModuleDesc.m_fLightingWrap, _uCutoutIndex);
+  _roState.m_uTexIdx =
+      (_uResolvedBindlessTexIndex != render::kInvalidBindlessIndex)
+          ? _uResolvedBindlessTexIndex
+          : _roModuleDesc.m_uTextureBindlessIndex;
+
+  const uint32_t uFlipCols = std::max(1u, _roModuleDesc.m_uFlipbookColumns);
+  const uint32_t uFlipRows = std::max(1u, _roModuleDesc.m_uFlipbookRows);
+  _roState.m_uFlipCols = uFlipCols;
+  _roState.m_uTotalFlipCells = uFlipCols * uFlipRows;
+  _roState.m_fInvFlipCols = 1.0f / static_cast<float>(uFlipCols);
+  _roState.m_fInvFlipRows = 1.0f / static_cast<float>(uFlipRows);
+  _roState.m_fFrameBlending =
+      IsFiniteFloat(_roModuleDesc.m_fFrameBlending)
+          ? std::clamp(_roModuleDesc.m_fFrameBlending, 0.0f, 1.0f)
+          : 0.0f;
+
+  _roState.m_fSoftFadeDist =
+      bSoftActive ? SanitizeNonNegative(_roModuleDesc.m_fSoftFadeDistance, 0.0f) : 0.0f;
+  _roState.m_fAlphaCutoff =
+      IsFiniteFloat(_roModuleDesc.m_fAlphaCutoff)
+          ? std::clamp(_roModuleDesc.m_fAlphaCutoff, 0.0f, 1.0f)
+          : 0.5f;
+  _roState.m_fTintR = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fX, 1.0f);
+  _roState.m_fTintG = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fY, 1.0f);
+  _roState.m_fTintB = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fZ, 1.0f);
+  _roState.m_fTintA = fTintA;
+  _roState.m_fScaleX = SanitizeNonNegative(_roModuleDesc.m_v2SizeScale.m_fX, 1.0f);
+  _roState.m_fScaleY = SanitizeNonNegative(_roModuleDesc.m_v2SizeScale.m_fY, 1.0f);
+  _roState.m_fVelStretch = SanitizeNonNegative(_roModuleDesc.m_fVelocityStretch, 0.0f);
+
+  _roState.m_bFlipbookActive = bFlipbookActive;
+  _roState.m_bLocalSpace = (_eEffectiveSimSpace == ESimulationSpace::Local);
+  _roState.m_bVelocityAligned = (_roModuleDesc.m_eBillboardMode == EPsyBillboardMode::VelocityAligned);
+  return true;
+}
+
+[[nodiscard]] inline bool IsSlotVisible(const SSpritePackState& _roState, uint32_t _uSlot) noexcept
+{
+  if (_roState.m_puFlags != nullptr)
+  {
+    const uint32_t uFlags = _roState.m_puFlags[_uSlot];
+    if (((uFlags & kParticleFlagHiddenDead) != 0u) || ((uFlags & kParticleFlagVisible) == 0u))
+    {
+      return false;
+    }
+  }
+  const float fRawA = (_roState.m_pfColorA != nullptr) ? _roState.m_pfColorA[_uSlot] : 1.0f;
+  if (!IsFiniteFloat(fRawA) || (fRawA <= 0.0f))
+  {
+    return false;
+  }
+  return (std::clamp(fRawA * _roState.m_fTintA, 0.0f, 1.0f) > 0.0f);
+}
+
+[[nodiscard]] inline core::math::Vec3 ReadSlotWorldPosition(
+    const SSpritePackState& _roState,
+    uint32_t _uSlot) noexcept
+{
+  core::math::Vec3 v3Pos(
+      (_roState.m_pfPosX != nullptr && IsFiniteFloat(_roState.m_pfPosX[_uSlot])) ? _roState.m_pfPosX[_uSlot] : 0.0f,
+      (_roState.m_pfPosY != nullptr && IsFiniteFloat(_roState.m_pfPosY[_uSlot])) ? _roState.m_pfPosY[_uSlot] : 0.0f,
+      (_roState.m_pfPosZ != nullptr && IsFiniteFloat(_roState.m_pfPosZ[_uSlot])) ? _roState.m_pfPosZ[_uSlot] : 0.0f);
+  if (_roState.m_bLocalSpace)
+  {
+    v3Pos = _roState.m_m4WorldTransform.TransformPoint(v3Pos);
+  }
+  return v3Pos;
+}
+
+inline void PackSingleSpriteSlot(
+    const SSpritePackState& _roState,
+    uint32_t _uSlot,
+    SGpuParticleRenderData& _roOut) noexcept
+{
+  const float fRawA = (_roState.m_pfColorA != nullptr) ? _roState.m_pfColorA[_uSlot] : 1.0f;
+  const float fFinalA = std::clamp(fRawA * _roState.m_fTintA, 0.0f, 1.0f);
+  const float fFinalR =
+      SanitizeNonNegative(((_roState.m_pfColorR != nullptr) ? _roState.m_pfColorR[_uSlot] : 1.0f) * _roState.m_fTintR, 0.0f);
+  const float fFinalG =
+      SanitizeNonNegative(((_roState.m_pfColorG != nullptr) ? _roState.m_pfColorG[_uSlot] : 1.0f) * _roState.m_fTintG, 0.0f);
+  const float fFinalB =
+      SanitizeNonNegative(((_roState.m_pfColorB != nullptr) ? _roState.m_pfColorB[_uSlot] : 1.0f) * _roState.m_fTintB, 0.0f);
+
+  const core::math::Vec3 v3Pos = ReadSlotWorldPosition(_roState, _uSlot);
+
+  core::math::Vec3 v3AxisOrVel = _roState.m_v3ModuleAxis;
+  float fExtraVelLength = 0.0f;
+  if (_roState.m_bVelocityAligned)
+  {
+    core::math::Vec3 v3Vel(
+        (_roState.m_pfVelX != nullptr && IsFiniteFloat(_roState.m_pfVelX[_uSlot])) ? _roState.m_pfVelX[_uSlot] : 0.0f,
+        (_roState.m_pfVelY != nullptr && IsFiniteFloat(_roState.m_pfVelY[_uSlot])) ? _roState.m_pfVelY[_uSlot] : 0.0f,
+        (_roState.m_pfVelZ != nullptr && IsFiniteFloat(_roState.m_pfVelZ[_uSlot])) ? _roState.m_pfVelZ[_uSlot] : 0.0f);
+    if (_roState.m_bLocalSpace)
+    {
+      v3Vel = _roState.m_m4WorldTransform.TransformDirection(v3Vel);
+    }
+    v3AxisOrVel = v3Vel;
+    if (_roState.m_fVelStretch > 0.0f)
+    {
+      const float fSpeedSq = v3Vel.LengthSquared();
+      if (fSpeedSq > 1e-10f)
+      {
+        fExtraVelLength = std::sqrt(fSpeedSq) * _roState.m_fVelStretch;
+      }
+    }
+  }
+
+  const float fRoll =
+      ((_roState.m_pfRoll != nullptr) && IsFiniteFloat(_roState.m_pfRoll[_uSlot])) ? _roState.m_pfRoll[_uSlot] : 0.0f;
+
+  const float fRawSizeX = (_roState.m_pfSizeX != nullptr) ? _roState.m_pfSizeX[_uSlot] : 1.0f;
+  const float fRawSizeY =
+      (_roState.m_pfSizeY != nullptr)
+          ? _roState.m_pfSizeY[_uSlot]
+          : ((_roState.m_pfSizeX != nullptr) ? _roState.m_pfSizeX[_uSlot] : 1.0f);
+  const float fFinalSizeX = SanitizeNonNegative(fRawSizeX * _roState.m_fScaleX, 0.0f);
+  const float fFinalSizeY = SanitizeNonNegative((fRawSizeY * _roState.m_fScaleY) + fExtraVelLength, 0.0f);
+
+  core::math::Vec4 v4Uv0 = _roState.m_v4BaseUvRect;
+  core::math::Vec4 v4Uv1 = _roState.m_v4BaseUvRect;
+  float fBlendWeight = 0.0f;
+  if (_roState.m_bFlipbookActive)
+  {
+    const float fRawFrame =
+        ((_roState.m_pfSubUvFrame != nullptr) &&
+         IsFiniteFloat(_roState.m_pfSubUvFrame[_uSlot]) &&
+         (_roState.m_pfSubUvFrame[_uSlot] >= 0.0f))
+            ? _roState.m_pfSubUvFrame[_uSlot]
+            : 0.0f;
+    const float fFloorFrame = std::floor(fRawFrame);
+    const uint32_t uFrame0 = static_cast<uint32_t>(fFloorFrame) % _roState.m_uTotalFlipCells;
+    const uint32_t uFrame1 = (uFrame0 + 1u) % _roState.m_uTotalFlipCells;
+
+    const uint32_t uCol0 = uFrame0 % _roState.m_uFlipCols;
+    const uint32_t uRow0 = uFrame0 / _roState.m_uFlipCols;
+    const uint32_t uCol1 = uFrame1 % _roState.m_uFlipCols;
+    const uint32_t uRow1 = uFrame1 / _roState.m_uFlipCols;
+
+    const float fCellScaleU = _roState.m_fInvFlipCols * _roState.m_v4BaseUvRect.m_fZ;
+    const float fCellScaleV = _roState.m_fInvFlipRows * _roState.m_v4BaseUvRect.m_fW;
+
+    v4Uv0 = core::math::Vec4(
+        _roState.m_v4BaseUvRect.m_fX + (static_cast<float>(uCol0) * fCellScaleU),
+        _roState.m_v4BaseUvRect.m_fY + (static_cast<float>(uRow0) * fCellScaleV),
+        fCellScaleU,
+        fCellScaleV);
+    v4Uv1 = core::math::Vec4(
+        _roState.m_v4BaseUvRect.m_fX + (static_cast<float>(uCol1) * fCellScaleU),
+        _roState.m_v4BaseUvRect.m_fY + (static_cast<float>(uRow1) * fCellScaleV),
+        fCellScaleU,
+        fCellScaleV);
+
+    const float fFrac = std::clamp(fRawFrame - fFloorFrame, 0.0f, 1.0f);
+    fBlendWeight = std::clamp(fFrac * _roState.m_fFrameBlending, 0.0f, 1.0f);
+  }
+
+  _roOut.m_v4PositionAndRoll = core::math::Vec4(v3Pos.m_fX, v3Pos.m_fY, v3Pos.m_fZ, fRoll);
+  _roOut.m_v4Color = core::math::Vec4(fFinalR, fFinalG, fFinalB, fFinalA);
+  _roOut.m_v4SizeAndFade = core::math::Vec4(fFinalSizeX, fFinalSizeY, _roState.m_fSoftFadeDist, _roState.m_fAlphaCutoff);
+  _roOut.m_v4UvRect = v4Uv0;
+  _roOut.m_uTextureIndex = _roState.m_uTexIdx;
+  _roOut.m_uRenderFlags = _roState.m_uRenderFlags;
+  _roOut.m_uAuxData0 = _roState.m_uAuxData0;
+  _roOut.m_uParticleId = (_roState.m_puParticleId != nullptr) ? _roState.m_puParticleId[_uSlot] : 0u;
+  _roOut.m_v4AxisAndBlend = core::math::Vec4(
+      v3AxisOrVel.m_fX,
+      v3AxisOrVel.m_fY,
+      v3AxisOrVel.m_fZ,
+      fBlendWeight);
+  _roOut.m_v4UvRectNext = v4Uv1;
+  _roOut.m_v4PivotAndProcParams = _roState.m_v4PivotAndProc;
 }
 
 } // namespace
@@ -481,95 +819,26 @@ uint32_t PackPsySpriteParticles(
     const core::math::Mat4& _rm4WorldTransform,
     uint32_t _uResolvedBindlessTexIndex,
     SGpuParticleRenderData* _pOutBuffer,
-    uint32_t _uMaxOutParticles) noexcept
+    uint32_t _uMaxOutParticles,
+    uint16_t _uCutoutIndex) noexcept
 {
   if ((_pOutBuffer == nullptr) || (_uMaxOutParticles == 0u) || _roActiveSpans.IsEmpty())
   {
     return 0u;
   }
 
-  const CChannelStore& roStore = _roStorage.GetStore();
-
-  const uint32_t* puFlags = roStore.GetUInt(EBuiltInChannel::Flags);
-  const uint32_t* puParticleId = roStore.GetUInt(EBuiltInChannel::ParticleId);
-
-  const float* pfPosX = roStore.GetFloat(EBuiltInChannel::PosX);
-  const float* pfPosY = roStore.GetFloat(EBuiltInChannel::PosY);
-  const float* pfPosZ = roStore.GetFloat(EBuiltInChannel::PosZ);
-  const float* pfVelX = roStore.GetFloat(EBuiltInChannel::VelX);
-  const float* pfVelY = roStore.GetFloat(EBuiltInChannel::VelY);
-  const float* pfVelZ = roStore.GetFloat(EBuiltInChannel::VelZ);
-  const float* pfRoll = roStore.GetFloat(EBuiltInChannel::Roll);
-  const float* pfSubUvFrame = roStore.GetFloat(EBuiltInChannel::SubUvFrame);
-
-  const float* pfColorR = roStore.GetFloat(EBuiltInChannel::ColorR);
-  const float* pfColorG = roStore.GetFloat(EBuiltInChannel::ColorG);
-  const float* pfColorB = roStore.GetFloat(EBuiltInChannel::ColorB);
-  const float* pfColorA = roStore.GetFloat(EBuiltInChannel::ColorA);
-
-  const float* pfSizeX = roStore.GetFloat(EBuiltInChannel::SizeX);
-  const float* pfSizeY = roStore.GetFloat(EBuiltInChannel::SizeY);
-
-  const bool bSoftActive = _roModuleDesc.IsSoftParticlesActive();
-  const bool bFlipbookActive = _roModuleDesc.IsFlipbookActive();
-  const uint32_t uRenderFlags = PackGpuParticleRenderFlags(
-      _roModuleDesc.m_eBlendMode,
-      bSoftActive,
-      _roModuleDesc.m_bLit,
-      bFlipbookActive,
-      _roModuleDesc.m_eBillboardMode,
-      _roModuleDesc.m_eProceduralShape);
-  const uint32_t uAuxData0 =
-      _roModuleDesc.m_bLit ? PackPsyLightingWrapAux(_roModuleDesc.m_fLightingWrap) : 0u;
-  const float fSoftFadeDist =
-      bSoftActive ? SanitizeNonNegative(_roModuleDesc.m_fSoftFadeDistance, 0.0f) : 0.0f;
-  const float fAlphaCutoff =
-      IsFiniteFloat(_roModuleDesc.m_fAlphaCutoff)
-          ? std::clamp(_roModuleDesc.m_fAlphaCutoff, 0.0f, 1.0f)
-          : 0.5f;
-
-  const float fTintR = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fX, 1.0f);
-  const float fTintG = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fY, 1.0f);
-  const float fTintB = SanitizeNonNegative(_roModuleDesc.m_v4ColorTint.m_fZ, 1.0f);
-  const float fTintA =
-      IsFiniteFloat(_roModuleDesc.m_v4ColorTint.m_fW)
-          ? std::clamp(_roModuleDesc.m_v4ColorTint.m_fW, 0.0f, 1.0f)
-          : 1.0f;
-
-  if (fTintA <= 0.0f)
+  SSpritePackState oState{};
+  if (!InitSpritePackState(
+          _roModuleDesc,
+          _roStorage,
+          _eEffectiveSimSpace,
+          _rm4WorldTransform,
+          _uResolvedBindlessTexIndex,
+          _uCutoutIndex,
+          oState))
   {
     return 0u;
   }
-
-  const float fScaleX = SanitizeNonNegative(_roModuleDesc.m_v2SizeScale.m_fX, 1.0f);
-  const float fScaleY = SanitizeNonNegative(_roModuleDesc.m_v2SizeScale.m_fY, 1.0f);
-  const float fVelStretch = SanitizeNonNegative(_roModuleDesc.m_fVelocityStretch, 0.0f);
-  const core::math::Vec4 v4BaseUvRect = _roModuleDesc.m_v4UvRect;
-  const uint32_t uTexIdx =
-      (_uResolvedBindlessTexIndex != render::kInvalidBindlessIndex)
-          ? _uResolvedBindlessTexIndex
-          : _roModuleDesc.m_uTextureBindlessIndex;
-
-  const uint32_t uFlipCols = std::max(1u, _roModuleDesc.m_uFlipbookColumns);
-  const uint32_t uFlipRows = std::max(1u, _roModuleDesc.m_uFlipbookRows);
-  const uint32_t uTotalFlipCells = uFlipCols * uFlipRows;
-  const float fInvFlipCols = 1.0f / static_cast<float>(uFlipCols);
-  const float fInvFlipRows = 1.0f / static_cast<float>(uFlipRows);
-  const float fFrameBlending =
-      IsFiniteFloat(_roModuleDesc.m_fFrameBlending)
-          ? std::clamp(_roModuleDesc.m_fFrameBlending, 0.0f, 1.0f)
-          : 0.0f;
-
-  const core::math::Vec3 v3ModuleAxis =
-      SafeNormalizeVec3(_roModuleDesc.m_v3AlignmentAxis, core::math::Vec3::UnitY());
-  const core::math::Vec4 v4PivotAndProc(
-      IsFiniteFloat(_roModuleDesc.m_v2Pivot.m_fX) ? _roModuleDesc.m_v2Pivot.m_fX : 0.0f,
-      IsFiniteFloat(_roModuleDesc.m_v2Pivot.m_fY) ? _roModuleDesc.m_v2Pivot.m_fY : 0.0f,
-      IsFiniteFloat(_roModuleDesc.m_fProceduralParam0) ? _roModuleDesc.m_fProceduralParam0 : 0.5f,
-      IsFiniteFloat(_roModuleDesc.m_fProceduralParam1) ? _roModuleDesc.m_fProceduralParam1 : 1.0f);
-
-  const bool bLocalSpace = (_eEffectiveSimSpace == ESimulationSpace::Local);
-  const bool bVelocityAligned = (_roModuleDesc.m_eBillboardMode == EPsyBillboardMode::VelocityAligned);
 
   uint32_t uWritten = 0u;
   const uint32_t uSpanLimit =
@@ -583,129 +852,111 @@ uint32_t PackPsySpriteParticles(
     for (uint32_t uLocal = 0u; (uLocal < roSpan.m_uCount) && (uWritten < _uMaxOutParticles); ++uLocal)
     {
       const uint32_t uSlot = roSpan.m_uOffset + uLocal;
-
-      if (puFlags != nullptr)
-      {
-        const uint32_t uFlags = puFlags[uSlot];
-        if (((uFlags & kParticleFlagHiddenDead) != 0u) || ((uFlags & kParticleFlagVisible) == 0u))
-        {
-          continue;
-        }
-      }
-
-      const float fRawA = (pfColorA != nullptr) ? pfColorA[uSlot] : 1.0f;
-      if (!IsFiniteFloat(fRawA) || (fRawA <= 0.0f))
+      if (!IsSlotVisible(oState, uSlot))
       {
         continue;
       }
-
-      const float fFinalA = std::clamp(fRawA * fTintA, 0.0f, 1.0f);
-      if (fFinalA <= 0.0f)
-      {
-        continue;
-      }
-
-      const float fFinalR = SanitizeNonNegative(((pfColorR != nullptr) ? pfColorR[uSlot] : 1.0f) * fTintR, 0.0f);
-      const float fFinalG = SanitizeNonNegative(((pfColorG != nullptr) ? pfColorG[uSlot] : 1.0f) * fTintG, 0.0f);
-      const float fFinalB = SanitizeNonNegative(((pfColorB != nullptr) ? pfColorB[uSlot] : 1.0f) * fTintB, 0.0f);
-
-      core::math::Vec3 v3Pos(
-          (pfPosX != nullptr && IsFiniteFloat(pfPosX[uSlot])) ? pfPosX[uSlot] : 0.0f,
-          (pfPosY != nullptr && IsFiniteFloat(pfPosY[uSlot])) ? pfPosY[uSlot] : 0.0f,
-          (pfPosZ != nullptr && IsFiniteFloat(pfPosZ[uSlot])) ? pfPosZ[uSlot] : 0.0f);
-      if (bLocalSpace)
-      {
-        v3Pos = _rm4WorldTransform.TransformPoint(v3Pos);
-      }
-
-      core::math::Vec3 v3AxisOrVel = v3ModuleAxis;
-      float fExtraVelLength = 0.0f;
-      if (bVelocityAligned)
-      {
-        core::math::Vec3 v3Vel(
-            (pfVelX != nullptr && IsFiniteFloat(pfVelX[uSlot])) ? pfVelX[uSlot] : 0.0f,
-            (pfVelY != nullptr && IsFiniteFloat(pfVelY[uSlot])) ? pfVelY[uSlot] : 0.0f,
-            (pfVelZ != nullptr && IsFiniteFloat(pfVelZ[uSlot])) ? pfVelZ[uSlot] : 0.0f);
-        if (bLocalSpace)
-        {
-          v3Vel = _rm4WorldTransform.TransformDirection(v3Vel);
-        }
-        v3AxisOrVel = v3Vel;
-        if (fVelStretch > 0.0f)
-        {
-          const float fSpeedSq = v3Vel.LengthSquared();
-          if (fSpeedSq > 1e-10f)
-          {
-            fExtraVelLength = std::sqrt(fSpeedSq) * fVelStretch;
-          }
-        }
-      }
-
-      const float fRoll =
-          ((pfRoll != nullptr) && IsFiniteFloat(pfRoll[uSlot])) ? pfRoll[uSlot] : 0.0f;
-
-      const float fRawSizeX = (pfSizeX != nullptr) ? pfSizeX[uSlot] : 1.0f;
-      const float fRawSizeY =
-          (pfSizeY != nullptr) ? pfSizeY[uSlot] : ((pfSizeX != nullptr) ? pfSizeX[uSlot] : 1.0f);
-      const float fFinalSizeX = SanitizeNonNegative(fRawSizeX * fScaleX, 0.0f);
-      const float fFinalSizeY = SanitizeNonNegative((fRawSizeY * fScaleY) + fExtraVelLength, 0.0f);
-
-      core::math::Vec4 v4Uv0 = v4BaseUvRect;
-      core::math::Vec4 v4Uv1 = v4BaseUvRect;
-      float fBlendWeight = 0.0f;
-      if (bFlipbookActive)
-      {
-        const float fRawFrame =
-            ((pfSubUvFrame != nullptr) && IsFiniteFloat(pfSubUvFrame[uSlot]) && (pfSubUvFrame[uSlot] >= 0.0f))
-                ? pfSubUvFrame[uSlot]
-                : 0.0f;
-        const float fFloorFrame = std::floor(fRawFrame);
-        const uint32_t uFrame0 = static_cast<uint32_t>(fFloorFrame) % uTotalFlipCells;
-        const uint32_t uFrame1 = (uFrame0 + 1u) % uTotalFlipCells;
-
-        const uint32_t uCol0 = uFrame0 % uFlipCols;
-        const uint32_t uRow0 = uFrame0 / uFlipCols;
-        const uint32_t uCol1 = uFrame1 % uFlipCols;
-        const uint32_t uRow1 = uFrame1 / uFlipCols;
-
-        const float fCellScaleU = fInvFlipCols * v4BaseUvRect.m_fZ;
-        const float fCellScaleV = fInvFlipRows * v4BaseUvRect.m_fW;
-
-        v4Uv0 = core::math::Vec4(
-            v4BaseUvRect.m_fX + (static_cast<float>(uCol0) * fCellScaleU),
-            v4BaseUvRect.m_fY + (static_cast<float>(uRow0) * fCellScaleV),
-            fCellScaleU,
-            fCellScaleV);
-        v4Uv1 = core::math::Vec4(
-            v4BaseUvRect.m_fX + (static_cast<float>(uCol1) * fCellScaleU),
-            v4BaseUvRect.m_fY + (static_cast<float>(uRow1) * fCellScaleV),
-            fCellScaleU,
-            fCellScaleV);
-
-        const float fFrac = std::clamp(fRawFrame - fFloorFrame, 0.0f, 1.0f);
-        fBlendWeight = std::clamp(fFrac * fFrameBlending, 0.0f, 1.0f);
-      }
-
-      SGpuParticleRenderData& roOut = _pOutBuffer[uWritten++];
-      roOut.m_v4PositionAndRoll = core::math::Vec4(v3Pos.m_fX, v3Pos.m_fY, v3Pos.m_fZ, fRoll);
-      roOut.m_v4Color = core::math::Vec4(fFinalR, fFinalG, fFinalB, fFinalA);
-      roOut.m_v4SizeAndFade = core::math::Vec4(fFinalSizeX, fFinalSizeY, fSoftFadeDist, fAlphaCutoff);
-      roOut.m_v4UvRect = v4Uv0;
-      roOut.m_uTextureIndex = uTexIdx;
-      roOut.m_uRenderFlags = uRenderFlags;
-      roOut.m_uAuxData0 = uAuxData0;
-      roOut.m_uParticleId = (puParticleId != nullptr) ? puParticleId[uSlot] : 0u;
-      roOut.m_v4AxisAndBlend = core::math::Vec4(
-          v3AxisOrVel.m_fX,
-          v3AxisOrVel.m_fY,
-          v3AxisOrVel.m_fZ,
-          fBlendWeight);
-      roOut.m_v4UvRectNext = v4Uv1;
-      roOut.m_v4PivotAndProcParams = v4PivotAndProc;
+      PackSingleSpriteSlot(oState, uSlot, _pOutBuffer[uWritten++]);
     }
   }
 
   return uWritten;
+}
+
+uint32_t PackPsySpriteParticlesSorted(
+    const SPsySpriteRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    const SActiveSpans& _roActiveSpans,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    const core::math::Vec3& _rv3CameraPos,
+    uint32_t _uResolvedBindlessTexIndex,
+    SPsySortKey* _pSortScratch,
+    uint32_t _uSortScratchCapacity,
+    SGpuParticleRenderData* _pOutBuffer,
+    uint32_t _uMaxOutParticles,
+    uint16_t _uCutoutIndex) noexcept
+{
+  if ((_pOutBuffer == nullptr) || (_uMaxOutParticles == 0u) || _roActiveSpans.IsEmpty())
+  {
+    return 0u;
+  }
+
+  if ((_pSortScratch == nullptr) || (_uSortScratchCapacity == 0u))
+  {
+    return PackPsySpriteParticles(
+        _roModuleDesc,
+        _roStorage,
+        _roActiveSpans,
+        _eEffectiveSimSpace,
+        _rm4WorldTransform,
+        _uResolvedBindlessTexIndex,
+        _pOutBuffer,
+        _uMaxOutParticles,
+        _uCutoutIndex);
+  }
+
+  SSpritePackState oState{};
+  if (!InitSpritePackState(
+          _roModuleDesc,
+          _roStorage,
+          _eEffectiveSimSpace,
+          _rm4WorldTransform,
+          _uResolvedBindlessTexIndex,
+          _uCutoutIndex,
+          oState))
+  {
+    return 0u;
+  }
+
+  const uint32_t uSpanLimit =
+      (_roActiveSpans.m_uSpanCount <= SActiveSpans::kMaxSpans)
+          ? _roActiveSpans.m_uSpanCount
+          : SActiveSpans::kMaxSpans;
+
+  // Phase 1: Build lightweight {distSq, slotIndex} sort keys without mutating ChannelStore SoA or using sqrt.
+  uint32_t uKeyCount = 0u;
+  for (uint32_t uSpanIdx = 0u; (uSpanIdx < uSpanLimit) && (uKeyCount < _uSortScratchCapacity); ++uSpanIdx)
+  {
+    const SSpanRange& roSpan = _roActiveSpans.m_aoSpans[uSpanIdx];
+    for (uint32_t uLocal = 0u; (uLocal < roSpan.m_uCount) && (uKeyCount < _uSortScratchCapacity); ++uLocal)
+    {
+      const uint32_t uSlot = roSpan.m_uOffset + uLocal;
+      if (!IsSlotVisible(oState, uSlot))
+      {
+        continue;
+      }
+      const core::math::Vec3 v3Pos = ReadSlotWorldPosition(oState, uSlot);
+      const core::math::Vec3 v3Delta = v3Pos - _rv3CameraPos;
+      _pSortScratch[uKeyCount++] = SPsySortKey{v3Delta.LengthSquared(), uSlot};
+    }
+  }
+
+  if (uKeyCount == 0u)
+  {
+    return 0u;
+  }
+
+  // Phase 2: In-place back-to-front sort (descending distSq, deterministic slotIndex tie-break, 0 heap allocs).
+  std::sort(
+      _pSortScratch,
+      _pSortScratch + uKeyCount,
+      [](const SPsySortKey& _roA, const SPsySortKey& _roB) noexcept {
+        if (_roA.m_fDistSq != _roB.m_fDistSq)
+        {
+          return _roA.m_fDistSq > _roB.m_fDistSq;
+        }
+        return _roA.m_uSlotIndex < _roB.m_uSlotIndex;
+      });
+
+  // Phase 3: Ordered gather from read-only SoA channels into output SSBO buffer.
+  const uint32_t uWriteCount = std::min(uKeyCount, _uMaxOutParticles);
+  for (uint32_t uIdx = 0u; uIdx < uWriteCount; ++uIdx)
+  {
+    PackSingleSpriteSlot(oState, _pSortScratch[uIdx].m_uSlotIndex, _pOutBuffer[uIdx]);
+  }
+
+  return uWriteCount;
 }
 
 uint32_t PackPsySpriteRenderData(

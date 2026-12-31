@@ -62,6 +62,12 @@ struct SPsyDrawBatchDesc
   uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
   // Optional resolved texture handle used only on non-bindless fallback devices.
   render::Texture m_oFallbackTexture{};
+  // Transparency sorting controls (F6-03c).
+  EPsySortMode m_eSortMode = EPsySortMode::Auto;
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
+  // Optional convex cutout polygon (default 4-vertex unit quad when m_bIsCustomCutout == 0).
+  SPsyCutoutPolygon m_oCutout{};
 };
 
 // Initialization budgets and feature toggles for CPsyRenderPass.
@@ -82,6 +88,9 @@ struct SPsyRenderStats
   uint32_t m_uTotalVerticesPulled = 0u;
   uint32_t m_uRingBytesUploaded = 0u;
   uint32_t m_uDroppedParticleCount = 0u;
+  uint32_t m_uSortedTransparentBatchCount = 0u;
+  uint32_t m_uSortedParticleCount = 0u;
+  uint32_t m_uActiveCutoutCount = 0u;
   bool m_bUsedDepthReadOnly = false; // Vulkan path: DEPTH_ATTACHMENT -> DEPTH_STENCIL_READ_ONLY
   bool m_bUsedDepthCopy = false;     // Metal path : CopyDepthTexture before transparent pass
 };
@@ -328,6 +337,10 @@ private:
     uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;
     uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
     float m_fAlphaCutoff = 0.0f;
+    float m_fDistanceSq = 0.0f;
+    float m_fSortBias = 0.0f;
+    int32_t m_iSortPriority = 0;
+    uint32_t m_uSubmitOrder = 0u;
     EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;
     bool m_bDoubleSided = true;
     bool m_bSoftParticles = false;
@@ -364,6 +377,8 @@ private:
       const SPsySpriteRenderModuleDesc& _roModuleDesc,
       const assets::CAssetManager* _pAssetManager);
 
+  [[nodiscard]] uint16_t RegisterFrameCutout(const SPsyCutoutPolygon& _roCutout) noexcept;
+
   void ExecuteBatchList(
       render::IRenderDevice& _roDevice,
       const std::vector<SGpuParticleRenderData>& _rvctParticles,
@@ -376,6 +391,7 @@ private:
   render::Shader m_oSpriteShader{};
   render::Pipeline3D m_aoPipelines[static_cast<size_t>(EPipelineVariant::Count)]{};
   render::Buffer m_oParticleRingBuffer{};
+  render::Buffer m_oCutoutRingBuffer{};
   render::Buffer m_oLightBuffer{};
   render::Texture m_oFallbackWhite{};
 
@@ -390,6 +406,9 @@ private:
   std::vector<SGpuParticleRenderData> m_vctTransparentParticles{};
   std::vector<SPendingBatch> m_vctOpaqueBatches{};
   std::vector<SPendingBatch> m_vctTransparentBatches{};
+  std::vector<SGpuParticleCutout> m_vctFrameCutouts{};
+  std::vector<SPsySortKey> m_vctSortScratch{};
+  uint32_t m_uNextSubmitOrder = 0u;
 
   std::unordered_map<STextureCacheKey, render::Texture, STextureCacheKeyHash> m_dctTextureCache{};
   std::vector<render::Texture> m_vctOwnedTextures{};

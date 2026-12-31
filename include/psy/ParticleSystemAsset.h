@@ -11,6 +11,7 @@
 #include "psy/ParticleStorage.h"
 #include "psy/Pcg32.h"
 #include "psy/PsyClock.h"
+#include "psy/PsyCutout.h"
 #include "psy/PsyLut.h"
 #include "psy/PsyTypes.h"
 #include "psy/TransientBuffer.h"
@@ -127,6 +128,8 @@ struct SPsyModuleDesc
   std::string m_sLutName;
   std::string m_sExpression;
   std::vector<SPsyModuleParam> m_vctParams{};
+  SPsyCutoutPolygon m_oCutout{};
+  bool m_bHasCutoutConfig = false;
 };
 
 // Expression declared in a .psy asset; source is preserved and m_vctBytecode is populated by the

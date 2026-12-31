@@ -1,10 +1,11 @@
 #version 450
 
-// PSY Vertex-Pulling Particle Sprite Vertex Shader (F6-03a + F6-03b, PLAN_PSY.md §5.1-5.2).
+// PSY Vertex-Pulling Particle Sprite Vertex Shader (F6-03a + F6-03b + F6-03c, PLAN_PSY.md §5.1-5.3).
 // Pure Vertex Pulling: zero vertex buffer attributes (vertexStride == 0, attributeCount == 0).
-// Pulls SGpuParticleRenderData (128B, 8 x 16B blocks) from SSBO set = 0, binding = 0 via gl_VertexIndex.
+// Pulls SGpuParticleRenderData (128B, 8 x 16B blocks) from SSBO set = 0, binding = 0 via gl_VertexIndex,
+// and convex cutout polygon vertices (80B/entry) from SSBO set = 0, binding = 1 (entry 0 = unit quad).
 // Supports 4 Billboard modes (CameraFacing, VelocityAligned, WorldAligned, Axial), local pivot + 2D roll,
-// anti-NaN collinearity guards, Lit world position/normal output, and Flipbook UV rects.
+// anti-NaN collinearity guards, Lit world position/normal output, Flipbook UV rects, and 3..8 vertex Cutouts.
 
 struct GpuParticleRenderData
 {
@@ -14,17 +15,31 @@ struct GpuParticleRenderData
   vec4 uvRect;             // Frame 0 UV rect (uOffset, vOffset, uScale, vScale)
   uint textureIndex;
   uint renderFlags;
-  uint auxData0;           // Low 16 bits: encoded Lit wrap diffuse (0 = default 0.5)
+  uint auxData0;           // Low 16 bits: encoded Lit wrap diffuse (0 = default 0.5); High 16 bits: cutout table index
   uint particleId;
   vec4 axisAndBlend;       // xyz = velocity / worldNormal / axialAxis, w = flipbook frameBlend [0..1]
   vec4 uvRectNext;         // Frame 1 UV rect (uOffset1, vOffset1, uScale1, vScale1)
   vec4 pivotAndProcParams; // xy = local pivot, z = procParam0, w = procParam1
 };
 
+struct GpuParticleCutout
+{
+  vec4 packedUvs[4];       // Each vec4 packs 2 UV vertices: xy = v[2k], zw = v[2k+1]
+  uint vertexCount;        // 3..8
+  uint indexCount;         // (vertexCount - 2) * 3
+  uint reserved0;
+  uint reserved1;
+};
+
 layout(std430, set = 0, binding = 0) readonly buffer ParticleRenderBuffer
 {
   GpuParticleRenderData particles[];
 } particleBuffer;
+
+layout(std430, set = 0, binding = 1) readonly buffer ParticleCutoutBuffer
+{
+  GpuParticleCutout cutouts[];
+} cutoutBuffer;
 
 layout(push_constant) uniform PsyParticlePush
 {
@@ -58,18 +73,20 @@ const uint kBillboardWorldAligned = 2u;
 const uint kBillboardAxial = 3u;
 
 const uint kQuadIndices[6] = uint[6](0u, 1u, 2u, 0u, 2u, 3u);
-const vec2 kQuadPositions[4] = vec2[4](
-  vec2(-0.5, -0.5),
-  vec2( 0.5, -0.5),
-  vec2( 0.5,  0.5),
-  vec2(-0.5,  0.5)
-);
 const vec2 kQuadUvs[4] = vec2[4](
   vec2(0.0, 1.0),
   vec2(1.0, 1.0),
   vec2(1.0, 0.0),
   vec2(0.0, 0.0)
 );
+
+vec2 FetchCutoutUv(GpuParticleCutout cutout, uint polyVertexIndex)
+{
+  uint safeCount = clamp(cutout.vertexCount, 3u, 8u);
+  uint clampedIdx = min(polyVertexIndex, safeCount - 1u);
+  vec4 packed = cutout.packedUvs[clampedIdx >> 1u];
+  return ((clampedIdx & 1u) == 0u) ? packed.xy : packed.zw;
+}
 
 vec3 SafeNormalize(vec3 v, vec3 fallback)
 {
@@ -207,9 +224,22 @@ void main()
   uint particleIndex = pushData.particleOffset + localSpriteIndex;
   GpuParticleRenderData p = particleBuffer.particles[particleIndex];
 
-  uint cornerIndex = (localVertexIndex < 6u) ? kQuadIndices[localVertexIndex] : 0u;
-  vec2 localCorner = kQuadPositions[cornerIndex];
-  vec2 localUv = kQuadUvs[cornerIndex];
+  uint cutoutIndex = (p.auxData0 >> 16u) & 0xFFFFu;
+  vec2 localUv;
+  if (cutoutIndex == 0u && stride == 6u)
+  {
+    uint cornerIndex = (localVertexIndex < 6u) ? kQuadIndices[localVertexIndex] : 0u;
+    localUv = kQuadUvs[cornerIndex];
+  }
+  else
+  {
+    GpuParticleCutout cutout = cutoutBuffer.cutouts[cutoutIndex];
+    uint triIndex = localVertexIndex / 3u;
+    uint triCorner = localVertexIndex % 3u;
+    uint polyVertexIndex = (triCorner == 0u) ? 0u : (triIndex + triCorner);
+    localUv = FetchCutoutUv(cutout, polyVertexIndex);
+  }
+  vec2 localCorner = vec2(localUv.x - 0.5, 0.5 - localUv.y);
 
   uint billboardMode = (p.renderFlags >> kBillboardShift) & kBillboardMask;
   vec3 basisRight;

@@ -4,6 +4,12 @@
 #include "assets/AssetTypes.h"
 #include "psy/ParticleSystemAsset.h"
 
+namespace assets
+{
+class CAssetManager;
+struct TextureAsset;
+} // namespace assets
+
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -107,6 +113,10 @@ struct SPsyExpressionCompilerHook
 struct SPsyLoadOptions
 {
   SPsyExpressionCompilerHook m_oExpressionCompiler{};
+
+  // Optional AssetManager used to precalculate automatic alpha-mask particle cutouts (F6-03c)
+  // for RenderModule:Sprite modules referencing loaded RGBA8 TextureAssets.
+  const assets::CAssetManager* m_pTextureAssetManager = nullptr;
 
   // When true and parsing/validation fails, _roOutAsset is populated with a harmless valid
   // empty fallback asset (zero emission) while LoadFromFile/LoadFromJsonString still returns false.
@@ -289,6 +299,21 @@ public:
 
   // Populates a minimal, valid, zero-emission fallback asset safe to instantiate without crashes.
   static void PopulateSafeFallbackAsset(CParticleSystemAsset& _roOutAsset) noexcept;
+
+  // Precomputes a conservative convex cutout polygon from a loaded RGBA8 TextureAsset's base mip
+  // alpha mask (F6-03c). Falls back automatically to the 4-vertex unit quad for non-RGBA8,
+  // opaque, or empty textures.
+  [[nodiscard]] static SPsyCutoutPolygon ComputeCutoutFromTextureAsset(
+      const assets::TextureAsset& _roTexture,
+      const SPsyCutoutBuildConfig& _roConfig = {},
+      SPsyCutoutBuildResult* _pOutResult = nullptr) noexcept;
+
+  // Precomputes automatic alpha-mask cutouts for all declarative RenderModule:Sprite modules in
+  // _roAsset that enable auto-cutout and reference a loaded TextureAsset in _roAssetManager.
+  // Returns the number of modules whose cutout polygon was baked.
+  static uint32_t BakeAutoCutouts(
+      CParticleSystemAsset& _roAsset,
+      const assets::CAssetManager& _roAssetManager) noexcept;
 
 private:
   SPsyExpressionCompilerHook m_oCompilerHook{};

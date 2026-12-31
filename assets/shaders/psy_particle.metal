@@ -5,10 +5,11 @@ using namespace metal;
 #define ENGINEV4_BINDLESS 1
 #endif
 
-// MSL twin of psy_particle.vert / psy_particle.frag (F6-03a + F6-03b, PLAN_PSY.md §5.1-5.2).
+// MSL twin of psy_particle.vert / psy_particle.frag (F6-03a + F6-03b + F6-03c, PLAN_PSY.md §5.1-5.3).
 // Pure Vertex Pulling: zero vertex buffer attributes (vertexStride == 0, attributeCount == 0).
 // Binding contract used by MetalDevice.mm:
 //   buffer(1) : storage buffer slot 0 (const device GpuParticleRenderData* pParticles, 128B/particle)
+//   buffer(2) : storage buffer slot 1 (const device GpuParticleCutout* pCutouts, 80B/cutout, entry 0 = quad)
 //   buffer(3) : storage buffer slot 2 (const device GpuLightSceneData& oLightScene, F3-02 global lights)
 //   buffer(8) : push constants (PsyParticlePush, 128 bytes)
 //   buffer(9) : global bindless texture table (BindlessTextureEntry[])
@@ -48,11 +49,20 @@ struct GpuParticleRenderData
   float4 v4UvRect;             // Frame 0 UV rect (uOffset, vOffset, uScale, vScale)
   uint uTextureIndex;
   uint uRenderFlags;
-  uint uAuxData0;              // Low 16 bits: encoded Lit wrap diffuse (0 = default 0.5)
+  uint uAuxData0;              // Low 16 bits: encoded Lit wrap diffuse (0 = default 0.5); High 16 bits: cutout index
   uint uParticleId;
   float4 v4AxisAndBlend;       // xyz = velocity / worldNormal / axialAxis, w = flipbook frameBlend [0..1]
   float4 v4UvRectNext;         // Frame 1 UV rect (uOffset1, vOffset1, uScale1, vScale1)
   float4 v4PivotAndProcParams; // xy = local pivot, z = procParam0, w = procParam1
+};
+
+struct GpuParticleCutout
+{
+  float4 av4PackedUvs[4];      // Each float4 packs 2 UV vertices: xy = v[2k], zw = v[2k+1]
+  uint uVertexCount;           // 3..8
+  uint uIndexCount;            // (uVertexCount - 2) * 3
+  uint uReserved0;
+  uint uReserved1;
 };
 
 struct GpuDirectionalLight
@@ -387,12 +397,6 @@ static inline float3 EvaluateSpriteWrapLighting(float3 v3WorldPos,
 }
 
 constant uint kQuadIndices[6] = {0u, 1u, 2u, 0u, 2u, 3u};
-constant float2 kQuadPositions[4] = {
-  float2(-0.5f, -0.5f),
-  float2( 0.5f, -0.5f),
-  float2( 0.5f,  0.5f),
-  float2(-0.5f,  0.5f)
-};
 constant float2 kQuadUvs[4] = {
   float2(0.0f, 1.0f),
   float2(1.0f, 1.0f),
@@ -400,9 +404,18 @@ constant float2 kQuadUvs[4] = {
   float2(0.0f, 0.0f)
 };
 
+static inline float2 FetchCutoutUv(const GpuParticleCutout oCutout, uint uPolyVertexIndex)
+{
+  const uint uSafeCount = clamp(oCutout.uVertexCount, 3u, 8u);
+  const uint uClampedIdx = min(uPolyVertexIndex, uSafeCount - 1u);
+  const float4 v4Packed = oCutout.av4PackedUvs[uClampedIdx >> 1u];
+  return ((uClampedIdx & 1u) == 0u) ? v4Packed.xy : v4Packed.zw;
+}
+
 vertex PsyParticleOut PsyParticleVertexMain(
     uint uVertexId [[vertex_id]],
     const device GpuParticleRenderData *pParticles [[buffer(1)]],
+    const device GpuParticleCutout *pCutouts [[buffer(2)]],
     constant PsyParticlePush &oPush [[buffer(8)]])
 {
   const uint uStride = max(oPush.uIndexCountPerSprite, 3u);
@@ -428,9 +441,22 @@ vertex PsyParticleOut PsyParticleVertexMain(
   }
 
   const GpuParticleRenderData oP = pParticles[oPush.uParticleOffset + uLocalSpriteIndex];
-  const uint uCornerIndex = (uLocalVertexIndex < 6u) ? kQuadIndices[uLocalVertexIndex] : 0u;
-  const float2 v2LocalCorner = kQuadPositions[uCornerIndex];
-  const float2 v2LocalUv = kQuadUvs[uCornerIndex];
+  const uint uCutoutIndex = (oP.uAuxData0 >> 16u) & 0xFFFFu;
+  float2 v2LocalUv;
+  if (uCutoutIndex == 0u && uStride == 6u)
+  {
+    const uint uCornerIndex = (uLocalVertexIndex < 6u) ? kQuadIndices[uLocalVertexIndex] : 0u;
+    v2LocalUv = kQuadUvs[uCornerIndex];
+  }
+  else
+  {
+    const GpuParticleCutout oCutout = pCutouts[uCutoutIndex];
+    const uint uTriIndex = uLocalVertexIndex / 3u;
+    const uint uTriCorner = uLocalVertexIndex % 3u;
+    const uint uPolyVertexIndex = (uTriCorner == 0u) ? 0u : (uTriIndex + uTriCorner);
+    v2LocalUv = FetchCutoutUv(oCutout, uPolyVertexIndex);
+  }
+  const float2 v2LocalCorner = float2(v2LocalUv.x - 0.5f, 0.5f - v2LocalUv.y);
 
   const uint uBillboardMode = (oP.uRenderFlags >> kBillboardShift) & kBillboardMask;
   float3 v3BasisRight;

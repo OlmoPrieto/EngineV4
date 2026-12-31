@@ -1,6 +1,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "assets/AssetManager.h"
+#include "assets/TextureAsset.h"
 #include "core/math/Mat4.h"
 #include "core/math/MathCommon.h"
 #include "ecs/Registry.h"
@@ -8,6 +10,7 @@
 #include "psy/ParticleSystemAsset.h"
 #include "psy/ParticleSystemInstance.h"
 #include "psy/ParticleSystemPool.h"
+#include "psy/PsyCutout.h"
 #include "psy/PsyEmitter.h"
 #include "psy/PsyLoader.h"
 #include "psy/PsyRenderPass.h"
@@ -157,7 +160,12 @@ public:
       std::uint32_t _uAlign) override
   {
     ++m_uRingAllocateCalls;
-    return m_spInner->RingAllocate(_oB, _uSize, _uAlign);
+    render::RingAllocation oAlloc = m_spInner->RingAllocate(_oB, _uSize, _uAlign);
+    if (oAlloc)
+    {
+      m_dctLastRingAllocs[_oB.id] = oAlloc;
+    }
+    return oAlloc;
   }
   render::Pipeline3D CreatePipeline3D(const render::PipelineDesc3D& _roDesc) override
   {
@@ -184,6 +192,30 @@ public:
   void BindStorageBuffer(std::uint32_t _uSlot, const render::BufferRange& _roRange) override
   {
     m_vctBoundStorageSlots.push_back(_uSlot);
+    auto it = m_dctLastRingAllocs.find(_roRange.buffer.id);
+    if ((it != m_dctLastRingAllocs.end()) && (it->second.pData != nullptr))
+    {
+      if ((_uSlot == psy::kPsyParticleStorageSlot) &&
+          (_roRange.size >= sizeof(psy::SGpuParticleRenderData)))
+      {
+        const size_t uCount = _roRange.size / sizeof(psy::SGpuParticleRenderData);
+        m_vctLastUploadedParticles.resize(uCount);
+        std::memcpy(
+            m_vctLastUploadedParticles.data(),
+            it->second.pData,
+            uCount * sizeof(psy::SGpuParticleRenderData));
+      }
+      else if ((_uSlot == psy::kPsyCutoutStorageSlot) &&
+               (_roRange.size >= sizeof(psy::SGpuParticleCutout)))
+      {
+        const size_t uCount = _roRange.size / sizeof(psy::SGpuParticleCutout);
+        m_vctLastUploadedCutouts.resize(uCount);
+        std::memcpy(
+            m_vctLastUploadedCutouts.data(),
+            it->second.pData,
+            uCount * sizeof(psy::SGpuParticleCutout));
+      }
+    }
     m_spInner->BindStorageBuffer(_uSlot, _roRange);
   }
   void SetPushConstants(const void* _pData, std::uint32_t _uSize) override
@@ -272,6 +304,8 @@ public:
     m_vctDraws.clear();
     m_vctBarriers.clear();
     m_vctRenderPasses.clear();
+    m_vctLastUploadedParticles.clear();
+    m_vctLastUploadedCutouts.clear();
     m_uRingAllocateCalls = 0u;
     m_uDepthCopyCalls = 0u;
   }
@@ -287,6 +321,9 @@ public:
   std::vector<render::DrawDesc> m_vctDraws;
   std::vector<render::RGBarrierDesc> m_vctBarriers;
   std::vector<render::RGRenderPassDesc> m_vctRenderPasses;
+  std::unordered_map<std::uint64_t, render::RingAllocation> m_dctLastRingAllocs;
+  std::vector<psy::SGpuParticleRenderData> m_vctLastUploadedParticles;
+  std::vector<psy::SGpuParticleCutout> m_vctLastUploadedCutouts;
   std::uint32_t m_uRingAllocateCalls = 0u;
   std::uint32_t m_uDepthCopyCalls = 0u;
 };
@@ -409,7 +446,10 @@ TEST_CASE("F6-03a: GPU struct layouts, alignment, flags, and blend routing", "[p
 
   REQUIRE(sizeof(psy::SGpuParticleIndirectCommand) == 16u);
   REQUIRE(alignof(psy::SGpuParticleIndirectCommand) == 16u);
-  REQUIRE(sizeof(psy::SPsySpriteRenderModuleDesc) == 256u);
+  REQUIRE(sizeof(psy::SPsySpriteRenderModuleDesc) == 336u);
+  REQUIRE(sizeof(psy::SGpuParticleCutout) == 80u);
+  REQUIRE(alignof(psy::SGpuParticleCutout) == 16u);
+  REQUIRE(sizeof(psy::SPsyCutoutPolygon) == 80u);
 
   REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::Opaque));
   REQUIRE(psy::IsOpaquePsyBlendMode(psy::EPsyBlendMode::AlphaTest));
@@ -617,12 +657,14 @@ TEST_CASE("F6-03a: CPsyRenderPass prewarms 5 Vertex-Pulling PSOs, ring SSBO, mul
   REQUIRE(oDevice.m_vctCreatedPipelines[4].depth.write == false);
   REQUIRE(oDevice.m_vctCreatedPipelines[4].raster.blend == render::BlendMode::PremultipliedAlpha);
 
-  // Verify ring SSBOs created (slot 0 particle SSBO + slot 2 F3-02 light scene SSBO).
-  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 2u);
+  // Verify ring SSBOs created (slot 0 particle SSBO + slot 1 cutout SSBO + slot 2 F3-02 light scene SSBO).
+  REQUIRE(oDevice.m_vctCreatedBuffers.size() == 3u);
   REQUIRE(oDevice.m_vctCreatedBuffers[0].ring == true);
   REQUIRE(oDevice.m_vctCreatedBuffers[0].usage == render::BufferUsage::Storage);
   REQUIRE(oDevice.m_vctCreatedBuffers[1].ring == true);
   REQUIRE(oDevice.m_vctCreatedBuffers[1].usage == render::BufferUsage::Storage);
+  REQUIRE(oDevice.m_vctCreatedBuffers[2].ring == true);
+  REQUIRE(oDevice.m_vctCreatedBuffers[2].usage == render::BufferUsage::Storage);
 
   // Build multi-sprite asset (AlphaTest core + Additive halo on 1 ParticleSet), prewarm & tick.
   psy::CParticleSystemAsset oAsset = MakeMultiSpriteTestAsset();
@@ -1287,4 +1329,660 @@ TEST_CASE("F6-03b: PsyLoader JSON parses billboard, pivot, Lit, procedural shape
   REQUIRE(pMod1->m_uFlipbookColumns == 4u);
   REQUIRE(pMod1->m_uFlipbookRows == 4u);
   REQUIRE(pMod1->m_fFrameBlending == Catch::Approx(0.8f));
+}
+
+// =============================================================================
+// F6-03c Tests: Two-Level Transparency Sorting & Particle Cutouts
+// =============================================================================
+
+TEST_CASE("F6-03c: Two-level transparency sorting (global + intra-set) without mutating SoA",
+          "[psy][render][F6-03c]")
+{
+  // Verify ShouldSortPsyParticles policy matrix.
+  REQUIRE_FALSE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::Opaque, psy::EPsySortMode::Auto));
+  REQUIRE_FALSE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::AlphaTest, psy::EPsySortMode::Auto));
+  REQUIRE_FALSE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::Additive, psy::EPsySortMode::Auto));
+  REQUIRE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::AlphaBlend, psy::EPsySortMode::Auto));
+  REQUIRE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::PremultipliedAlpha, psy::EPsySortMode::Auto));
+
+  REQUIRE_FALSE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::AlphaBlend, psy::EPsySortMode::None));
+  REQUIRE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::Additive, psy::EPsySortMode::BackToFront));
+  REQUIRE_FALSE(psy::ShouldSortPsyParticles(psy::EPsyBlendMode::Opaque, psy::EPsySortMode::BackToFront));
+
+  // Build a CParticleStorage with 4 particles at distinct Z positions and verify:
+  // 1) Intra-set gather sorts back-to-front when camera moves from +Z to -Z.
+  // 2) ChannelStore SoA order & ParticleIDs are NEVER mutated.
+  psy::CChannelRegistry oRegistry;
+  const psy::ChannelId aChannels[] = {
+      psy::ToChannelId(psy::EBuiltInChannel::PosX),
+      psy::ToChannelId(psy::EBuiltInChannel::PosY),
+      psy::ToChannelId(psy::EBuiltInChannel::PosZ),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorR),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorG),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorB),
+      psy::ToChannelId(psy::EBuiltInChannel::ColorA),
+      psy::ToChannelId(psy::EBuiltInChannel::SizeX),
+      psy::ToChannelId(psy::EBuiltInChannel::SizeY),
+  };
+
+  psy::SParticleStorageConfig oStorageCfg{};
+  oStorageCfg.m_uMaxParticles = 16u;
+  oStorageCfg.m_eCompactionMode = psy::ECompactionMode::OverwriteAndPop;
+  oStorageCfg.m_puChannels = aChannels;
+  oStorageCfg.m_uChannelCount = static_cast<uint32_t>(sizeof(aChannels) / sizeof(aChannels[0]));
+  oStorageCfg.m_pRegistry = &oRegistry;
+
+  psy::CParticleStorage oStorage;
+  REQUIRE(oStorage.Initialize(oStorageCfg));
+  REQUIRE(oStorage.Spawn(4u).m_uSpawnedCount == 4u);
+
+  psy::SPsySpriteRenderModuleDesc oAlphaMod{};
+  oAlphaMod.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oAlphaMod.m_eSortMode = psy::EPsySortMode::Auto;
+
+  psy::CChannelStore& roStore = oStorage.GetStore();
+  float* pfPosZ = roStore.GetFloat(psy::EBuiltInChannel::PosZ);
+  float* pfColorA = roStore.GetFloat(psy::EBuiltInChannel::ColorA);
+  uint32_t* puFlags = roStore.GetUInt(psy::EBuiltInChannel::Flags);
+  const uint32_t* puIds = roStore.GetUInt(psy::EBuiltInChannel::ParticleId);
+  REQUIRE(pfPosZ != nullptr);
+  REQUIRE(pfColorA != nullptr);
+  REQUIRE(puFlags != nullptr);
+  REQUIRE(puIds != nullptr);
+
+  // Place particles in scrambled Z order: slot 0 at z=2, slot 1 at z=-5, slot 2 at z=8, slot 3 at z=0.
+  const float afInitialZ[4] = {2.0f, -5.0f, 8.0f, 0.0f};
+  uint32_t auInitialIds[4]{};
+  for (uint32_t uIdx = 0u; uIdx < 4u; ++uIdx)
+  {
+    pfPosZ[uIdx] = afInitialZ[uIdx];
+    pfColorA[uIdx] = 1.0f;
+    puFlags[uIdx] = psy::kParticleFlagVisible;
+    auInitialIds[uIdx] = puIds[uIdx];
+  }
+
+  // Camera at (0, 0, +20): farthest is z=-5 (distSq=625), then z=0 (400), z=2 (324), z=8 (144).
+  psy::SPsySortKey aScratch[4]{};
+  psy::SGpuParticleRenderData aOutPosZ[4]{};
+  const uint32_t uCountA = psy::PackPsySpriteParticlesSorted(
+      oAlphaMod,
+      oStorage,
+      oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::World,
+      core::math::Mat4::Identity(),
+      core::math::Vec3(0.0f, 0.0f, 20.0f),
+      render::kInvalidBindlessIndex,
+      aScratch,
+      4u,
+      aOutPosZ,
+      4u);
+  REQUIRE(uCountA == 4u);
+  REQUIRE(aOutPosZ[0].m_v4PositionAndRoll.m_fZ == Catch::Approx(-5.0f));
+  REQUIRE(aOutPosZ[1].m_v4PositionAndRoll.m_fZ == Catch::Approx(0.0f));
+  REQUIRE(aOutPosZ[2].m_v4PositionAndRoll.m_fZ == Catch::Approx(2.0f));
+  REQUIRE(aOutPosZ[3].m_v4PositionAndRoll.m_fZ == Catch::Approx(8.0f));
+
+  // Rotate/move camera to opposite side (0, 0, -20): order MUST completely reverse!
+  // Farthest is now z=8 (distSq=784), then z=2 (484), z=0 (400), z=-5 (225).
+  psy::SGpuParticleRenderData aOutNegZ[4]{};
+  const uint32_t uCountB = psy::PackPsySpriteParticlesSorted(
+      oAlphaMod,
+      oStorage,
+      oStorage.GetActiveSpans(),
+      psy::ESimulationSpace::World,
+      core::math::Mat4::Identity(),
+      core::math::Vec3(0.0f, 0.0f, -20.0f),
+      render::kInvalidBindlessIndex,
+      aScratch,
+      4u,
+      aOutNegZ,
+      4u);
+  REQUIRE(uCountB == 4u);
+  REQUIRE(aOutNegZ[0].m_v4PositionAndRoll.m_fZ == Catch::Approx(8.0f));
+  REQUIRE(aOutNegZ[1].m_v4PositionAndRoll.m_fZ == Catch::Approx(2.0f));
+  REQUIRE(aOutNegZ[2].m_v4PositionAndRoll.m_fZ == Catch::Approx(0.0f));
+  REQUIRE(aOutNegZ[3].m_v4PositionAndRoll.m_fZ == Catch::Approx(-5.0f));
+
+  // SoA channels must remain 100% untouched.
+  for (uint32_t uIdx = 0u; uIdx < 4u; ++uIdx)
+  {
+    REQUIRE(pfPosZ[uIdx] == Catch::Approx(afInitialZ[uIdx]));
+    REQUIRE(puIds[uIdx] == auInitialIds[uIdx]);
+  }
+
+  // Now verify two-level global + intra-set sorting in CPsyRenderPass with camera movement,
+  // sortPriority, sortBias, and skipping intra-set sort on Additive.
+  CSpyRenderDevice oDevice(true);
+  REQUIRE(oDevice.Initialize(render::WindowDesc{320, 240, "F6_03c_SortTest", false}));
+
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oCfg{};
+  oCfg.m_uMaxParticlesPerFrame = 64u;
+  oCfg.m_uMaxBatchesPerFrame = 16u;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan, oCfg));
+
+  const auto MakeParticle = [](float _fZ, uint32_t _uId) {
+    psy::SGpuParticleRenderData oP{};
+    oP.m_v4PositionAndRoll = core::math::Vec4(0.0f, 0.0f, _fZ, 0.0f);
+    oP.m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 0.5f);
+    oP.m_uParticleId = _uId;
+    return oP;
+  };
+
+  // Batch A (near camera at z=10): 2 AlphaBlend particles [z=11, z=9]
+  const psy::SGpuParticleRenderData aBatchA[2] = {MakeParticle(11.0f, 101u), MakeParticle(9.0f, 102u)};
+  // Batch B (far from camera at z=-10): 2 AlphaBlend particles [z=-9, z=-11]
+  const psy::SGpuParticleRenderData aBatchB[2] = {MakeParticle(-9.0f, 201u), MakeParticle(-11.0f, 202u)};
+  // Batch C (Additive at z=0): Auto mode should skip intra-set sorting (preserve [z=1, z=-1])
+  const psy::SGpuParticleRenderData aBatchC[2] = {MakeParticle(1.0f, 301u), MakeParticle(-1.0f, 302u)};
+  // Batch D (High sortPriority = +1, even though very far at z=-50, must draw LAST / on top!)
+  const psy::SGpuParticleRenderData aBatchD[1] = {MakeParticle(-50.0f, 401u)};
+
+  psy::SPsyDrawBatchDesc oDescA{};
+  oDescA.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oDescA.m_eSortMode = psy::EPsySortMode::Auto;
+  oDescA.m_iSortPriority = 0;
+
+  psy::SPsyDrawBatchDesc oDescB = oDescA;
+
+  psy::SPsyDrawBatchDesc oDescC{};
+  oDescC.m_eBlendMode = psy::EPsyBlendMode::Additive;
+  oDescC.m_eSortMode = psy::EPsySortMode::Auto;
+  oDescC.m_iSortPriority = 0;
+
+  psy::SPsyDrawBatchDesc oDescD = oDescA;
+  oDescD.m_iSortPriority = 1;
+
+  // Frame 1: Camera at (0, 0, +20)
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+  oDevice.ClearFrameCaptures();
+
+  psy::SPsyCameraViewDesc oCamPosZ{};
+  oCamPosZ.m_v3CameraPos = core::math::Vec3(0.0f, 0.0f, 20.0f);
+  oPass.BeginPass(oCamPosZ);
+  REQUIRE(oPass.SubmitBatch(aBatchA, 2u, oDescA)); // offset 0
+  REQUIRE(oPass.SubmitBatch(aBatchB, 2u, oDescB)); // offset 2
+  REQUIRE(oPass.SubmitBatch(aBatchC, 2u, oDescC)); // offset 4
+  REQUIRE(oPass.SubmitBatch(aBatchD, 1u, oDescD)); // offset 6
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  // Expected global draw order for cam at +20:
+  //   Priority 0 back-to-front: Batch B (z=-10, offset 2), Batch C (z=0, offset 4), Batch A (z=+10, offset 0)
+  //   Priority +1 on top:       Batch D (z=-50, offset 6)
+  REQUIRE(oDevice.m_vctPushConstants.size() == 4u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uParticleOffset == 2u); // Batch B
+  REQUIRE(oDevice.m_vctPushConstants[1].m_uParticleOffset == 4u); // Batch C
+  REQUIRE(oDevice.m_vctPushConstants[2].m_uParticleOffset == 0u); // Batch A
+  REQUIRE(oDevice.m_vctPushConstants[3].m_uParticleOffset == 6u); // Batch D
+
+  // Verify intra-set particle ordering in uploaded SSBO:
+  REQUIRE(oDevice.m_vctLastUploadedParticles.size() >= 7u);
+  // Batch A (offset 0..1): AlphaBlend sorted back-to-front -> z=9 (id 102) before z=11 (id 101)
+  REQUIRE(oDevice.m_vctLastUploadedParticles[0].m_uParticleId == 102u);
+  REQUIRE(oDevice.m_vctLastUploadedParticles[1].m_uParticleId == 101u);
+  // Batch B (offset 2..3): AlphaBlend sorted back-to-front -> z=-11 (id 202) before z=-9 (id 201)
+  REQUIRE(oDevice.m_vctLastUploadedParticles[2].m_uParticleId == 202u);
+  REQUIRE(oDevice.m_vctLastUploadedParticles[3].m_uParticleId == 201u);
+  // Batch C (offset 4..5): Additive (Auto) skipped intra-set sort -> original order [301, 302]
+  REQUIRE(oDevice.m_vctLastUploadedParticles[4].m_uParticleId == 301u);
+  REQUIRE(oDevice.m_vctLastUploadedParticles[5].m_uParticleId == 302u);
+
+  const psy::SPsyRenderStats oStats1 = oPass.GetLastFrameStats();
+  REQUIRE(oStats1.m_uSortedTransparentBatchCount == 4u);
+  REQUIRE(oStats1.m_uSortedParticleCount == 5u); // 2 (A) + 2 (B) + 0 (C Additive) + 1 (D)
+
+  // Frame 2: Move camera to (0, 0, -20) -> priority 0 order must flip to A, C, B, then D!
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+  oDevice.ClearFrameCaptures();
+
+  psy::SPsyCameraViewDesc oCamNegZ{};
+  oCamNegZ.m_v3CameraPos = core::math::Vec3(0.0f, 0.0f, -20.0f);
+  oPass.BeginPass(oCamNegZ);
+  REQUIRE(oPass.SubmitBatch(aBatchA, 2u, oDescA)); // offset 0
+  REQUIRE(oPass.SubmitBatch(aBatchB, 2u, oDescB)); // offset 2
+  REQUIRE(oPass.SubmitBatch(aBatchC, 2u, oDescC)); // offset 4
+  REQUIRE(oPass.SubmitBatch(aBatchD, 1u, oDescD)); // offset 6
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  REQUIRE(oDevice.m_vctPushConstants.size() == 4u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uParticleOffset == 0u); // Batch A (now farthest)
+  REQUIRE(oDevice.m_vctPushConstants[1].m_uParticleOffset == 4u); // Batch C
+  REQUIRE(oDevice.m_vctPushConstants[2].m_uParticleOffset == 2u); // Batch B (now closest)
+  REQUIRE(oDevice.m_vctPushConstants[3].m_uParticleOffset == 6u); // Batch D (priority +1)
+
+  // Intra-set order for Batch A also reversed: z=11 (101) now farther than z=9 (102)
+  REQUIRE(oDevice.m_vctLastUploadedParticles[0].m_uParticleId == 101u);
+  REQUIRE(oDevice.m_vctLastUploadedParticles[1].m_uParticleId == 102u);
+
+  // Frame 3: Verify sortBias shifts batch order when priority is equal.
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+  oDevice.ClearFrameCaptures();
+
+  psy::SPsyDrawBatchDesc oDescABiased = oDescA;
+  oDescABiased.m_fSortBias = 2000.0f; // Pushes Batch A behind Batch B even from +20!
+  oPass.BeginPass(oCamPosZ);
+  REQUIRE(oPass.SubmitBatch(aBatchA, 2u, oDescABiased)); // offset 0
+  REQUIRE(oPass.SubmitBatch(aBatchB, 2u, oDescB));       // offset 2
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  REQUIRE(oDevice.m_vctPushConstants.size() == 2u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uParticleOffset == 0u); // Biased Batch A draws first
+  REQUIRE(oDevice.m_vctPushConstants[1].m_uParticleOffset == 2u); // Batch B draws second
+
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
+}
+
+TEST_CASE("F6-03c: Explicit .psy JSON cutout validation (valid polygons & invalid rollback)",
+          "[psy][render][loader][F6-03c]")
+{
+  const char* pValidHexagonJson = R"json(
+  {
+    "schemaVersion": 1,
+    "name": "ValidCutoutEffect",
+    "sets": [
+      {
+        "name": "HexSet",
+        "maxParticles": 16,
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Sprite",
+            "params": {
+              "blendMode": "AlphaBlend",
+              "sortPriority": 2,
+              "sortBias": -5.0,
+              "sortMode": "BackToFront"
+            },
+            "cutout": [
+              [0.5, 0.05],
+              [0.9, 0.25],
+              [0.9, 0.75],
+              [0.5, 0.95],
+              [0.1, 0.75],
+              [0.1, 0.25]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  )json";
+
+  psy::CParticleSystemAsset oAsset;
+  psy::SPsyLoadResult oLoadRes{};
+  REQUIRE(psy::CPsyLoader::LoadFromJsonString(pValidHexagonJson, oAsset, &oLoadRes));
+  REQUIRE(oLoadRes.m_bSuccess);
+
+  const psy::SParticleSetAssetDesc* pSet = oAsset.GetSet(0u);
+  REQUIRE(pSet != nullptr);
+  REQUIRE(pSet->m_vctRenderPackers.size() == 1u);
+
+  const psy::SPsySpriteRenderModuleDesc* pMod =
+      psy::TryGetSpriteRenderModuleDesc(pSet->m_vctRenderPackers[0]);
+  REQUIRE(pMod != nullptr);
+  REQUIRE(pMod->m_iSortPriority == 2);
+  REQUIRE(pMod->m_fSortBias == Catch::Approx(-5.0f));
+  REQUIRE(pMod->m_eSortMode == psy::EPsySortMode::BackToFront);
+  REQUIRE(pMod->m_oCutout.IsCustom());
+  REQUIRE(pMod->m_oCutout.GetVertexCount() == 6u);
+  REQUIRE(pMod->m_oCutout.GetIndexCount() == 12u); // (6 - 2) * 3 = 12
+  REQUIRE(pMod->m_uIndexCountPerSprite == 12u);
+  REQUIRE(pMod->m_oCutout.m_fArea < 0.7f);
+  // Canonicalized winding: CW in top-down UV space (signedAreaUv < 0) == CCW in billboard XY space.
+  REQUIRE(psy::ComputePolygonSignedAreaUv(pMod->m_oCutout.m_av2Vertices, pMod->m_oCutout.GetVertexCount()) < 0.0f);
+
+  // Invalid cutout cases must fail with diagnostics AND leave oAsset untouched (rollback).
+  const char* apInvalidJsons[] = {
+      // Concave arrow polygon
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.1,0.1],[0.9,0.1],[0.5,0.4],[0.9,0.9],[0.1,0.9]]}]}]})json",
+      // Out-of-range coordinate (> 1.0)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.0,0.0],[1.2,0.5],[0.0,1.0]]}]}]})json",
+      // Out-of-range coordinate (< 0.0)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[-0.1,0.2],[0.8,0.2],[0.5,0.8]]}]}]})json",
+      // Too few vertices (< 3)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.1,0.1],[0.9,0.9]]}]}]})json",
+      // Too many vertices (> 8)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.5,0.0],[0.8,0.1],[0.95,0.35],[0.95,0.65],[0.8,0.9],[0.5,1.0],[0.2,0.9],[0.05,0.65],[0.05,0.35]]}]}]})json",
+      // Self-intersecting bowtie (inconsistent winding)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.1,0.1],[0.9,0.9],[0.9,0.1],[0.1,0.9]]}]}]})json",
+      // Collinear degenerate triangle (zero area)
+      R"json({"schemaVersion":1,"sets":[{"name":"Bad","maxParticles":8,"modules":[{"stage":"Render","type":"Sprite","cutout":[[0.1,0.5],[0.5,0.5],[0.9,0.5]]}]}]})json"
+  };
+
+  for (const char* pInvalid : apInvalidJsons)
+  {
+    psy::SPsyLoadResult oBadRes{};
+    REQUIRE_FALSE(psy::CPsyLoader::LoadFromJsonString(pInvalid, oAsset, &oBadRes));
+    REQUIRE(oBadRes.HasErrors());
+    // Rollback invariant: previously valid asset remains intact.
+    REQUIRE(oAsset.GetName() == "ValidCutoutEffect");
+    REQUIRE(oAsset.GetSetCount() == 1u);
+  }
+}
+
+TEST_CASE("F6-03c: Automatic alpha-mask convex hull + conservative reduction & quad fallback",
+          "[psy][render][loader][F6-03c]")
+{
+  const auto Verify100PercentPixelContainment =
+      [](const std::vector<uint8_t>& _rvctRgba,
+         uint32_t _uW,
+         uint32_t _uH,
+         uint8_t _uThreshold,
+         const psy::SPsyCutoutPolygon& _roPoly) {
+        const float fInvW = 1.0f / static_cast<float>(_uW);
+        const float fInvH = 1.0f / static_cast<float>(_uH);
+        for (uint32_t uY = 0u; uY < _uH; ++uY)
+        {
+          for (uint32_t uX = 0u; uX < _uW; ++uX)
+          {
+            const uint8_t uAlpha = _rvctRgba[((uY * _uW) + uX) * 4u + 3u];
+            if (uAlpha > _uThreshold)
+            {
+              const float fU0 = static_cast<float>(uX) * fInvW;
+              const float fU1 = static_cast<float>(uX + 1u) * fInvW;
+              const float fV0 = static_cast<float>(uY) * fInvH;
+              const float fV1 = static_cast<float>(uY + 1u) * fInvH;
+              REQUIRE(psy::IsPointInsideCutoutPolygon(_roPoly, core::math::Vec2(fU0, fV0), 1e-4f));
+              REQUIRE(psy::IsPointInsideCutoutPolygon(_roPoly, core::math::Vec2(fU1, fV0), 1e-4f));
+              REQUIRE(psy::IsPointInsideCutoutPolygon(_roPoly, core::math::Vec2(fU0, fV1), 1e-4f));
+              REQUIRE(psy::IsPointInsideCutoutPolygon(_roPoly, core::math::Vec2(fU1, fV1), 1e-4f));
+            }
+          }
+        }
+      };
+
+  // 1. Circle silhouette (64x64, radius 0.42): raw convex hull has > 8 vertices;
+  //    must conservatively reduce to <= 8 vertices with 100% pixel containment & measurable overdraw savings.
+  constexpr uint32_t kSize = 64u;
+  std::vector<uint8_t> vctCircle(static_cast<size_t>(kSize) * kSize * 4u, 0u);
+  for (uint32_t uY = 0u; uY < kSize; ++uY)
+  {
+    for (uint32_t uX = 0u; uX < kSize; ++uX)
+    {
+      const float fDx = ((static_cast<float>(uX) + 0.5f) / static_cast<float>(kSize)) - 0.5f;
+      const float fDy = ((static_cast<float>(uY) + 0.5f) / static_cast<float>(kSize)) - 0.5f;
+      if (((fDx * fDx) + (fDy * fDy)) <= (0.42f * 0.42f))
+      {
+        const size_t uBase = ((static_cast<size_t>(uY) * kSize) + uX) * 4u;
+        vctCircle[uBase + 0u] = 255u;
+        vctCircle[uBase + 1u] = 255u;
+        vctCircle[uBase + 2u] = 255u;
+        vctCircle[uBase + 3u] = 255u;
+      }
+    }
+  }
+
+  psy::SPsyCutoutBuildConfig oBuildCfg{};
+  oBuildCfg.m_uAlphaThreshold = 10u;
+  oBuildCfg.m_uMaxVertices = 8u;
+  oBuildCfg.m_fMinAreaSavings = 0.05f;
+
+  psy::SPsyCutoutBuildResult oCircleRes{};
+  const psy::SPsyCutoutPolygon oCircleCutout =
+      psy::ComputeCutoutFromAlphaMask(vctCircle.data(), kSize, kSize, oBuildCfg, &oCircleRes);
+
+  REQUIRE(oCircleRes.m_bSuccess);
+  REQUIRE_FALSE(oCircleRes.m_bUsedQuadFallback);
+  REQUIRE(oCircleRes.m_uRawHullVertexCount > 8u);
+  REQUIRE(oCircleCutout.IsCustom());
+  REQUIRE(oCircleCutout.GetVertexCount() <= 8u);
+  REQUIRE(oCircleCutout.GetVertexCount() >= 3u);
+  REQUIRE(oCircleCutout.m_fArea < 0.75f); // Measurable overdraw reduction vs full quad (1.0)
+  Verify100PercentPixelContainment(vctCircle, kSize, kSize, oBuildCfg.m_uAlphaThreshold, oCircleCutout);
+
+  // 2. Diamond silhouette (64x64): ~50% overdraw reduction!
+  std::vector<uint8_t> vctDiamond(static_cast<size_t>(kSize) * kSize * 4u, 0u);
+  for (uint32_t uY = 0u; uY < kSize; ++uY)
+  {
+    for (uint32_t uX = 0u; uX < kSize; ++uX)
+    {
+      const float fDx = std::fabs(((static_cast<float>(uX) + 0.5f) / static_cast<float>(kSize)) - 0.5f);
+      const float fDy = std::fabs(((static_cast<float>(uY) + 0.5f) / static_cast<float>(kSize)) - 0.5f);
+      if ((fDx + fDy) <= 0.45f)
+      {
+        const size_t uBase = ((static_cast<size_t>(uY) * kSize) + uX) * 4u;
+        vctDiamond[uBase + 3u] = 200u;
+      }
+    }
+  }
+
+  psy::SPsyCutoutBuildResult oDiamondRes{};
+  const psy::SPsyCutoutPolygon oDiamondCutout =
+      psy::ComputeCutoutFromAlphaMask(vctDiamond.data(), kSize, kSize, oBuildCfg, &oDiamondRes);
+  REQUIRE(oDiamondRes.m_bSuccess);
+  REQUIRE_FALSE(oDiamondRes.m_bUsedQuadFallback);
+  REQUIRE(oDiamondCutout.IsCustom());
+  REQUIRE(oDiamondCutout.GetVertexCount() <= 8u);
+  REQUIRE(oDiamondCutout.m_fArea < 0.55f);
+  Verify100PercentPixelContainment(vctDiamond, kSize, kSize, oBuildCfg.m_uAlphaThreshold, oDiamondCutout);
+
+  // 3. Fallback cases: fully opaque texture (no area savings) and fully transparent texture (no visible pixels).
+  const std::vector<uint8_t> vctOpaque(static_cast<size_t>(16u) * 16u * 4u, 255u);
+  psy::SPsyCutoutBuildResult oOpaqueRes{};
+  const psy::SPsyCutoutPolygon oOpaqueCutout =
+      psy::ComputeCutoutFromAlphaMask(vctOpaque.data(), 16u, 16u, oBuildCfg, &oOpaqueRes);
+  REQUIRE(oOpaqueRes.m_bUsedQuadFallback);
+  REQUIRE_FALSE(oOpaqueCutout.IsCustom());
+  REQUIRE(oOpaqueCutout.GetVertexCount() == 4u);
+  REQUIRE(oOpaqueCutout.GetIndexCount() == 6u);
+
+  const std::vector<uint8_t> vctEmpty(static_cast<size_t>(16u) * 16u * 4u, 0u);
+  psy::SPsyCutoutBuildResult oEmptyRes{};
+  const psy::SPsyCutoutPolygon oEmptyCutout =
+      psy::ComputeCutoutFromAlphaMask(vctEmpty.data(), 16u, 16u, oBuildCfg, &oEmptyRes);
+  REQUIRE(oEmptyRes.m_bUsedQuadFallback);
+  REQUIRE_FALSE(oEmptyCutout.IsCustom());
+  REQUIRE(oEmptyCutout.GetIndexCount() == 6u);
+
+  // 4. End-to-end auto-cutout baking through CPsyLoader + CAssetManager.
+  class CTestDiamondTextureLoader final : public assets::IAssetLoader<assets::TextureAsset>
+  {
+  public:
+    explicit CTestDiamondTextureLoader(std::vector<uint8_t> _vctRgba, uint32_t _uSize)
+      : m_vctRgba(std::move(_vctRgba)),
+        m_uSize(_uSize)
+    {
+    }
+    bool Load(const assets::AssetLoadContext&, assets::TextureAsset& _roOut) override
+    {
+      _roOut.m_uWidth = m_uSize;
+      _roOut.m_uHeight = m_uSize;
+      _roOut.m_ePixelFormat = assets::ETexturePixelFormat::RGBA8;
+      _roOut.m_vctMipLevels.clear();
+      _roOut.m_vctMipLevels.push_back(assets::TextureMipLevel{m_uSize, m_uSize, m_vctRgba});
+      return true;
+    }
+
+  private:
+    std::vector<uint8_t> m_vctRgba;
+    uint32_t m_uSize = 0u;
+  };
+
+  assets::CAssetManager oAssetMgr;
+  REQUIRE(oAssetMgr.RegisterLoader<assets::TextureAsset>(
+      ".png",
+      std::make_unique<CTestDiamondTextureLoader>(vctDiamond, kSize)));
+  REQUIRE(static_cast<bool>(oAssetMgr.Load<assets::TextureAsset>("textures/diamond_spark.png")));
+
+  const char* pAutoCutoutJson = R"json(
+  {
+    "schemaVersion": 1,
+    "name": "AutoCutoutEffect",
+    "sets": [
+      {
+        "name": "Sparks",
+        "maxParticles": 8,
+        "modules": [
+          {
+            "stage": "Render",
+            "type": "Sprite",
+            "params": {
+              "blendMode": "AlphaBlend",
+              "texturePath": "textures/diamond_spark.png",
+              "cutout": {
+                "mode": "Auto",
+                "alphaThreshold": 10,
+                "maxVertices": 6,
+                "minAreaSavings": 0.1
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+  )json";
+
+  psy::CParticleSystemAsset oLoadedAsset;
+  psy::SPsyLoadOptions oLoadOpts{};
+  oLoadOpts.m_pTextureAssetManager = &oAssetMgr;
+  psy::SPsyLoadResult oAutoRes{};
+  REQUIRE(psy::CPsyLoader::LoadFromJsonString(pAutoCutoutJson, oLoadedAsset, &oAutoRes, oLoadOpts));
+  REQUIRE(oAutoRes.m_bSuccess);
+
+  const psy::SPsySpriteRenderModuleDesc* pBakedMod =
+      psy::TryGetSpriteRenderModuleDesc(oLoadedAsset.GetSet(0u)->m_vctRenderPackers[0]);
+  REQUIRE(pBakedMod != nullptr);
+  REQUIRE(pBakedMod->m_oCutout.IsCustom());
+  REQUIRE(pBakedMod->m_oCutout.GetVertexCount() <= 6u);
+  REQUIRE(pBakedMod->m_uIndexCountPerSprite == pBakedMod->m_oCutout.GetIndexCount());
+  REQUIRE(pBakedMod->m_oCutout.m_fArea < 0.55f);
+}
+
+TEST_CASE("F6-03c: Cutout triangle-fan indexing, GPU slot 1 SSBO upload, pivot, roll & Flipbook compatibility",
+          "[psy][render][F6-03c]")
+{
+  // Verify triangle-fan indexing for N = 3..8 matches (N - 2) * 3 and quad N = 4 matches {0,1,2,0,2,3}.
+  const uint32_t auExpectedQuad[6] = {0u, 1u, 2u, 0u, 2u, 3u};
+  for (uint32_t uIdx = 0u; uIdx < 6u; ++uIdx)
+  {
+    REQUIRE(psy::ComputeCutoutFanVertexIndex(uIdx, 4u) == auExpectedQuad[uIdx]);
+  }
+  // N = 6 -> 4 triangles: (0,1,2), (0,2,3), (0,3,4), (0,4,5) = 12 indices.
+  const uint32_t auExpectedHex[12] = {0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u, 0u, 4u, 5u};
+  for (uint32_t uIdx = 0u; uIdx < 12u; ++uIdx)
+  {
+    REQUIRE(psy::ComputeCutoutFanVertexIndex(uIdx, 6u) == auExpectedHex[uIdx]);
+  }
+
+  // Verify CutoutUvToLocalCorner matches standard quad corners & works with pivot + roll + Flipbook Clamp.
+  REQUIRE(psy::CutoutUvToLocalCorner(core::math::Vec2(0.0f, 1.0f)).m_fX == Catch::Approx(-0.5f));
+  REQUIRE(psy::CutoutUvToLocalCorner(core::math::Vec2(0.0f, 1.0f)).m_fY == Catch::Approx(-0.5f));
+  REQUIRE(psy::CutoutUvToLocalCorner(core::math::Vec2(1.0f, 0.0f)).m_fX == Catch::Approx(0.5f));
+  REQUIRE(psy::CutoutUvToLocalCorner(core::math::Vec2(1.0f, 0.0f)).m_fY == Catch::Approx(0.5f));
+
+  // Build a 5-vertex pentagon cutout (9 indices) and submit via CPsyRenderPass.
+  const core::math::Vec2 av2Pentagon[5] = {
+      core::math::Vec2(0.5f, 0.05f),
+      core::math::Vec2(0.95f, 0.4f),
+      core::math::Vec2(0.75f, 0.95f),
+      core::math::Vec2(0.25f, 0.95f),
+      core::math::Vec2(0.05f, 0.4f)};
+  psy::SPsyCutoutPolygon oPentagon{};
+  REQUIRE(psy::ValidateAndBuildCutoutPolygon(av2Pentagon, 5u, oPentagon));
+  REQUIRE(oPentagon.GetVertexCount() == 5u);
+  REQUIRE(oPentagon.GetIndexCount() == 9u);
+
+  // Verify pivot + roll + Flipbook UV clamp on every fan vertex of the pentagon.
+  const psy::SPsyBillboardBasis oBasis = psy::ComputePsyBillboardBasis(
+      psy::EPsyBillboardMode::CameraFacing,
+      core::math::Vec3::Zero(),
+      core::math::Vec3::UnitY(),
+      core::math::Vec3::UnitX(),
+      core::math::Vec3::UnitY(),
+      core::math::Vec3(0.0f, 0.0f, 5.0f));
+  const core::math::Vec4 v4CellRect(0.25f, 0.5f, 0.25f, 0.25f); // 4x4 atlas cell
+  for (uint32_t uV = 0u; uV < oPentagon.GetIndexCount(); ++uV)
+  {
+    const uint32_t uPolyIdx = psy::ComputeCutoutFanVertexIndex(uV, oPentagon.GetVertexCount());
+    const core::math::Vec2 v2Uv = oPentagon.m_av2Vertices[uPolyIdx];
+    const core::math::Vec2 v2Corner = psy::CutoutUvToLocalCorner(v2Uv);
+    const core::math::Vec3 v3World = psy::ComputePsyBillboardVertexPosition(
+        core::math::Vec3(1.0f, 2.0f, 3.0f),
+        oBasis,
+        v2Corner,
+        core::math::Vec2(0.0f, -0.5f),
+        core::math::kPi * 0.25f,
+        2.0f,
+        3.0f);
+    REQUIRE(std::isfinite(v3World.m_fX));
+    REQUIRE(std::isfinite(v3World.m_fY));
+    REQUIRE(std::isfinite(v3World.m_fZ));
+
+    const core::math::Vec2 v2Clamped = psy::ClampFlipbookCellUv(v2Uv, v4CellRect, 128u, 128u);
+    REQUIRE(v2Clamped.m_fX >= 0.25f);
+    REQUIRE(v2Clamped.m_fX <= 0.50f);
+    REQUIRE(v2Clamped.m_fY >= 0.50f);
+    REQUIRE(v2Clamped.m_fY <= 0.75f);
+  }
+
+  // Verify CPsyRenderPass uploads SGpuParticleCutout[] to slot 1 and emits vertexCount = count * 9.
+  CSpyRenderDevice oDevice(true);
+  REQUIRE(oDevice.Initialize(render::WindowDesc{320, 240, "F6_03c_CutoutPass", false}));
+
+  psy::CPsyRenderPass oPass;
+  psy::SPsyRenderPassConfig oPassCfg{};
+  oPassCfg.m_uMaxParticlesPerFrame = 32u;
+  oPassCfg.m_uMaxBatchesPerFrame = 8u;
+  REQUIRE(oPass.Initialize(oDevice, render::Backend::Vulkan, oPassCfg));
+
+  REQUIRE(oDevice.BeginFrame(render::Color{0, 0, 0, 255}));
+  REQUIRE(oDevice.BeginScene3D(render::Color{0, 0, 0, 255}));
+  oDevice.ClearFrameCaptures();
+
+  oPass.BeginPass(psy::SPsyCameraViewDesc{});
+
+  psy::SGpuParticleRenderData aParticles[3]{};
+  for (uint32_t uIdx = 0u; uIdx < 3u; ++uIdx)
+  {
+    aParticles[uIdx].m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+    aParticles[uIdx].m_uAuxData0 = psy::PackPsyLightingWrapAux(0.75f); // Ensure low 16 bits preserved!
+  }
+
+  psy::SPsyDrawBatchDesc oCutoutBatch{};
+  oCutoutBatch.m_eBlendMode = psy::EPsyBlendMode::AlphaBlend;
+  oCutoutBatch.m_oCutout = oPentagon;
+  REQUIRE(oPass.SubmitBatch(aParticles, 3u, oCutoutBatch));
+
+  oPass.ExecuteTransparent(oDevice);
+  oDevice.EndScene3D();
+  oDevice.EndFrame();
+
+  // Slot 1 (kPsyCutoutStorageSlot) must have been bound with entry 0 = quad and entry 1 = pentagon.
+  REQUIRE(std::find(
+              oDevice.m_vctBoundStorageSlots.begin(),
+              oDevice.m_vctBoundStorageSlots.end(),
+              psy::kPsyCutoutStorageSlot) != oDevice.m_vctBoundStorageSlots.end());
+  REQUIRE(oDevice.m_vctLastUploadedCutouts.size() == 2u);
+  REQUIRE(oDevice.m_vctLastUploadedCutouts[0].m_uVertexCount == 4u);
+  REQUIRE(oDevice.m_vctLastUploadedCutouts[0].m_uIndexCount == 6u);
+  REQUIRE(oDevice.m_vctLastUploadedCutouts[1].m_uVertexCount == 5u);
+  REQUIRE(oDevice.m_vctLastUploadedCutouts[1].m_uIndexCount == 9u);
+
+  // Verify Draw call pulled 3 * 9 = 27 vertices and particle auxData0 preserved both Lit wrap & cutout index 1.
+  REQUIRE(oDevice.m_vctDraws.size() == 1u);
+  REQUIRE(oDevice.m_vctDraws[0].vertexCount == 27u);
+  REQUIRE(oDevice.m_vctPushConstants.size() == 1u);
+  REQUIRE(oDevice.m_vctPushConstants[0].m_uIndexCountPerSprite == 9u);
+  REQUIRE(oDevice.m_vctLastUploadedParticles.size() >= 3u);
+  for (uint32_t uIdx = 0u; uIdx < 3u; ++uIdx)
+  {
+    REQUIRE(psy::UnpackPsyCutoutIndexAux(oDevice.m_vctLastUploadedParticles[uIdx].m_uAuxData0) == 1u);
+    REQUIRE(psy::UnpackPsyLightingWrapAux(oDevice.m_vctLastUploadedParticles[uIdx].m_uAuxData0) ==
+            Catch::Approx(0.75f).margin(1e-3f));
+  }
+  REQUIRE(oPass.GetLastFrameStats().m_uActiveCutoutCount == 1u);
+
+  oPass.Shutdown(oDevice);
+  oDevice.Shutdown();
 }

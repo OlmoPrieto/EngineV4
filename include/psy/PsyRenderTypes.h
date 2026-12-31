@@ -6,6 +6,7 @@
 #include "core/math/Vec3.h"
 #include "core/math/Vec4.h"
 #include "psy/ParticleSystemAsset.h"
+#include "psy/PsyCutout.h"
 #include "psy/PsyTypes.h"
 #include "render/PbrTypes.h"
 #include "render/Types.h"
@@ -29,6 +30,11 @@ namespace psy
 //   Vulkan (GLSL): layout(std430, set = 0, binding = 0) readonly buffer ParticleRenderBuffer
 //   Metal  (MSL) : const device GpuParticleRenderData* pParticles [[buffer(1)]]
 inline constexpr uint32_t kPsyParticleStorageSlot = 0u;
+
+// Storage buffer binding slot for SGpuParticleCutout[] across backends (F6-03c):
+//   Vulkan (GLSL): layout(std430, set = 0, binding = 1) readonly buffer ParticleCutoutBuffer
+//   Metal  (MSL) : const device GpuParticleCutout* pCutouts [[buffer(2)]]
+inline constexpr uint32_t kPsyCutoutStorageSlot = 1u;
 
 // Default per-frame particle budget for CPsyRenderPass's persistently-mapped ring SSBO
 // (65536 * 80 bytes = 5 MiB per frame-in-flight region).
@@ -183,6 +189,44 @@ inline constexpr uint32_t kGpuParticleProcShapeMask = 0x7u << kGpuParticleProcSh
              : EPsyProceduralShape::None;
 }
 
+// Intra-set particle transparency sorting policy (F6-03c, PLAN_PSY.md §5.3).
+// - Auto        : Sorts back-to-front for AlphaBlend & PremultipliedAlpha; skips Opaque, AlphaTest & Additive.
+// - None        : Skips intra-set sorting (fastest path when order does not matter).
+// - BackToFront : Forces back-to-front intra-set sorting for any transparent blend mode (including Additive).
+enum class EPsySortMode : uint8_t
+{
+  Auto = 0u,
+  None = 1u,
+  BackToFront = 2u
+};
+
+[[nodiscard]] constexpr bool ShouldSortPsyParticles(
+    EPsyBlendMode _eBlendMode,
+    EPsySortMode _eSortMode) noexcept
+{
+  if (IsOpaquePsyBlendMode(_eBlendMode) || (_eSortMode == EPsySortMode::None))
+  {
+    return false;
+  }
+  if (_eSortMode == EPsySortMode::BackToFront)
+  {
+    return true;
+  }
+  // EPsySortMode::Auto: Additive is commutative (A + B == B + A), so skip intra-set sorting by default.
+  return (_eBlendMode == EPsyBlendMode::AlphaBlend) ||
+         (_eBlendMode == EPsyBlendMode::PremultipliedAlpha);
+}
+
+// Pre-allocated scratch element for zero-allocation intra-set sorting without mutating ChannelStore SoA.
+struct SPsySortKey
+{
+  float m_fDistSq = 0.0f;
+  uint32_t m_uSlotIndex = 0u;
+};
+
+static_assert(sizeof(SPsySortKey) == 8u, "SPsySortKey must be 8 bytes.");
+static_assert(std::is_trivially_copyable_v<SPsySortKey>, "SPsySortKey must be trivially copyable.");
+
 // Encodes lighting wrap factor in [0.0f, 1.0f] into the low 16 bits of m_uAuxData0 (1..65535; 0 = default 0.5f).
 [[nodiscard]] inline uint32_t PackPsyLightingWrapAux(float _fWrap) noexcept
 {
@@ -198,6 +242,72 @@ inline constexpr uint32_t kGpuParticleProcShapeMask = 0x7u << kGpuParticleProcSh
     return kPsyDefaultLightingWrap;
   }
   return static_cast<float>(uEncoded - 1u) / 65534.0f;
+}
+
+// Packs Lit wrap diffuse (low 16 bits) and Cutout table index (high 16 bits) into m_uAuxData0.
+[[nodiscard]] inline uint32_t PackPsyAuxData0(
+    bool _bLit,
+    float _fLightingWrap,
+    uint16_t _uCutoutIndex) noexcept
+{
+  const uint32_t uLow = _bLit ? (PackPsyLightingWrapAux(_fLightingWrap) & 0xFFFFu) : 0u;
+  return uLow | (static_cast<uint32_t>(_uCutoutIndex) << 16u);
+}
+
+[[nodiscard]] constexpr uint16_t UnpackPsyCutoutIndexAux(uint32_t _uAuxData0) noexcept
+{
+  return static_cast<uint16_t>((_uAuxData0 >> 16u) & 0xFFFFu);
+}
+
+// GPU cutout polygon table entry uploaded to kPsyCutoutStorageSlot (slot 1, 80 bytes = 5 x 16B blocks).
+// Strict 16-byte Vec4 blocks guarantee identical std430 (GLSL) and Metal MSL byte layout.
+// Entry 0 in the table is always the standard 4-vertex unit quad {(0,1), (1,1), (1,0), (0,0)}.
+struct alignas(16) SGpuParticleCutout
+{
+  // Blocks 0..3 (offset 0, 64B): Packed UV vertex pairs:
+  //   m_av4PackedUvs[k] = (v[2k].u, v[2k].v, v[2k+1].u, v[2k+1].v) for k = 0..3.
+  core::math::Vec4 m_av4PackedUvs[4]{};
+
+  // Block 4 (offset 64, 16B): Vertex count in [3..8], triangle-fan index count ((N - 2) * 3), padding.
+  uint32_t m_uVertexCount = kPsyDefaultCutoutQuadVertices;
+  uint32_t m_uIndexCount = kPsyQuadIndexCount;
+  uint32_t m_uReserved0 = 0u;
+  uint32_t m_uReserved1 = 0u;
+};
+
+static_assert(sizeof(SGpuParticleCutout) == 80u,
+              "SGpuParticleCutout must be exactly 80 bytes (5 x 16B blocks).");
+static_assert(alignof(SGpuParticleCutout) == 16u,
+              "SGpuParticleCutout must be 16-byte aligned.");
+static_assert(std::is_trivially_copyable_v<SGpuParticleCutout>,
+              "SGpuParticleCutout must be trivially copyable.");
+static_assert(std::is_standard_layout_v<SGpuParticleCutout>,
+              "SGpuParticleCutout must have standard layout.");
+static_assert(offsetof(SGpuParticleCutout, m_av4PackedUvs) == 0u);
+static_assert(offsetof(SGpuParticleCutout, m_uVertexCount) == 64u);
+static_assert(offsetof(SGpuParticleCutout, m_uIndexCount) == 68u);
+
+[[nodiscard]] inline SGpuParticleCutout MakeGpuParticleCutout(
+    const SPsyCutoutPolygon& _roPolygon) noexcept
+{
+  SGpuParticleCutout oGpu{};
+  const uint32_t uVertCount = _roPolygon.GetVertexCount();
+  oGpu.m_uVertexCount = uVertCount;
+  oGpu.m_uIndexCount = _roPolygon.GetIndexCount();
+  for (uint32_t uPair = 0u; uPair < 4u; ++uPair)
+  {
+    const uint32_t uIdx0 = uPair * 2u;
+    const uint32_t uIdx1 = uIdx0 + 1u;
+    const core::math::Vec2 v2A = (uIdx0 < uVertCount) ? _roPolygon.m_av2Vertices[uIdx0] : core::math::Vec2::Zero();
+    const core::math::Vec2 v2B = (uIdx1 < uVertCount) ? _roPolygon.m_av2Vertices[uIdx1] : core::math::Vec2::Zero();
+    oGpu.m_av4PackedUvs[uPair] = core::math::Vec4(v2A.m_fX, v2A.m_fY, v2B.m_fX, v2B.m_fY);
+  }
+  return oGpu;
+}
+
+[[nodiscard]] inline SGpuParticleCutout MakeDefaultQuadGpuCutout() noexcept
+{
+  return MakeGpuParticleCutout(SPsyCutoutPolygon::MakeDefaultQuad());
 }
 
 // -----------------------------------------------------------------------------
@@ -763,7 +873,7 @@ struct alignas(16) SPsySpriteRenderModuleDesc
   uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;
   uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;
 
-  // Offset 64 (16B): Pass routing, culling, soft-fade, billboard mode, procedural shape, Lit flag, flipbook grid.
+  // Offset 64 (16B): Pass routing, culling, soft-fade, billboard mode, procedural shape, Lit flag, sort mode, flipbook grid.
   EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;
   bool m_bDoubleSided = true;
   bool m_bEnableSoftParticles = false;
@@ -771,7 +881,7 @@ struct alignas(16) SPsySpriteRenderModuleDesc
   EPsyBillboardMode m_eBillboardMode = EPsyBillboardMode::CameraFacing;
   EPsyProceduralShape m_eProceduralShape = EPsyProceduralShape::None;
   bool m_bLit = false;
-  uint8_t m_uPad0 = 0u;
+  EPsySortMode m_eSortMode = EPsySortMode::Auto;
   uint32_t m_uFlipbookColumns = 1u;
   uint32_t m_uFlipbookRows = 1u;
 
@@ -784,13 +894,17 @@ struct alignas(16) SPsySpriteRenderModuleDesc
   core::math::Vec3 m_v3AlignmentAxis = core::math::Vec3(0.0f, 1.0f, 0.0f);
   float m_fProceduralParam0 = 0.5f;
 
-  // Offset 112 (16B): Procedural secondary param, Lit wrap diffuse factor, and reserved padding.
+  // Offset 112 (16B): Procedural secondary param, Lit wrap diffuse factor, and global transparency sort controls.
   float m_fProceduralParam1 = 1.0f;
   float m_fLightingWrap = kPsyDefaultLightingWrap;
-  uint32_t m_auReserved[2]{};
+  int32_t m_iSortPriority = 0;
+  float m_fSortBias = 0.0f;
 
   // Offset 128 (128B): Null-terminated normalized virtual texture path ("" when untextured / procedural white).
   char m_acTexturePath[kMaxPsyRenderTexturePathLength]{};
+
+  // Offset 256 (80B): Convex cutout polygon in normalized UV space [0, 1]^2 (default 4-vertex unit quad).
+  SPsyCutoutPolygon m_oCutout{};
 
   void SetTexturePath(std::string_view _svVirtualPath) noexcept
   {
@@ -829,8 +943,8 @@ struct alignas(16) SPsySpriteRenderModuleDesc
   }
 };
 
-static_assert(sizeof(SPsySpriteRenderModuleDesc) == 256u,
-              "SPsySpriteRenderModuleDesc must be 256 bytes (16 x 16B blocks).");
+static_assert(sizeof(SPsySpriteRenderModuleDesc) == 336u,
+              "SPsySpriteRenderModuleDesc must be 336 bytes (21 x 16B blocks).");
 static_assert(alignof(SPsySpriteRenderModuleDesc) == 16u,
               "SPsySpriteRenderModuleDesc must be 16-byte aligned.");
 static_assert(std::is_trivially_copyable_v<SPsySpriteRenderModuleDesc>,
@@ -854,6 +968,7 @@ static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bSrgbTexture) == 67u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eBillboardMode) == 68u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eProceduralShape) == 69u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_bLit) == 70u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_eSortMode) == 71u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_uFlipbookColumns) == 72u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_uFlipbookRows) == 76u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_v2Pivot) == 80u);
@@ -863,7 +978,10 @@ static_assert(offsetof(SPsySpriteRenderModuleDesc, m_v3AlignmentAxis) == 96u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fProceduralParam0) == 108u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fProceduralParam1) == 112u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fLightingWrap) == 116u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_iSortPriority) == 120u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_fSortBias) == 124u);
 static_assert(offsetof(SPsySpriteRenderModuleDesc, m_acTexturePath) == 128u);
+static_assert(offsetof(SPsySpriteRenderModuleDesc, m_oCutout) == 256u);
 
 // Packs visible live particles from _roStorage across _roActiveSpans (1 or 2 spans for OverwriteAndPop
 // and RingBufferFIFO, automatically skipping kParticleFlagHiddenDead interior slots) into _pOutBuffer
@@ -878,7 +996,26 @@ static_assert(offsetof(SPsySpriteRenderModuleDesc, m_acTexturePath) == 128u);
     const core::math::Mat4& _rm4WorldTransform,
     uint32_t _uResolvedBindlessTexIndex,
     SGpuParticleRenderData* _pOutBuffer,
-    uint32_t _uMaxOutParticles) noexcept;
+    uint32_t _uMaxOutParticles,
+    uint16_t _uCutoutIndex = 0u) noexcept;
+
+// Back-to-front sorted gather variant of PackPsySpriteParticles (F6-03c, PLAN_PSY.md §5.3).
+// Never reorders or mutates _roStorage's ChannelStore SoA: populates caller-owned pre-allocated
+// _pSortScratch with {distSq, slotIndex} pairs (no sqrt), sorts descending by distSq (deterministic
+// slotIndex tie-breaker, zero heap allocations), and gathers sorted particles into _pOutBuffer.
+[[nodiscard]] uint32_t PackPsySpriteParticlesSorted(
+    const SPsySpriteRenderModuleDesc& _roModuleDesc,
+    const CParticleStorage& _roStorage,
+    const SActiveSpans& _roActiveSpans,
+    ESimulationSpace _eEffectiveSimSpace,
+    const core::math::Mat4& _rm4WorldTransform,
+    const core::math::Vec3& _rv3CameraPos,
+    uint32_t _uResolvedBindlessTexIndex,
+    SPsySortKey* _pSortScratch,
+    uint32_t _uSortScratchCapacity,
+    SGpuParticleRenderData* _pOutBuffer,
+    uint32_t _uMaxOutParticles,
+    uint16_t _uCutoutIndex = 0u) noexcept;
 
 // ParticleRenderPackFn adapter compatible with SParticleRenderBinding (Tick Step 7 & CPsyRenderPass).
 // Expects _pRenderPayload to point to an SPsySpriteRenderModuleDesc.

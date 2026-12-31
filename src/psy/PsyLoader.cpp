@@ -1,5 +1,8 @@
 #include "psy/PsyLoader.h"
 
+#include "assets/AssetManager.h"
+#include "assets/TextureAsset.h"
+#include "psy/PsyCutout.h"
 #include "psy/PsyEmitter.h"
 
 #include <nlohmann/json.hpp>
@@ -979,10 +982,175 @@ void AddDiagnostic(
   return false;
 }
 
+[[nodiscard]] bool ParseCutoutVerticesArray(
+    const Json& _roArray,
+    std::string_view _svFieldPath,
+    SPsyCutoutPolygon& _roOutCutout,
+    SPsyLoadResult& _roResult)
+{
+  if (!_roArray.is_array())
+  {
+    AddDiagnostic(_roResult, _svFieldPath, "Cutout vertices must be an array of 3..8 [u, v] pairs.");
+    return false;
+  }
+
+  if ((_roArray.size() < kPsyMinCutoutVertices) || (_roArray.size() > kPsyMaxCutoutVertices))
+  {
+    AddDiagnostic(_roResult, _svFieldPath, "Cutout polygon must contain between 3 and 8 vertices.");
+    return false;
+  }
+
+  core::math::Vec2 av2Verts[kPsyMaxCutoutVertices]{};
+  for (size_t uIdx = 0u; uIdx < _roArray.size(); ++uIdx)
+  {
+    const std::string sVertPath = MakeIndexPath(_svFieldPath, uIdx);
+    const Json& roPair = _roArray[uIdx];
+    if (!roPair.is_array() || (roPair.size() != 2u))
+    {
+      AddDiagnostic(_roResult, sVertPath, "Each cutout vertex must be a [u, v] array of 2 numbers in [0, 1].");
+      return false;
+    }
+
+    float fU = 0.0f;
+    float fV = 0.0f;
+    if (!ReadFiniteFloat(roPair[0], MakeIndexPath(sVertPath, 0u), 0.0f, 1.0f, true, true, false, fU, _roResult) ||
+        !ReadFiniteFloat(roPair[1], MakeIndexPath(sVertPath, 1u), 0.0f, 1.0f, true, true, false, fV, _roResult))
+    {
+      return false;
+    }
+    av2Verts[uIdx] = core::math::Vec2(fU, fV);
+  }
+
+  std::string sValidateErr;
+  if (!ValidateAndBuildCutoutPolygon(
+          av2Verts,
+          static_cast<uint32_t>(_roArray.size()),
+          _roOutCutout,
+          &sValidateErr))
+  {
+    AddDiagnostic(_roResult, _svFieldPath, sValidateErr.empty() ? "Invalid cutout polygon." : sValidateErr);
+    return false;
+  }
+
+  return true;
+}
+
+[[nodiscard]] bool ParseCutoutSpec(
+    const Json& _roCutoutVal,
+    std::string_view _svFieldPath,
+    SPsyCutoutPolygon& _roOutCutout,
+    SPsyLoadResult& _roResult)
+{
+  if (_roCutoutVal.is_array())
+  {
+    return ParseCutoutVerticesArray(_roCutoutVal, _svFieldPath, _roOutCutout, _roResult);
+  }
+
+  if (!_roCutoutVal.is_object())
+  {
+    AddDiagnostic(
+        _roResult,
+        _svFieldPath,
+        "Field 'cutout' must be an array of 3..8 [u, v] vertices or a cutout configuration object.");
+    return false;
+  }
+
+  if (const auto itVerts = _roCutoutVal.find("vertices"); itVerts != _roCutoutVal.end())
+  {
+    return ParseCutoutVerticesArray(
+        *itVerts,
+        MakeFieldPath(_svFieldPath, "vertices"),
+        _roOutCutout,
+        _roResult);
+  }
+
+  std::string sMode = "Auto";
+  if (const auto itMode = _roCutoutVal.find("mode"); itMode != _roCutoutVal.end())
+  {
+    if (!itMode->is_string())
+    {
+      AddDiagnostic(_roResult, MakeFieldPath(_svFieldPath, "mode"), "Cutout 'mode' must be a string.");
+      return false;
+    }
+    sMode = itMode->get_ref<const std::string&>();
+  }
+
+  if ((sMode == "Quad") || (sMode == "None") || (sMode == "Off"))
+  {
+    _roOutCutout = SPsyCutoutPolygon::MakeDefaultQuad();
+    _roOutCutout.m_bAutoCutout = 0u;
+    return true;
+  }
+
+  if ((sMode != "Auto") && (sMode != "auto") && (sMode != "AlphaHull"))
+  {
+    AddDiagnostic(
+        _roResult,
+        MakeFieldPath(_svFieldPath, "mode"),
+        "Expected cutout mode 'Auto', 'AlphaHull', 'Quad', or explicit 'vertices'.");
+    return false;
+  }
+
+  SPsyCutoutPolygon oAuto = SPsyCutoutPolygon::MakeDefaultQuad();
+  oAuto.m_bAutoCutout = 1u;
+
+  if (const auto itThresh = _roCutoutVal.find("alphaThreshold"); itThresh != _roCutoutVal.end())
+  {
+    const std::string sThreshPath = MakeFieldPath(_svFieldPath, "alphaThreshold");
+    float fThresh = 0.0f;
+    if (!ReadFiniteFloat(*itThresh, sThreshPath, 0.0f, 255.0f, true, true, false, fThresh, _roResult))
+    {
+      return false;
+    }
+    if (itThresh->is_number_float() && (fThresh <= 1.0f))
+    {
+      oAuto.m_uAlphaThreshold = static_cast<uint8_t>(std::clamp(std::lround(fThresh * 255.0f), 0L, 254L));
+    }
+    else
+    {
+      oAuto.m_uAlphaThreshold = static_cast<uint8_t>(std::clamp(std::lround(fThresh), 0L, 254L));
+    }
+  }
+
+  uint32_t uMaxVerts = kPsyMaxCutoutVertices;
+  if (!ReadOptionalUInt32(
+          _roCutoutVal,
+          "maxVertices",
+          _svFieldPath,
+          kPsyMinCutoutVertices,
+          kPsyMaxCutoutVertices,
+          uMaxVerts,
+          _roResult))
+  {
+    return false;
+  }
+  oAuto.m_uMaxVertices = static_cast<uint8_t>(uMaxVerts);
+
+  float fMinSavings = kPsyDefaultCutoutMinAreaSavings;
+  if (!ReadOptionalFloat(
+          _roCutoutVal,
+          "minAreaSavings",
+          _svFieldPath,
+          0.0f,
+          0.99f,
+          true,
+          true,
+          false,
+          fMinSavings,
+          _roResult))
+  {
+    return false;
+  }
+  oAuto.m_fMinAreaSavings = fMinSavings;
+
+  _roOutCutout = oAuto;
+  return true;
+}
+
 [[nodiscard]] bool ParseModuleParams(
     const Json& _roParamsObj,
     std::string_view _svParamsPath,
-    std::vector<SPsyModuleParam>& _rvctOutParams,
+    SPsyModuleDesc& _roModDesc,
     SPsyLoadResult& _roResult)
 {
   if (!_roParamsObj.is_object())
@@ -994,14 +1162,33 @@ void AddDiagnostic(
   for (auto it = _roParamsObj.begin(); it != _roParamsObj.end(); ++it)
   {
     const std::string sParamPath = MakeFieldPath(_svParamsPath, it.key());
+    const Json& roVal = it.value();
+
+    // Handle structured "cutout" parameter directly on the module descriptor.
+    if (it.key() == "cutout")
+    {
+      if (!ParseCutoutSpec(roVal, sParamPath, _roModDesc.m_oCutout, _roResult))
+      {
+        return false;
+      }
+      _roModDesc.m_bHasCutoutConfig = true;
+      continue;
+    }
+
     SPsyModuleParam oParam{};
     oParam.m_sName = it.key();
 
-    const Json& roVal = it.value();
     if (roVal.is_boolean())
     {
-      oParam.m_v4Value = core::math::Vec4(roVal.get<bool>() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+      const bool bVal = roVal.get<bool>();
+      oParam.m_v4Value = core::math::Vec4(bVal ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
       oParam.m_uComponentCount = 1u;
+      if ((it.key() == "autoCutout") && bVal && !_roModDesc.m_bHasCutoutConfig)
+      {
+        _roModDesc.m_oCutout = SPsyCutoutPolygon::MakeDefaultQuad();
+        _roModDesc.m_oCutout.m_bAutoCutout = 1u;
+        _roModDesc.m_bHasCutoutConfig = true;
+      }
     }
     else if (roVal.is_string())
     {
@@ -1051,7 +1238,7 @@ void AddDiagnostic(
       return false;
     }
 
-    _rvctOutParams.push_back(std::move(oParam));
+    _roModDesc.m_vctParams.push_back(std::move(oParam));
   }
 
   return true;
@@ -1410,11 +1597,24 @@ void AddDiagnostic(
           if (!ParseModuleParams(
                   *itParams,
                   MakeFieldPath(sModPath, "params"),
-                  oModDesc.m_vctParams,
+                  oModDesc,
                   _roResult))
           {
             return false;
           }
+        }
+
+        if (const auto itCutout = roModObj.find("cutout"); itCutout != roModObj.end())
+        {
+          if (!ParseCutoutSpec(
+                  *itCutout,
+                  MakeFieldPath(sModPath, "cutout"),
+                  oModDesc.m_oCutout,
+                  _roResult))
+          {
+            return false;
+          }
+          oModDesc.m_bHasCutoutConfig = true;
         }
 
         oSetDesc.m_vctDeclarativeModules.push_back(std::move(oModDesc));
@@ -1847,6 +2047,12 @@ bool CPsyLoader::LoadFromJsonString(
     return FinishFailure();
   }
 
+  // Precalculate automatic alpha-mask particle cutouts (F6-03c) when an AssetManager is supplied.
+  if (_roOptions.m_pTextureAssetManager != nullptr)
+  {
+    (void)BakeAutoCutouts(oCandidate, *_roOptions.m_pTextureAssetManager);
+  }
+
   // Compile and bind recognized declarative modules (F6-02a) into the asset's payload arena.
   if (!BindDeclarativeModules(oCandidate))
   {
@@ -1867,6 +2073,130 @@ bool CPsyLoader::LoadFromJsonString(
     *_pOutResult = std::move(oResult);
   }
   return true;
+}
+
+SPsyCutoutPolygon CPsyLoader::ComputeCutoutFromTextureAsset(
+    const assets::TextureAsset& _roTexture,
+    const SPsyCutoutBuildConfig& _roConfig,
+    SPsyCutoutBuildResult* _pOutResult) noexcept
+{
+  if (!_roTexture.IsValid() ||
+      (_roTexture.m_ePixelFormat != assets::ETexturePixelFormat::RGBA8) ||
+      _roTexture.m_vctMipLevels.empty())
+  {
+    if (_pOutResult != nullptr)
+    {
+      _pOutResult->m_bSuccess = false;
+      _pOutResult->m_bUsedQuadFallback = true;
+      _pOutResult->m_fPolygonArea = 1.0f;
+      _pOutResult->m_sReason = "TextureAsset is invalid or not RGBA8; falling back to unit quad.";
+    }
+    return SPsyCutoutPolygon::MakeDefaultQuad();
+  }
+
+  const assets::TextureMipLevel& roBaseMip = _roTexture.m_vctMipLevels[0];
+  const size_t uExpectedBytes =
+      static_cast<size_t>(roBaseMip.m_uWidth) * static_cast<size_t>(roBaseMip.m_uHeight) * 4u;
+  if ((roBaseMip.m_uWidth == 0u) ||
+      (roBaseMip.m_uHeight == 0u) ||
+      (roBaseMip.m_vctRgba.size() < uExpectedBytes))
+  {
+    if (_pOutResult != nullptr)
+    {
+      _pOutResult->m_bSuccess = false;
+      _pOutResult->m_bUsedQuadFallback = true;
+      _pOutResult->m_fPolygonArea = 1.0f;
+      _pOutResult->m_sReason = "TextureAsset base mip RGBA8 buffer is incomplete; falling back to unit quad.";
+    }
+    return SPsyCutoutPolygon::MakeDefaultQuad();
+  }
+
+  return ComputeCutoutFromAlphaMask(
+      roBaseMip.m_vctRgba.data(),
+      roBaseMip.m_uWidth,
+      roBaseMip.m_uHeight,
+      _roConfig,
+      _pOutResult);
+}
+
+uint32_t CPsyLoader::BakeAutoCutouts(
+    CParticleSystemAsset& _roAsset,
+    const assets::CAssetManager& _roAssetManager) noexcept
+{
+  uint32_t uBakedCount = 0u;
+  const uint32_t uSetCount = _roAsset.GetSetCount();
+
+  for (uint32_t uSetIdx = 0u; uSetIdx < uSetCount; ++uSetIdx)
+  {
+    SParticleSetAssetDesc* pSet = _roAsset.GetMutableSet(uSetIdx);
+    if (pSet == nullptr)
+    {
+      continue;
+    }
+
+    for (SPsyModuleDesc& roMod : pSet->m_vctDeclarativeModules)
+    {
+      if ((roMod.m_eStage != EPsyModuleStage::Render) ||
+          ((roMod.m_sType != "Sprite") && (roMod.m_sType != "RenderSprite")))
+      {
+        continue;
+      }
+
+      if (!roMod.m_bHasCutoutConfig || (roMod.m_oCutout.m_bAutoCutout == 0u) || roMod.m_oCutout.IsCustom())
+      {
+        continue;
+      }
+
+      std::string_view svTexPath{};
+      for (const SPsyModuleParam& roParam : roMod.m_vctParams)
+      {
+        if (roParam.m_bIsString &&
+            ((roParam.m_sName == "texturePath") || (roParam.m_sName == "texture")))
+        {
+          svTexPath = roParam.m_sStringValue;
+          break;
+        }
+      }
+
+      if (svTexPath.empty())
+      {
+        continue;
+      }
+
+      const std::string sNormalized = assets::NormalizeAssetPath(svTexPath);
+      if (sNormalized.empty())
+      {
+        continue;
+      }
+
+      const assets::AssetID uTexId = assets::HashAssetPath(sNormalized);
+      const assets::AssetHandle<assets::TextureAsset> hTex =
+          _roAssetManager.FindHandle<assets::TextureAsset>(uTexId);
+      if (!hTex)
+      {
+        continue;
+      }
+
+      const assets::TextureAsset* pTex = _roAssetManager.Get<assets::TextureAsset>(hTex);
+      if (pTex == nullptr)
+      {
+        continue;
+      }
+
+      SPsyCutoutBuildConfig oCfg{};
+      oCfg.m_uAlphaThreshold = roMod.m_oCutout.m_uAlphaThreshold;
+      oCfg.m_uMaxVertices = roMod.m_oCutout.m_uMaxVertices;
+      oCfg.m_fMinAreaSavings = roMod.m_oCutout.m_fMinAreaSavings;
+
+      SPsyCutoutBuildResult oRes{};
+      SPsyCutoutPolygon oCutout = ComputeCutoutFromTextureAsset(*pTex, oCfg, &oRes);
+      oCutout.m_bAutoCutout = 1u;
+      roMod.m_oCutout = oCutout;
+      ++uBakedCount;
+    }
+  }
+
+  return uBakedCount;
 }
 
 } // namespace psy

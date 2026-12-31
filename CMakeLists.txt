@@ -228,6 +228,7 @@ add_library(engine_core STATIC
   src/psy/ParticleSystemPool.cpp
   src/psy/Pcg32.cpp
   src/psy/PsyClock.cpp
+  src/psy/PsyCutout.cpp
   src/psy/PsyEmitter.cpp
   src/psy/PsyExpression.cpp
   src/psy/PsyExpressionCompiler.cpp

@@ -106,6 +106,28 @@ void SetError(std::string* _pOutError, const std::string& _rsMessage)
   return std::clamp(_uCount, 3u, kPsyMaxCutoutIndexCount);
 }
 
+[[nodiscard]] float ComputeBatchCentroidDistSq(
+    const SGpuParticleRenderData* _pParticles,
+    uint32_t _uCount,
+    const core::math::Vec3& _rv3CameraPos) noexcept
+{
+  if ((_pParticles == nullptr) || (_uCount == 0u))
+  {
+    return 0.0f;
+  }
+  core::math::Vec3 v3Sum = core::math::Vec3::Zero();
+  for (uint32_t uIdx = 0u; uIdx < _uCount; ++uIdx)
+  {
+    const core::math::Vec4& rv4Pos = _pParticles[uIdx].m_v4PositionAndRoll;
+    v3Sum.m_fX += rv4Pos.m_fX;
+    v3Sum.m_fY += rv4Pos.m_fY;
+    v3Sum.m_fZ += rv4Pos.m_fZ;
+  }
+  const float fInvCount = 1.0f / static_cast<float>(_uCount);
+  const core::math::Vec3 v3Centroid = v3Sum * fInvCount;
+  return (v3Centroid - _rv3CameraPos).LengthSquared();
+}
+
 } // namespace
 
 bool CPsyRenderPass::Initialize(
@@ -181,6 +203,23 @@ bool CPsyRenderPass::Initialize(
     return false;
   }
 
+  // Persistently-mapped ring SSBO for F6-03c convex cutout polygon table (slot 1, 80B/entry).
+  // Sized for 2 aligned uploads per frame (Opaque + Transparent passes).
+  const uint32_t uCutoutPayloadBytes =
+      (m_oConfig.m_uMaxBatchesPerFrame + 1u) * static_cast<uint32_t>(sizeof(SGpuParticleCutout));
+  const uint32_t uAlignedCutoutBytes = AlignUpU32(uCutoutPayloadBytes, render::kRingMinAlignment);
+  render::BufferDesc oCutoutDesc{};
+  oCutoutDesc.size = uAlignedCutoutBytes * 2u;
+  oCutoutDesc.usage = render::BufferUsage::Storage;
+  oCutoutDesc.ring = true;
+  m_oCutoutRingBuffer = _roDevice.CreateBuffer(oCutoutDesc);
+  if (!m_oCutoutRingBuffer)
+  {
+    SetError(_pOutError, "CPsyRenderPass failed to allocate persistently-mapped cutout ring SSBO.");
+    Shutdown(_roDevice);
+    return false;
+  }
+
   // Persistently-mapped ring SSBO for F3-02 global scene lighting (slot 2, 1 directional + 64 point lights).
   // Sized for 2 aligned slots per frame so Opaque and Transparent passes never collide in the same frame.
   const uint32_t uAlignedLightBytes =
@@ -206,11 +245,15 @@ bool CPsyRenderPass::Initialize(
     return false;
   }
 
-  // Pre-reserve CPU staging buffers once so per-frame Submit/Execute performs zero heap allocations.
+  // Pre-reserve CPU staging & scratch buffers once so per-frame Submit/Sort/Execute performs zero heap allocations.
   m_vctOpaqueParticles.reserve(m_oConfig.m_uMaxParticlesPerFrame);
   m_vctTransparentParticles.reserve(m_oConfig.m_uMaxParticlesPerFrame);
   m_vctOpaqueBatches.reserve(m_oConfig.m_uMaxBatchesPerFrame);
   m_vctTransparentBatches.reserve(m_oConfig.m_uMaxBatchesPerFrame);
+  m_vctFrameCutouts.reserve(m_oConfig.m_uMaxBatchesPerFrame + 1u);
+  m_vctSortScratch.reserve(m_oConfig.m_uMaxParticlesPerFrame);
+  m_vctFrameCutouts.push_back(MakeDefaultQuadGpuCutout());
+  m_uNextSubmitOrder = 0u;
 
   m_oFrameAccumStats = {};
   m_oLastFrameStats = {};
@@ -249,6 +292,11 @@ void CPsyRenderPass::Shutdown(render::IRenderDevice& _roDevice)
     _roDevice.DestroyBuffer(m_oLightBuffer);
     m_oLightBuffer = {};
   }
+  if (m_oCutoutRingBuffer)
+  {
+    _roDevice.DestroyBuffer(m_oCutoutRingBuffer);
+    m_oCutoutRingBuffer = {};
+  }
   if (m_oParticleRingBuffer)
   {
     _roDevice.DestroyBuffer(m_oParticleRingBuffer);
@@ -266,6 +314,9 @@ void CPsyRenderPass::Shutdown(render::IRenderDevice& _roDevice)
   m_vctTransparentParticles.clear();
   m_vctOpaqueBatches.clear();
   m_vctTransparentBatches.clear();
+  m_vctFrameCutouts.clear();
+  m_vctSortScratch.clear();
+  m_uNextSubmitOrder = 0u;
   m_oFrameAccumStats = {};
   m_oLastFrameStats = {};
   m_bInitialized = false;
@@ -317,7 +368,30 @@ void CPsyRenderPass::BeginPass(const SPsyCameraViewDesc& _roCameraView) noexcept
   m_vctTransparentParticles.clear();
   m_vctOpaqueBatches.clear();
   m_vctTransparentBatches.clear();
+  m_vctSortScratch.clear();
+  m_vctFrameCutouts.clear();
+  if (m_vctFrameCutouts.capacity() > 0u)
+  {
+    m_vctFrameCutouts.push_back(MakeDefaultQuadGpuCutout());
+  }
+  m_uNextSubmitOrder = 0u;
   m_oFrameAccumStats = {};
+}
+
+uint16_t CPsyRenderPass::RegisterFrameCutout(const SPsyCutoutPolygon& _roCutout) noexcept
+{
+  if (!_roCutout.IsCustom())
+  {
+    return 0u;
+  }
+  if ((m_vctFrameCutouts.size() >= m_vctFrameCutouts.capacity()) ||
+      (m_vctFrameCutouts.size() >= 65535u))
+  {
+    return 0u;
+  }
+  const uint16_t uIndex = static_cast<uint16_t>(m_vctFrameCutouts.size());
+  m_vctFrameCutouts.push_back(MakeGpuParticleCutout(_roCutout));
+  return uIndex;
 }
 
 uint32_t CPsyRenderPass::SubmitInstance(
@@ -417,18 +491,44 @@ uint32_t CPsyRenderPass::SubmitInstance(
         continue;
       }
 
+      const uint16_t uCutoutIndex = RegisterFrameCutout(pSpriteDesc->m_oCutout);
+      const bool bSortIntraSet = ShouldSortPsyParticles(pSpriteDesc->m_eBlendMode, pSpriteDesc->m_eSortMode);
+
       const uint32_t uStartOffset = static_cast<uint32_t>(rvctTargetParticles.size());
       rvctTargetParticles.resize(uStartOffset + uCanWrite);
 
-      const uint32_t uWritten = PackPsySpriteParticles(
-          *pSpriteDesc,
-          pSetState->m_oStorage,
-          oSpans,
-          eSimSpace,
-          rm4World,
-          uBindlessTexIdx,
-          rvctTargetParticles.data() + uStartOffset,
-          uCanWrite);
+      uint32_t uWritten = 0u;
+      if (bSortIntraSet && (m_vctSortScratch.capacity() >= uCanWrite))
+      {
+        m_vctSortScratch.resize(uCanWrite);
+        uWritten = PackPsySpriteParticlesSorted(
+            *pSpriteDesc,
+            pSetState->m_oStorage,
+            oSpans,
+            eSimSpace,
+            rm4World,
+            m_oCameraView.m_v3CameraPos,
+            uBindlessTexIdx,
+            m_vctSortScratch.data(),
+            uCanWrite,
+            rvctTargetParticles.data() + uStartOffset,
+            uCanWrite,
+            uCutoutIndex);
+        m_oFrameAccumStats.m_uSortedParticleCount += uWritten;
+      }
+      else
+      {
+        uWritten = PackPsySpriteParticles(
+            *pSpriteDesc,
+            pSetState->m_oStorage,
+            oSpans,
+            eSimSpace,
+            rm4World,
+            uBindlessTexIdx,
+            rvctTargetParticles.data() + uStartOffset,
+            uCanWrite,
+            uCutoutIndex);
+      }
 
       rvctTargetParticles.resize(uStartOffset + uWritten);
 
@@ -442,9 +542,21 @@ uint32_t CPsyRenderPass::SubmitInstance(
         SPendingBatch oBatch{};
         oBatch.m_uParticleOffset = uStartOffset;
         oBatch.m_uParticleCount = uWritten;
-        oBatch.m_uIndexCountPerSprite = ClampIndexCountPerSprite(pSpriteDesc->m_uIndexCountPerSprite);
+        oBatch.m_uIndexCountPerSprite =
+            (uCutoutIndex != 0u)
+                ? pSpriteDesc->m_oCutout.GetIndexCount()
+                : ClampIndexCountPerSprite(pSpriteDesc->m_uIndexCountPerSprite);
         oBatch.m_uTextureBindlessIndex = uBindlessTexIdx;
         oBatch.m_fAlphaCutoff = pSpriteDesc->m_fAlphaCutoff;
+        oBatch.m_fDistanceSq = bIsOpaque
+                                   ? 0.0f
+                                   : ComputeBatchCentroidDistSq(
+                                         rvctTargetParticles.data() + uStartOffset,
+                                         uWritten,
+                                         m_oCameraView.m_v3CameraPos);
+        oBatch.m_fSortBias = pSpriteDesc->m_fSortBias;
+        oBatch.m_iSortPriority = pSpriteDesc->m_iSortPriority;
+        oBatch.m_uSubmitOrder = m_uNextSubmitOrder++;
         oBatch.m_eBlendMode = pSpriteDesc->m_eBlendMode;
         oBatch.m_bDoubleSided = pSpriteDesc->m_bDoubleSided;
         oBatch.m_bSoftParticles = pSpriteDesc->IsSoftParticlesActive() && m_oConfig.m_bEnableSoftParticles;
@@ -523,22 +635,80 @@ bool CPsyRenderPass::SubmitBatch(
     m_oFrameAccumStats.m_uDroppedParticleCount += (_uParticleCount - uWriteCount);
   }
 
+  const uint16_t uCutoutIndex = RegisterFrameCutout(_roBatchDesc.m_oCutout);
+  const bool bSortIntraSet = ShouldSortPsyParticles(_roBatchDesc.m_eBlendMode, _roBatchDesc.m_eSortMode);
+
   const uint32_t uStartOffset = static_cast<uint32_t>(rvctTargetParticles.size());
   rvctTargetParticles.resize(uStartOffset + uWriteCount);
-  std::memcpy(
-      rvctTargetParticles.data() + uStartOffset,
-      _pParticles,
-      static_cast<size_t>(uWriteCount) * sizeof(SGpuParticleRenderData));
+  SGpuParticleRenderData* pDst = rvctTargetParticles.data() + uStartOffset;
+
+  if (bSortIntraSet && (m_vctSortScratch.capacity() >= uWriteCount))
+  {
+    m_vctSortScratch.resize(uWriteCount);
+    for (uint32_t uIdx = 0u; uIdx < uWriteCount; ++uIdx)
+    {
+      const core::math::Vec4& rv4Pos = _pParticles[uIdx].m_v4PositionAndRoll;
+      const core::math::Vec3 v3Delta(
+          rv4Pos.m_fX - m_oCameraView.m_v3CameraPos.m_fX,
+          rv4Pos.m_fY - m_oCameraView.m_v3CameraPos.m_fY,
+          rv4Pos.m_fZ - m_oCameraView.m_v3CameraPos.m_fZ);
+      m_vctSortScratch[uIdx] = SPsySortKey{v3Delta.LengthSquared(), uIdx};
+    }
+    std::sort(
+        m_vctSortScratch.begin(),
+        m_vctSortScratch.begin() + static_cast<std::ptrdiff_t>(uWriteCount),
+        [](const SPsySortKey& _roA, const SPsySortKey& _roB) noexcept {
+          if (_roA.m_fDistSq != _roB.m_fDistSq)
+          {
+            return _roA.m_fDistSq > _roB.m_fDistSq;
+          }
+          return _roA.m_uSlotIndex < _roB.m_uSlotIndex;
+        });
+    for (uint32_t uIdx = 0u; uIdx < uWriteCount; ++uIdx)
+    {
+      pDst[uIdx] = _pParticles[m_vctSortScratch[uIdx].m_uSlotIndex];
+      if (uCutoutIndex != 0u)
+      {
+        pDst[uIdx].m_uAuxData0 =
+            (pDst[uIdx].m_uAuxData0 & 0xFFFFu) | (static_cast<uint32_t>(uCutoutIndex) << 16u);
+      }
+    }
+    m_oFrameAccumStats.m_uSortedParticleCount += uWriteCount;
+  }
+  else
+  {
+    std::memcpy(
+        pDst,
+        _pParticles,
+        static_cast<size_t>(uWriteCount) * sizeof(SGpuParticleRenderData));
+    if (uCutoutIndex != 0u)
+    {
+      for (uint32_t uIdx = 0u; uIdx < uWriteCount; ++uIdx)
+      {
+        pDst[uIdx].m_uAuxData0 =
+            (pDst[uIdx].m_uAuxData0 & 0xFFFFu) | (static_cast<uint32_t>(uCutoutIndex) << 16u);
+      }
+    }
+  }
 
   SPendingBatch oBatch{};
   oBatch.m_uParticleOffset = uStartOffset;
   oBatch.m_uParticleCount = uWriteCount;
-  oBatch.m_uIndexCountPerSprite = ClampIndexCountPerSprite(_roBatchDesc.m_uIndexCountPerSprite);
+  oBatch.m_uIndexCountPerSprite =
+      (uCutoutIndex != 0u)
+          ? _roBatchDesc.m_oCutout.GetIndexCount()
+          : ClampIndexCountPerSprite(_roBatchDesc.m_uIndexCountPerSprite);
   oBatch.m_uTextureBindlessIndex =
       (_roBatchDesc.m_uTextureBindlessIndex != render::kInvalidBindlessIndex)
           ? _roBatchDesc.m_uTextureBindlessIndex
           : m_oFallbackWhite.bindlessIndex;
   oBatch.m_fAlphaCutoff = _roBatchDesc.m_fAlphaCutoff;
+  oBatch.m_fDistanceSq = bIsOpaque
+                             ? 0.0f
+                             : ComputeBatchCentroidDistSq(pDst, uWriteCount, m_oCameraView.m_v3CameraPos);
+  oBatch.m_fSortBias = _roBatchDesc.m_fSortBias;
+  oBatch.m_iSortPriority = _roBatchDesc.m_iSortPriority;
+  oBatch.m_uSubmitOrder = m_uNextSubmitOrder++;
   oBatch.m_eBlendMode = _roBatchDesc.m_eBlendMode;
   oBatch.m_bDoubleSided = _roBatchDesc.m_bDoubleSided;
   oBatch.m_bSoftParticles =
@@ -706,6 +876,33 @@ void CPsyRenderPass::ExecuteTransparent(
     render::IRenderDevice& _roDevice,
     render::Texture _oSampledDepthTexture)
 {
+  // Global level transparency sort (F6-03c, PLAN_PSY.md §5.3):
+  // Sort transparent batches in-place (zero heap allocations):
+  //   1. m_iSortPriority ascending (lower priority layers draw first, higher draw on top)
+  //   2. (m_fDistanceSq + m_fSortBias) descending (back-to-front by squared distance, no sqrt)
+  //   3. m_uSubmitOrder ascending (deterministic tie-breaker)
+  if (m_vctTransparentBatches.size() > 1u)
+  {
+    std::sort(
+        m_vctTransparentBatches.begin(),
+        m_vctTransparentBatches.end(),
+        [](const SPendingBatch& _roA, const SPendingBatch& _roB) noexcept {
+          if (_roA.m_iSortPriority != _roB.m_iSortPriority)
+          {
+            return _roA.m_iSortPriority < _roB.m_iSortPriority;
+          }
+          const float fEffA = _roA.m_fDistanceSq + _roA.m_fSortBias;
+          const float fEffB = _roB.m_fDistanceSq + _roB.m_fSortBias;
+          if (fEffA != fEffB)
+          {
+            return fEffA > fEffB;
+          }
+          return _roA.m_uSubmitOrder < _roB.m_uSubmitOrder;
+        });
+  }
+  m_oFrameAccumStats.m_uSortedTransparentBatchCount =
+      static_cast<uint32_t>(m_vctTransparentBatches.size());
+
   uint32_t uDepthBindlessIdx = render::kInvalidBindlessIndex;
   if (m_oConfig.m_bEnableSoftParticles && _oSampledDepthTexture)
   {
@@ -814,6 +1011,25 @@ void CPsyRenderPass::ExecuteBatchList(
       kPsyParticleStorageSlot,
       render::BufferRange{oRingAlloc.buffer, oRingAlloc.offset, oRingAlloc.size});
   m_oFrameAccumStats.m_uRingBytesUploaded += uUploadBytes;
+
+  // Upload & bind F6-03c convex cutout polygon table SSBO at slot 1 (kPsyCutoutStorageSlot).
+  // Entry 0 is always the default 4-vertex unit quad.
+  if (m_oCutoutRingBuffer && !m_vctFrameCutouts.empty())
+  {
+    const uint32_t uCutoutBytes =
+        static_cast<uint32_t>(m_vctFrameCutouts.size() * sizeof(SGpuParticleCutout));
+    const render::RingAllocation oCutoutAlloc =
+        _roDevice.RingAllocate(m_oCutoutRingBuffer, uCutoutBytes, 16u);
+    if (oCutoutAlloc)
+    {
+      std::memcpy(oCutoutAlloc.pData, m_vctFrameCutouts.data(), uCutoutBytes);
+      _roDevice.BindStorageBuffer(
+          kPsyCutoutStorageSlot,
+          render::BufferRange{oCutoutAlloc.buffer, oCutoutAlloc.offset, oCutoutAlloc.size});
+      m_oFrameAccumStats.m_uActiveCutoutCount =
+          (m_vctFrameCutouts.size() > 1u) ? static_cast<uint32_t>(m_vctFrameCutouts.size() - 1u) : 0u;
+    }
+  }
 
   // Bind F3-02 global light scene SSBO at slot 2 (kPbrLightStorageSlot) for optional Lit particles.
   if (m_bHasExternalLightRange && static_cast<bool>(m_oExternalLightRange.buffer))
