@@ -344,6 +344,13 @@ else()
 endif()
 
 # ------------------------------------------------------------------------------
+# Game Projects (isolated targets linking against engine_core)
+# ------------------------------------------------------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/games/template_game/CMakeLists.txt")
+  add_subdirectory(games/template_game)
+endif()
+
+# ------------------------------------------------------------------------------
 # Unit Tests (Catch2 from local submodule)
 # ------------------------------------------------------------------------------
 if(ENGINE_BUILD_TESTS)
@@ -492,6 +499,9 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_game_app         F7_05a_GameApp_tests         tests/game/test_game_app.cpp)
   # Scene Manager tests (F7-05b)
   engine_add_test(test_scene_manager    F7_05b_SceneManager_tests    tests/game/test_scene_manager.cpp)
+  # Multi-root AssetManager & Template Game integration tests (F7-05c)
+  engine_add_test(test_template_game    F7_05c_TemplateGame_tests    tests/game/test_template_game.cpp)
+  target_link_libraries(test_template_game PRIVATE template_game_lib)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)

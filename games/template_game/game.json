@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "gameId": "template_game",
+  "gameTitle": "EngineV4 Template Game",
+  "gameVersion": "0.1.0",
+  "saveDataVersion": 1,
+  "bootScene": "boot_scene",
+  "defaultBindingsPath": "config/default_bindings.json",
+  "defaultUiFontPath": "",
+  "engineAssetsRoot": "../../assets",
+  "gameAssetsRoot": "game_assets",
+  "window": {
+    "title": "EngineV4 Template Game",
+    "width": 1280,
+    "height": 720,
+    "targetFps": 60,
+    "fixedTimestepSeconds": 0.016666668,
+    "vsync": true,
+    "resizable": true,
+    "fullscreen": false,
+    "graphicsPreset": "Medium"
+  },
+  "scenes": [
+    {
+      "id": "boot_scene",
+      "path": "scenes/boot_scene.scene",
+      "displayName": "Main Menu & Boot",
+      "preloadAssets": [
+        "materials/default_white.mat",
+        "prefabs/player_drone.prefab",
+        "audio/ui_confirm.wav"
+      ]
+    },
+    {
+      "id": "arena_scene",
+      "path": "scenes/arena_scene.scene",
+      "displayName": "Gameplay Arena",
+      "preloadAssets": [
+        "materials/copper.mat",
+        "prefabs/player_drone.prefab",
+        "audio/portal_warp.wav"
+      ]
+    }
+  ]
+}

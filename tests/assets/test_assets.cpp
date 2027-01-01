@@ -216,16 +216,16 @@ TEST_CASE("F1-03 AssetID path normalization, hashing, and handle traits", "[asse
 
 TEST_CASE("F1-03 Modular extension loader registration for gltf/glb, fbx, obj, mat, psy", "[assets][loaders]")
 {
-  assets::CAssetManager oManager;
-  oManager.SetAssetRoot("D:\\GameData\\Assets\\");
-  REQUIRE(std::string(oManager.GetAssetRoot()) == "D:/GameData/Assets");
-  REQUIRE(oManager.ResolvePath("./Meshes\\Cube.OBJ") == "D:/GameData/Assets/meshes/cube.obj");
-
   LoaderCounters oGltfCounters{};
   LoaderCounters oFbxCounters{};
   LoaderCounters oObjCounters{};
   LoaderCounters oMatCounters{};
   LoaderCounters oPsyCounters{};
+
+  assets::CAssetManager oManager;
+  oManager.SetAssetRoot("D:\\GameData\\Assets\\");
+  REQUIRE(std::string(oManager.GetAssetRoot()) == "D:/GameData/Assets");
+  REQUIRE(oManager.ResolvePath("./Meshes\\Cube.OBJ") == "D:/GameData/Assets/meshes/cube.obj");
 
   // Invalid registrations must fail safely.
   REQUIRE_FALSE(oManager.RegisterLoader<MockMeshAsset>(".gltf", nullptr));

@@ -1,0 +1,81 @@
+{
+  "entities": [
+    {
+      "components": {
+        "AudioListener": {
+          "active": true,
+          "masterVolume": 1.0
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 2.0, 6.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 0,
+      "name": "BootCameraListener"
+    },
+    {
+      "components": {
+        "Light": {
+          "castShadows": true,
+          "color": [1.0, 0.98, 0.94],
+          "enabled": true,
+          "intensity": 3.0,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-0.35, 0.25, 0.0, 0.90],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 1,
+      "name": "SunLight"
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "castShadows": false,
+          "layerMask": 4294967295,
+          "materialPath": "materials/default_white.mat",
+          "receiveShadows": true,
+          "visible": true
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [12.0, 1.0, 12.0]
+        }
+      },
+      "id": 2,
+      "name": "BootStageFloor"
+    },
+    {
+      "components": {
+        "Light": {
+          "castShadows": false,
+          "color": [0.2, 0.85, 1.0],
+          "enabled": true,
+          "intensity": 6.0,
+          "range": 8.0,
+          "type": "point"
+        },
+        "Transform": {
+          "parent": null,
+          "position": [4.5, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 3,
+      "name": "ArenaPortalBeacon"
+    }
+  ],
+  "name": "boot_scene",
+  "version": 1
+}

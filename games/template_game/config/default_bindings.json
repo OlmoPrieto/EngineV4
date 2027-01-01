@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "contexts": [
+    {
+      "name": "Gameplay",
+      "bindings": [
+        {
+          "action": "Move",
+          "source": "KeyComposite2D",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["W", "S", "A", "D"]
+        },
+        {
+          "action": "Move",
+          "source": "GamepadStick2D",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "axisX": "LeftX",
+          "axisY": "LeftY",
+          "gamepadIndex": 255
+        },
+        {
+          "action": "Jump",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Space"]
+        },
+        {
+          "action": "Jump",
+          "source": "GamepadButton",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "gamepadButton": "South",
+          "gamepadIndex": 255
+        },
+        {
+          "action": "Fire",
+          "source": "MouseButton",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "mouseButton": "Left"
+        },
+        {
+          "action": "Interact",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["E"]
+        },
+        {
+          "action": "Interact",
+          "source": "GamepadButton",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "gamepadButton": "West",
+          "gamepadIndex": 255
+        },
+        {
+          "action": "Pause",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Escape"]
+        }
+      ]
+    },
+    {
+      "name": "Menu",
+      "bindings": [
+        {
+          "action": "UiNavigate",
+          "source": "KeyComposite2D",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Up", "Down", "Left", "Right"]
+        },
+        {
+          "action": "UiConfirm",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Enter"]
+        },
+        {
+          "action": "UiConfirm",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Space"]
+        },
+        {
+          "action": "UiConfirm",
+          "source": "GamepadButton",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "gamepadButton": "South",
+          "gamepadIndex": 255
+        },
+        {
+          "action": "UiCancel",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Escape"]
+        }
+      ]
+    },
+    {
+      "name": "Paused",
+      "bindings": [
+        {
+          "action": "UiConfirm",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Enter"]
+        },
+        {
+          "action": "UiCancel",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Escape"]
+        },
+        {
+          "action": "Pause",
+          "source": "Key",
+          "consumeInput": true,
+          "digitalPressThreshold": 0.5,
+          "keys": ["Escape"]
+        }
+      ]
+    }
+  ]
+}

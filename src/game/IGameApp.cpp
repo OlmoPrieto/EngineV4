@@ -145,13 +145,23 @@ bool CGameAppHost::InitializeStandalone(
         m_oConfig.m_sProjectRootDirectory,
         m_oManifest.m_sEngineAssetsRoot);
 
-    if (!m_oManifest.m_sGameAssetsRoot.empty() && DirectoryExistsNoThrow(oGameAssetsPath))
+    const bool bHasGameAssets =
+        !m_oManifest.m_sGameAssetsRoot.empty() && DirectoryExistsNoThrow(oGameAssetsPath);
+    const bool bHasEngineAssets =
+        !m_oManifest.m_sEngineAssetsRoot.empty() && DirectoryExistsNoThrow(oEngineAssetsPath);
+
+    if (bHasGameAssets)
     {
       m_oRuntimeContext.m_pAssetManager->SetAssetRoot(oGameAssetsPath.string());
+      m_oRuntimeContext.m_pAssetManager->AddSearchRoot(oGameAssetsPath.string(), true);
     }
-    else if (!m_oManifest.m_sEngineAssetsRoot.empty() && DirectoryExistsNoThrow(oEngineAssetsPath))
+    if (bHasEngineAssets)
     {
-      m_oRuntimeContext.m_pAssetManager->SetAssetRoot(oEngineAssetsPath.string());
+      if (!bHasGameAssets)
+      {
+        m_oRuntimeContext.m_pAssetManager->SetAssetRoot(oEngineAssetsPath.string());
+      }
+      m_oRuntimeContext.m_pAssetManager->AddSearchRoot(oEngineAssetsPath.string(), false);
     }
   }
 

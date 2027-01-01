@@ -1,7 +1,59 @@
 #include "assets/AssetManager.h"
 
+#include <algorithm>
+#include <filesystem>
+#include <system_error>
+
 namespace assets
 {
+
+namespace
+{
+
+[[nodiscard]] std::string NormalizeRootPath(std::string_view _svRootPath)
+{
+  std::string sNormalized(_svRootPath.begin(), _svRootPath.end());
+  for (char& rCh : sNormalized)
+  {
+    if (rCh == '\\')
+    {
+      rCh = '/';
+    }
+  }
+
+  while (sNormalized.size() > 1u && sNormalized.back() == '/')
+  {
+    sNormalized.pop_back();
+  }
+
+  return sNormalized;
+}
+
+[[nodiscard]] std::string JoinRootAndPath(std::string_view _svRoot, std::string_view _svNormalizedVirtualPath)
+{
+  if (_svRoot.empty())
+  {
+    return std::string(_svNormalizedVirtualPath);
+  }
+
+  std::string sResolved;
+  sResolved.reserve(_svRoot.size() + 1u + _svNormalizedVirtualPath.size());
+  sResolved.append(_svRoot);
+  if (_svRoot.back() != '/')
+  {
+    sResolved.push_back('/');
+  }
+  sResolved.append(_svNormalizedVirtualPath);
+  return sResolved;
+}
+
+[[nodiscard]] bool PathExistsNoThrow(const std::string& _rsPath) noexcept
+{
+  std::error_code oEc;
+  return std::filesystem::exists(std::filesystem::path(_rsPath), oEc) && !oEc;
+}
+
+} // namespace
 
 CAssetManager::~CAssetManager() noexcept
 {
@@ -16,6 +68,7 @@ CAssetManager::CAssetManager(CAssetManager&& _oOther) noexcept
   _oOther.WaitForAsyncLoads();
 
   m_sAssetRoot = std::move(_oOther.m_sAssetRoot);
+  m_vctSearchRoots = std::move(_oOther.m_vctSearchRoots);
   m_pJobSystem = _oOther.m_pJobSystem;
   {
     std::lock_guard<std::mutex> oLock(_oOther.m_oUploadMutex);
@@ -26,6 +79,7 @@ CAssetManager::CAssetManager(CAssetManager&& _oOther) noexcept
   m_dctExtensionLoaders = std::move(_oOther.m_dctExtensionLoaders);
   m_dctIdToRecord = std::move(_oOther.m_dctIdToRecord);
 
+  _oOther.m_vctSearchRoots.clear();
   _oOther.m_pJobSystem = nullptr;
   _oOther.m_vctStorages.clear();
   _oOther.m_dctExtensionLoaders.clear();
@@ -44,6 +98,7 @@ CAssetManager& CAssetManager::operator=(CAssetManager&& _oOther) noexcept
     _oOther.WaitForAsyncLoads();
 
     m_sAssetRoot = std::move(_oOther.m_sAssetRoot);
+    m_vctSearchRoots = std::move(_oOther.m_vctSearchRoots);
     m_pJobSystem = _oOther.m_pJobSystem;
     {
       std::lock_guard<std::mutex> oLock(_oOther.m_oUploadMutex);
@@ -54,6 +109,7 @@ CAssetManager& CAssetManager::operator=(CAssetManager&& _oOther) noexcept
     m_dctExtensionLoaders = std::move(_oOther.m_dctExtensionLoaders);
     m_dctIdToRecord = std::move(_oOther.m_dctIdToRecord);
 
+    _oOther.m_vctSearchRoots.clear();
     _oOther.m_pJobSystem = nullptr;
     _oOther.m_vctStorages.clear();
     _oOther.m_dctExtensionLoaders.clear();
@@ -64,24 +120,64 @@ CAssetManager& CAssetManager::operator=(CAssetManager&& _oOther) noexcept
 
 void CAssetManager::SetAssetRoot(std::string_view _sRootPath)
 {
-  m_sAssetRoot.assign(_sRootPath.begin(), _sRootPath.end());
-  for (char& rCh : m_sAssetRoot)
-  {
-    if (rCh == '\\')
-    {
-      rCh = '/';
-    }
-  }
-
-  while (!m_sAssetRoot.empty() && m_sAssetRoot.back() == '/')
-  {
-    m_sAssetRoot.pop_back();
-  }
+  m_sAssetRoot = NormalizeRootPath(_sRootPath);
 }
 
 std::string_view CAssetManager::GetAssetRoot() const noexcept
 {
   return m_sAssetRoot;
+}
+
+void CAssetManager::AddSearchRoot(std::string_view _svRootPath, bool _bHighPriority)
+{
+  std::string sNormalized = NormalizeRootPath(_svRootPath);
+  if (sNormalized.empty())
+  {
+    return;
+  }
+
+  const auto itExisting = std::find(m_vctSearchRoots.begin(), m_vctSearchRoots.end(), sNormalized);
+  if (itExisting != m_vctSearchRoots.end())
+  {
+    if (_bHighPriority && itExisting != m_vctSearchRoots.begin())
+    {
+      m_vctSearchRoots.erase(itExisting);
+      m_vctSearchRoots.insert(m_vctSearchRoots.begin(), std::move(sNormalized));
+    }
+    return;
+  }
+
+  if (_bHighPriority)
+  {
+    m_vctSearchRoots.insert(m_vctSearchRoots.begin(), std::move(sNormalized));
+  }
+  else
+  {
+    m_vctSearchRoots.push_back(std::move(sNormalized));
+  }
+}
+
+bool CAssetManager::RemoveSearchRoot(std::string_view _svRootPath)
+{
+  const std::string sNormalized = NormalizeRootPath(_svRootPath);
+  if (sNormalized.empty())
+  {
+    return false;
+  }
+
+  const auto itExisting = std::find(m_vctSearchRoots.begin(), m_vctSearchRoots.end(), sNormalized);
+  if (itExisting == m_vctSearchRoots.end())
+  {
+    return false;
+  }
+
+  m_vctSearchRoots.erase(itExisting);
+  return true;
+}
+
+void CAssetManager::ClearSearchRoots() noexcept
+{
+  m_vctSearchRoots.clear();
 }
 
 std::string CAssetManager::ResolvePath(std::string_view _sVirtualPath) const
@@ -92,17 +188,30 @@ std::string CAssetManager::ResolvePath(std::string_view _sVirtualPath) const
     return {};
   }
 
-  if (m_sAssetRoot.empty())
+  if (!m_vctSearchRoots.empty())
   {
-    return sNormalized;
+    for (const std::string& rRoot : m_vctSearchRoots)
+    {
+      std::string sCandidate = JoinRootAndPath(rRoot, sNormalized);
+      if (PathExistsNoThrow(sCandidate))
+      {
+        return sCandidate;
+      }
+    }
+
+    if (!m_sAssetRoot.empty())
+    {
+      std::string sPrimaryCandidate = JoinRootAndPath(m_sAssetRoot, sNormalized);
+      if (PathExistsNoThrow(sPrimaryCandidate))
+      {
+        return sPrimaryCandidate;
+      }
+    }
+
+    return JoinRootAndPath(m_vctSearchRoots.front(), sNormalized);
   }
 
-  std::string sResolved;
-  sResolved.reserve(m_sAssetRoot.size() + 1u + sNormalized.size());
-  sResolved.append(m_sAssetRoot);
-  sResolved.push_back('/');
-  sResolved.append(sNormalized);
-  return sResolved;
+  return JoinRootAndPath(m_sAssetRoot, sNormalized);
 }
 
 void CAssetManager::SetJobSystem(core::jobs::CJobSystem* _pJobSystem) noexcept

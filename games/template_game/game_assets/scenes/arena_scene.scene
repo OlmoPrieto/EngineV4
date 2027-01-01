@@ -1,0 +1,81 @@
+{
+  "entities": [
+    {
+      "components": {
+        "AudioListener": {
+          "active": true,
+          "masterVolume": 1.0
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 3.0, 8.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 0,
+      "name": "ArenaCameraListener"
+    },
+    {
+      "components": {
+        "Light": {
+          "castShadows": true,
+          "color": [1.0, 0.92, 0.84],
+          "enabled": true,
+          "intensity": 3.5,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 12.0, 0.0],
+          "rotation": [-0.35, -0.25, 0.0, 0.90],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 1,
+      "name": "ArenaSunLight"
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "castShadows": false,
+          "layerMask": 4294967295,
+          "materialPath": "materials/copper.mat",
+          "receiveShadows": true,
+          "visible": true
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [24.0, 1.0, 24.0]
+        }
+      },
+      "id": 2,
+      "name": "ArenaFloor"
+    },
+    {
+      "components": {
+        "Light": {
+          "castShadows": false,
+          "color": [1.0, 0.65, 0.15],
+          "enabled": true,
+          "intensity": 10.0,
+          "range": 14.0,
+          "type": "point"
+        },
+        "Transform": {
+          "parent": null,
+          "position": [0.0, 2.5, -4.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      },
+      "id": 3,
+      "name": "ArenaGoalBeacon"
+    }
+  ],
+  "name": "arena_scene",
+  "version": 1
+}
