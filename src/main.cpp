@@ -4,6 +4,7 @@
 #include "render/ImGuiPass.h"
 #include "render/MaterialMeshDemo.h"
 #include "render/PbrSphereDemo.h"
+#include "render/PsyParticleDemo.h"
 #include "render/RenderAPI.h"
 #include "render/RenderDevice.h"
 
@@ -476,6 +477,70 @@ namespace
     render::Shutdown();
     return 0;
   }
+
+  int RunPsyParticleDemo(render::Backend eBackend, bool bEnableImGui = true)
+  {
+#ifndef __ANDROID__
+    SetProjectWorkingDirectory();
+#endif
+    render::WindowDesc oWindowDesc{};
+    oWindowDesc.width = 1280;
+    oWindowDesc.height = 720;
+    oWindowDesc.title = "EngineV4 - PSY Particle System Demo (F6)";
+    oWindowDesc.resizable = true;
+    oWindowDesc.validation = true;
+    oWindowDesc.vsync = true;
+
+    if (!render::Initialize(oWindowDesc, eBackend))
+      return 1;
+
+    render::IRenderDevice &oDevice = render::Device();
+    oDevice.SetTargetFPS(60);
+
+    render::CPsyParticleDemo oDemo;
+    std::string sInitError;
+    if (!oDemo.Initialize(oDevice, eBackend, "assets", &sInitError))
+    {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+      std::cerr << "[Demo] Failed to initialize CPsyParticleDemo: " << sInitError << '\n';
+#endif
+      render::Shutdown();
+      return 1;
+    }
+
+    render::CImGuiPass oImGuiPass;
+    if (bEnableImGui)
+    {
+      render::SImGuiPassConfig oImGuiConfig{};
+      oImGuiConfig.m_bEnableDocking = true;
+      oImGuiConfig.m_bShowDemoWindow = false;
+      if (!oImGuiPass.Initialize(oDevice, oImGuiConfig))
+      {
+#if !defined(__ANDROID__) && !ENGINEV4_IOS
+        std::cerr << "[Demo] Failed to initialize CImGuiPass for CPsyParticleDemo.\n";
+#endif
+        oDemo.Shutdown(oDevice);
+        render::Shutdown();
+        return 1;
+      }
+    }
+
+    while (!oDevice.WindowShouldClose() && !oDevice.IsKeyPressed(render::Key::Escape))
+    {
+      oDevice.PollEvents();
+      if (oDevice.BeginFrame(render::Color{14, 17, 24, 255}))
+      {
+        oDemo.RenderFrame(oDevice, oDevice.GetFrameTime(), bEnableImGui ? &oImGuiPass : nullptr);
+        oDevice.EndFrame();
+      }
+    }
+
+    if (bEnableImGui)
+      oImGuiPass.Shutdown(oDevice);
+    oDemo.Shutdown(oDevice);
+    render::Shutdown();
+    return 0;
+  }
 #endif
 }
 
@@ -510,6 +575,7 @@ int main(int argc, char **argv)
   bool bMaterialDemo = false;
   bool bPbrDemo = false;
   bool bAnimationDemo = false;
+  bool bPsyDemo = false;
   bool bImGuiDemo = false;
   bool bPhysicsDebugDemo = false;
   const char *pDemoMesh = "meshes/cube.obj";
@@ -558,6 +624,11 @@ int main(int argc, char **argv)
     {
       bAnimationDemo = true;
     }
+    else if (std::strcmp(argv[i], "--demo-psy") == 0)
+    {
+      bPsyDemo = true;
+      bImGuiDemo = true;
+    }
     else if (std::strcmp(argv[i], "--demo-material") == 0)
     {
       bMaterialDemo = true;
@@ -569,7 +640,7 @@ int main(int argc, char **argv)
       }
     }
   }
-  if (bCubeDemo || bMaterialDemo || bPbrDemo || bAnimationDemo)
+  if (bCubeDemo || bMaterialDemo || bPbrDemo || bAnimationDemo || bPsyDemo)
   {
     if (!bBackendExplicit)
     {
@@ -579,6 +650,8 @@ int main(int argc, char **argv)
       eBackend = render::Backend::Vulkan;
 #endif
     }
+    if (bPsyDemo)
+      return RunPsyParticleDemo(eBackend, bImGuiDemo);
     if (bAnimationDemo)
       return RunAnimationDemo(eBackend, bImGuiDemo);
     if (bPbrDemo)

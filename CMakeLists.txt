@@ -399,6 +399,7 @@ if(ENGINE_BUILD_TESTS)
     src/render/core/MaterialMeshDemo.cpp
     src/render/core/PbrPass.cpp
     src/render/core/PbrSphereDemo.cpp
+    src/render/core/PsyParticleDemo.cpp
     src/render/core/ShadowPass.cpp
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp

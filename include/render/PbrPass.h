@@ -124,7 +124,8 @@ namespace render
                           Color oClearColor = Color{18, 22, 30, 255},
                           ELoadOp eDepthLoadOp = ELoadOp::Clear,
                           const char *pPassName = "PbrPass",
-                          RGResourceHandle hShadowDepthRead = {});
+                          RGResourceHandle hShadowDepthRead = {},
+                          EStoreOp eDepthStoreOp = EStoreOp::DontCare);
 
     // Executes all submitted draws (invoked automatically by the RenderGraph pass callback).
     void Execute(IRenderDevice &oDevice);

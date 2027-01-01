@@ -263,7 +263,7 @@ vertex PsyRibbonOut PsyRibbonVertexMain(
   const bool bIsEndB = (uCorner == 1u) || (uCorner == 2u);
   const bool bIsTop = (uCorner == 2u) || (uCorner == 3u);
 
-  const GpuParticleRibbonNodeData oNode = bIsEndB ? oNodeB : oNodeA;
+  const GpuParticleRibbonNodeData oNode = pNodes[uIdxA + (bIsEndB ? 1u : 0u)];
 
   float3 v3Side;
   float3 v3Normal;

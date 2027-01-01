@@ -454,16 +454,17 @@ namespace render
                                   Color oClearColor,
                                   ELoadOp eDepthLoadOp,
                                   const char *pPassName,
-                                  RGResourceHandle hShadowDepthRead)
+                                  RGResourceHandle hShadowDepthRead,
+                                  EStoreOp eDepthStoreOp)
   {
     rGraph.AddPass(
         pPassName ? pPassName : "PbrPass",
         [hColorTarget, hDepthTarget, eColorLoadOp, oClearColor, eDepthLoadOp,
-         hShadowDepthRead](CRGPassBuilder &oBuilder) {
+         hShadowDepthRead, eDepthStoreOp](CRGPassBuilder &oBuilder) {
           if (hShadowDepthRead)
             oBuilder.Read(hShadowDepthRead, EResourceState::ShaderRead);
           oBuilder.WriteColor(hColorTarget, eColorLoadOp, oClearColor, EStoreOp::Store);
-          oBuilder.WriteDepth(hDepthTarget, eDepthLoadOp, kReverseZClearDepth, EStoreOp::DontCare);
+          oBuilder.WriteDepth(hDepthTarget, eDepthLoadOp, kReverseZClearDepth, eDepthStoreOp);
         },
         [this](IRenderDevice &oDev, const CRGPassContext &) { Execute(oDev); });
   }

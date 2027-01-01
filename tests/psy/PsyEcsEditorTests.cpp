@@ -20,6 +20,7 @@
 #include "psy/PsyRenderPass.h"
 #include "render/DebugDraw.h"
 #include "render/ImGuiPass.h"
+#include "render/PsyParticleDemo.h"
 #include "render/RenderDevice.h"
 #include "scene/SceneComponents.h"
 #include "scene/SceneSerializer.h"
@@ -643,5 +644,48 @@ TEST_CASE("All 3 validation .psy effects load, simulate without NaNs, integrate 
   spDevice->EndFrame();
   oImGuiPass.Shutdown(*spDevice);
   oPsyRenderPass.Shutdown(*spDevice);
+  spDevice->Shutdown();
+}
+
+TEST_CASE("CPsyParticleDemo initializes 3 validation .psy effects and executes RenderGraph headlessly",
+          "[psy][demo][F6-04b]")
+{
+  std::unique_ptr<render::IRenderDevice> spDevice = render::CreateHeadlessDevice();
+  REQUIRE(spDevice != nullptr);
+  render::WindowDesc oWin{};
+  oWin.width = 640;
+  oWin.height = 480;
+  REQUIRE(spDevice->Initialize(oWin));
+
+  render::CImGuiPass oImGuiPass;
+  REQUIRE(oImGuiPass.Initialize(*spDevice));
+
+  render::CPsyParticleDemo oDemo;
+  std::string sError;
+  const std::string sAssetsRoot = GetAssetsRoot().string();
+  REQUIRE(oDemo.Initialize(*spDevice, render::Backend::Headless, sAssetsRoot.c_str(), &sError));
+  REQUIRE(oDemo.IsInitialized());
+  REQUIRE(oDemo.GetEffects().size() == 3u);
+  REQUIRE(oDemo.GetParticleInspector().GetDemoPresets().size() == 3u);
+
+  oDemo.SetDebugDrawEnabled(true);
+  oDemo.SelectEffect(1u, true);
+  CHECK(oDemo.GetSelectedEffectIndex() == 1u);
+
+  for (int iFrame = 0; iFrame < 3; ++iFrame)
+  {
+    REQUIRE(spDevice->BeginFrame(render::Color{14u, 17u, 24u, 255u}));
+    REQUIRE(oDemo.RenderFrame(*spDevice, 1.0f / 60.0f, &oImGuiPass));
+    spDevice->EndFrame();
+  }
+
+  const editor::SFrameMetrics& rMetrics = oDemo.GetMetricsPanel().GetLastMetrics();
+  CHECK(rMetrics.m_oPsyMetrics.m_uActiveSystems == 3u);
+  CHECK(rMetrics.m_oPsyMetrics.m_uTotalAliveParticles > 0u);
+  CHECK(rMetrics.m_oPsyMetrics.m_uDrawCalls > 0u);
+
+  oDemo.Shutdown(*spDevice);
+  CHECK_FALSE(oDemo.IsInitialized());
+  oImGuiPass.Shutdown(*spDevice);
   spDevice->Shutdown();
 }
