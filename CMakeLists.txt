@@ -205,8 +205,11 @@ add_library(engine_core STATIC
   src/audio/MiniaudioBackend.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AnimationClip.cpp
+  src/assets/AssetCodecRegistry.cpp
   src/assets/AssetManager.cpp
   src/assets/AssetTypes.cpp
+  src/assets/BinaryContainer.cpp
+  src/assets/BinaryStream.cpp
   src/assets/FbxAnimationImporter.cpp
   src/assets/FbxMeshImporter.cpp
   src/assets/GltfAnimationImporter.cpp
@@ -316,6 +319,10 @@ endif()
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/game/GameStateMachine.cpp")
   target_compile_definitions(engine_core PRIVATE ENGINE_SCENEMANAGER_NO_STATEMACHINE_IMPL=1)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/vfs/VirtualFileSystem.cpp")
+  target_compile_definitions(engine_core PRIVATE ENGINE_HAS_VFS_IMPL=1)
 endif()
 
 target_compile_features(engine_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
@@ -480,6 +487,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_scene            scene_tests                  tests/scene/test_scene.cpp)
   engine_add_test(test_scene_serializer scene_serializer_tests       tests/scene/test_scene_serializer.cpp)
   engine_add_test(test_assets           assets_tests                 tests/assets/test_assets.cpp)
+  engine_add_test(test_binary_container F8_01a_BinaryContainer_tests tests/assets/test_binary_container.cpp)
   engine_add_test(test_mesh_asset       mesh_asset_tests             tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)

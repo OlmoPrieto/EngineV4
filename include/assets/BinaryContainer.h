@@ -26,9 +26,15 @@ namespace assets
 // - Integrity verified via 64-bit XXHash64 over the chunk table + payload bytes.
 // ============================================================================
 
+#if defined(__cpp_lib_endian) && __cpp_lib_endian >= 201907L
 static_assert(
     std::endian::native == std::endian::little,
     "EngineV4 binary container wire format requires a Little-Endian target or byte-swap layer.");
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
+static_assert(
+    __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+    "EngineV4 binary container wire format requires a Little-Endian target or byte-swap layer.");
+#endif
 
 // Deterministic 32-bit persistent asset type identifier (FourCC or FNV-1a32 hash).
 // Distinct from runtime monotonic AssetTypeId, which depends on static registration order.
