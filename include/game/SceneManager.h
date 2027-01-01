@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/AssetTypes.h"
 #include "ecs/Entity.h"
 #include "ecs/Registry.h"
 #include "game/GameManifest.h"
