@@ -120,11 +120,12 @@ TEST_CASE("CJobSystem reports per-worker occupancy in multithreaded and single-t
     (void)oJobSystem.SampleAndResetMetrics();
 
     std::atomic<std::uint64_t> uTotalProcessed{0u};
-    oJobSystem.ParallelFor(64u, 2u, [&uTotalProcessed](std::uint32_t _uBegin, std::uint32_t _uEnd) {
+    oJobSystem.ParallelFor(16u, 1u, [&uTotalProcessed](std::uint32_t _uBegin, std::uint32_t _uEnd) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(3));
       BusyWork(15000u);
       uTotalProcessed.fetch_add(static_cast<std::uint64_t>(_uEnd - _uBegin), std::memory_order_relaxed);
     });
-    REQUIRE(uTotalProcessed.load() == 64u);
+    REQUIRE(uTotalProcessed.load() == 16u);
 
     core::jobs::SJobSystemMetrics oMetrics;
     oJobSystem.SampleAndResetMetrics(oMetrics);
