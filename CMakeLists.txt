@@ -190,6 +190,7 @@ add_library(engine_core STATIC
   src/ecs/Registry.cpp
   src/editor/EditorContext.cpp
   src/editor/MaterialEditorContext.cpp
+  src/editor/PieSession.cpp
   src/editor/ReflectionInspector.cpp
   src/editor/TransformGizmoContext.cpp
   src/editor/ViewportPicking.cpp
@@ -251,6 +252,7 @@ add_library(engine_core STATIC
   src/render/FrustumCuller.cpp
   src/render/SkinningSystem.cpp
   src/render/core/DebugDraw.cpp
+  src/scene/PrefabAsset.cpp
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
@@ -468,6 +470,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_input_system     F7_01_InputSystem_tests      tests/input/test_input_system.cpp)
   # Audio tests (F7-02a & F7-02b)
   engine_add_test(test_audio            F7_02_Audio_tests            tests/audio/test_audio.cpp)
+  # Prefabs & Play-In-Editor tests (F7-03a & F7-03b)
+  engine_add_test(test_prefabs_and_pie  F7_03_PrefabsAndPie_tests    tests/scene/test_prefabs_and_pie.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
