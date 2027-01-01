@@ -183,6 +183,64 @@
   - `[[nodiscard]] float GetLastScrubTime() const noexcept;`
   - `void Draw(ecs::CRegistry& _rRegistry, CEditorState& _rEditorState, psy::CParticleSystemEcsSystem& _rPsySystem, psy::CPsyHotReloader* _pHotReloader = nullptr, const psy::IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr, const char* _szWindowTitle = "Particle Inspector");`
 
+## `include/editor/PieSession.h`
+- `editor` `enum class EPieState : uint8_t`
+  - `Stopped, Playing, Paused`
+- `editor` `struct SPieSubsystemBindings`
+  - `assets::CAssetManager* m_pAssetManager = nullptr;`
+  - `physics::CPhysicsWorld* m_pPhysicsWorld = nullptr;`
+  - `input::CInputSystem* m_pInputSystem = nullptr;`
+  - `audio::IAudioBackend* m_pAudioBackend = nullptr;`
+  - `audio::CAudioEcsSystem* m_pAudioEcsSystem = nullptr;`
+  - `psy::CParticleSystemEcsSystem* m_pPsyEcsSystem = nullptr;`
+  - `ui::CUiLayoutContext* m_pUiLayout = nullptr;`
+  - `ui::CUiNavigator* m_pUiNavigator = nullptr;`
+  - `core::jobs::CJobSystem* m_pJobSystem = nullptr;`
+- `editor` `struct SPieGameContext`
+  - `ecs::CRegistry* m_pRegistry = nullptr;`
+  - `SPieSubsystemBindings m_oSubsystems;`
+  - `int32_t m_iViewportWidth = 1280;`
+  - `int32_t m_iViewportHeight = 720;`
+  - `render::SafeAreaInsets m_oSafeAreaInsets;`
+- `editor` `class IPieGameHook`
+  - `virtual ~IPieGameHook() noexcept = default;`
+  - `[[nodiscard]] virtual bool OnPieStart(const SPieGameContext& _roContext, std::string* _pOutError = nullptr) = 0;`
+  - `virtual void OnPieFixedUpdate(const SPieGameContext& _roContext, float _fFixedDeltaSeconds) = 0;`
+  - `virtual void OnPieUpdate(const SPieGameContext& _roContext, float _fDeltaSeconds) = 0;`
+  - `virtual void OnPieRenderUI(const SPieGameContext& _roContext) = 0;`
+  - `virtual void OnPiePauseChanged(const SPieGameContext& _roContext, bool _bPaused) noexcept;`
+  - `virtual void OnPieStop(const SPieGameContext& _roContext) noexcept = 0;`
+- `editor` `struct SPieSessionConfig`
+  - `float m_fFixedTimestepSeconds = 1.0f / 60.0f;`
+  - `float m_fMaxFrameDeltaSeconds = 0.1f;`
+  - `uint32_t m_uMaxFixedSubSteps = 4u;`
+- `editor` `class CPieSession`
+  - `CPieSession() = default;`
+  - `~CPieSession() noexcept = default;`
+  - `CPieSession(const CPieSession&) = delete;`
+  - `CPieSession& operator=(const CPieSession&) = delete;`
+  - `CPieSession(CPieSession&&) noexcept = default;`
+  - `CPieSession& operator=(CPieSession&&) noexcept = default;`
+  - `void SetConfig(const SPieSessionConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SPieSessionConfig& GetConfig() const noexcept;`
+  - `void BindSubsystems(const SPieSubsystemBindings& _roBindings) noexcept;`
+  - `[[nodiscard]] const SPieSubsystemBindings& GetSubsystems() const noexcept;`
+  - `void SetGameHook(IPieGameHook* _pGameHook) noexcept;`
+  - `[[nodiscard]] IPieGameHook* GetGameHook() const noexcept;`
+  - `void SetViewportDimensions(int32_t _iWidth, int32_t _iHeight, const render::SafeAreaInsets& _roSafeArea =;`
+  - `) noexcept;`
+  - `[[nodiscard]] bool StartPlay(ecs::CRegistry& _rRegistry, CEditorState* _pEditorState = nullptr, std::string* _pOutError = nullptr);`
+  - `bool SetPaused(ecs::CRegistry& _rRegistry, bool _bPaused) noexcept;`
+  - `void StepSingleFrame(ecs::CRegistry& _rRegistry, float _fStepSeconds = 0.0f);`
+  - `void Tick(ecs::CRegistry& _rRegistry, float _fDeltaSeconds);`
+  - `[[nodiscard]] bool StopPlay(ecs::CRegistry& _rRegistry, CEditorState* _pEditorState = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] EPieState GetState() const noexcept;`
+  - `[[nodiscard]] bool IsPlaying() const noexcept;`
+  - `[[nodiscard]] bool IsPaused() const noexcept;`
+  - `[[nodiscard]] bool IsActive() const noexcept;`
+  - `[[nodiscard]] const std::string& GetSnapshotJson() const noexcept;`
+  - `// ... (+2 miembros públicos más)`
+
 ## `include/editor/ReflectionInspector.h`
 - `editor::reflection` `[[nodiscard]] void* GetFieldPtr(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField) noexcept;`
 - `editor::reflection` `[[nodiscard]] const void* GetFieldPtr(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField) noexcept;`

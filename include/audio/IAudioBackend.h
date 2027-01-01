@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/AudioTypes.h"
 #include "core/containers/ResourcePool.h"
 #include "core/math/Quat.h"
 #include "core/math/Vec3.h"
@@ -26,6 +27,11 @@ struct AudioSourceDesc
   float m_fMaxDistance = 50.0f;
   bool m_bLooping = false;
   bool m_bSpatialized = true;
+  EAudioBus m_eBus = EAudioBus::SFX;
+  EAudioAttenuationModel m_eAttenuation = EAudioAttenuationModel::InverseDistanceClamped;
+  bool m_bStreaming = false;
+  bool m_bLevelScoped = true;
+  bool m_bEnableHrtf = false;
 };
 
 static_assert(std::is_trivially_copyable_v<AudioSourceDesc>,
@@ -75,6 +81,87 @@ public:
       const core::math::Vec3& _v3Position,
       const core::math::Quat& _qRotation,
       float _fMasterVolume = 1.0f) noexcept = 0;
+
+  // Device suspend/resume lifecycle for mobile/XR/console backgrounding & OS audio interruptions (F7-02a).
+  // Default inline implementations preserve 100% compatibility with CNullAudioBackend and headless mocks.
+  virtual bool Suspend() noexcept
+  {
+    return IsInitialized();
+  }
+
+  virtual bool Resume() noexcept
+  {
+    return IsInitialized();
+  }
+
+  [[nodiscard]] virtual bool IsSuspended() const noexcept
+  {
+    return false;
+  }
+
+  // Mixing bus controls (Master, SFX, Music, UI, Voice).
+  virtual bool SetBusVolume(EAudioBus _eBus, float _fVolume) noexcept
+  {
+    (void)_eBus;
+    (void)_fVolume;
+    return IsInitialized();
+  }
+
+  [[nodiscard]] virtual float GetBusVolume(EAudioBus _eBus) const noexcept
+  {
+    (void)_eBus;
+    return 1.0f;
+  }
+
+  virtual bool SetBusMuted(EAudioBus _eBus, bool _bMuted) noexcept
+  {
+    (void)_eBus;
+    (void)_bMuted;
+    return IsInitialized();
+  }
+
+  [[nodiscard]] virtual bool IsBusMuted(EAudioBus _eBus) const noexcept
+  {
+    (void)_eBus;
+    return false;
+  }
+
+  // Extended per-source playback, bus routing, stereo pan, and distance attenuation controls.
+  virtual bool Pause(AudioSourceHandle _hSource) noexcept
+  {
+    return Stop(_hSource);
+  }
+
+  virtual bool SetSourceBus(AudioSourceHandle _hSource, EAudioBus _eBus) noexcept
+  {
+    (void)_eBus;
+    return IsSourceValid(_hSource);
+  }
+
+  virtual bool SetSourcePan(AudioSourceHandle _hSource, float _fPan) noexcept
+  {
+    (void)_fPan;
+    return IsSourceValid(_hSource);
+  }
+
+  virtual bool SetSourceDistanceRange(
+      AudioSourceHandle _hSource,
+      float _fMinDistance,
+      float _fMaxDistance,
+      EAudioAttenuationModel _eModel = EAudioAttenuationModel::InverseDistanceClamped) noexcept
+  {
+    (void)_fMinDistance;
+    (void)_fMaxDistance;
+    (void)_eModel;
+    return IsSourceValid(_hSource);
+  }
+
+  // Stops (and optionally destroys) all non-persistent level-scoped sources on PIE Stop or scene unload.
+  virtual uint32_t StopLevelSources(bool _bDestroyStopped = false) noexcept
+  {
+    (void)_bDestroyStopped;
+    return 0u;
+  }
 
 protected:
   IAudioBackend() noexcept = default;

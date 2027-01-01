@@ -14,6 +14,11 @@
   - `bool m_bLooping = false;`
   - `bool m_bSpatialized = true;`
   - `bool m_bPlayOnAwake = false;`
+  - `uint8_t m_uBus = 1u;`
+  - `uint8_t m_uAttenuationModel = 1u;`
+  - `bool m_bStreaming = false;`
+  - `bool m_bPersistentAcrossScenes = false;`
+  - `bool m_bEnableHrtf = false;`
 - `scene` `struct AudioListener`
   - `float m_fMasterVolume = 1.0f;`
   - `bool m_bActive = true;`
@@ -51,6 +56,105 @@
   - `bool m_bPlaying = true;`
   - `bool m_bLooping = true;`
 
+## `include/scene/PrefabAsset.h`
+- `scene` `inline constexpr uint32_t kPrefabSchemaVersion = 1u;`
+- `scene` `inline constexpr std::string_view kPrefabFileExtension = ".prefab";`
+- `scene` `inline constexpr int32_t kInvalidPrefabNodeIndex = -1;`
+- `scene` `inline constexpr uint32_t kMaxPrefabNodeNameLength = 64u;`
+- `scene` `enum class EPrefabComponentMask : uint32_t`
+  - `None, EntityName, Transform, MeshRenderer, SkinnedMeshRenderer, Light, RigidBody, ParticleEmitter, PsyParticleSystem, AudioSource, ... (+1)`
+- `scene` `[[nodiscard]] constexpr uint32_t ToPrefabMask(EPrefabComponentMask _eFlag) noexcept;`
+- `scene` `struct SPrefabEntityFieldRemap`
+  - `uint32_t m_uByteOffset = 0u;`
+  - `int32_t m_iTargetNodeIndex = kInvalidPrefabNodeIndex;`
+- `scene` `struct SPrefabCustomComponentBlob`
+  - `std::string m_sComponentName;`
+  - `std::vector<uint8_t> m_vctRawBytes;`
+  - `std::vector<SPrefabEntityFieldRemap> m_vctEntityRemaps;`
+- `scene` `struct SPrefabNode`
+  - `char m_acName[kMaxPrefabNodeNameLength];`
+  - `int32_t m_iParentNodeIndex = kInvalidPrefabNodeIndex;`
+  - `uint32_t m_uComponentMask = 0u;`
+  - `core::math::Vec3 m_v3LocalPosition = core::math::Vec3::Zero();`
+  - `core::math::Quat m_qLocalRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3LocalScale = core::math::Vec3::One();`
+  - `MeshRenderer m_oMeshRenderer;`
+  - `std::string m_sMeshPath;`
+  - `AssetId m_uMeshAssetId = kInvalidAssetId;`
+  - `std::string m_sMaterialPath;`
+  - `AssetId m_uMaterialAssetId = kInvalidAssetId;`
+  - `SkinnedMeshRenderer m_oSkinnedMeshRenderer;`
+  - `std::string m_sSkeletonPath;`
+  - `AssetId m_uSkeletonAssetId = kInvalidAssetId;`
+  - `std::string m_sAnimationClipPath;`
+  - `AssetId m_uAnimationClipAssetId = kInvalidAssetId;`
+  - `Light m_oLight;`
+  - `RigidBody m_oRigidBody;`
+  - `physics::SPhysicsBodyDesc m_oPhysicsBodyDesc;`
+  - `std::vector<core::math::Vec3> m_vctConvexHullVertices;`
+  - `ParticleEmitter m_oParticleEmitter;`
+  - `psy::ParticleSystemComponent m_oPsyComponent;`
+  - `std::string m_sPsyPath;`
+  - `AssetId m_uPsyAssetId = kInvalidAssetId;`
+  - `// ... (+5 miembros públicos más)`
+- `scene` `struct SPrefabSpawnDesc`
+  - `ecs::Entity m_hParent = ecs::Entity::Invalid();`
+  - `core::math::Vec3 m_v3RootPosition = core::math::Vec3::Zero();`
+  - `core::math::Quat m_qRootRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3RootScale = core::math::Vec3::One();`
+  - `bool m_bOverrideRootPosition = false;`
+  - `bool m_bOverrideRootRotation = false;`
+  - `bool m_bOverrideRootScale = false;`
+  - `bool m_bUpdateWorldTransforms = true;`
+- `scene` `struct SPrefabSpawnResult`
+  - `ecs::Entity m_hRootEntity = ecs::Entity::Invalid();`
+  - `std::vector<ecs::Entity> m_vctSpawnedEntities;`
+  - `std::vector<PhysicsBodyHandle> m_vctCreatedPhysicsBodies;`
+  - `void Reset() noexcept;`
+- `scene` `struct SPrefabDeferredSpawnTicket`
+  - `const class CPrefabAsset* m_pPrefab = nullptr;`
+  - `ecs::Entity m_hExternalParent = ecs::Entity::Invalid();`
+  - `std::vector<ecs::DeferredEntity> m_vctDeferredNodes;`
+  - `bool m_bUpdateWorldTransforms = true;`
+- `scene` `struct SPrefabCaptureOptions`
+  - `const assets::CAssetManager* m_pAssetManager = nullptr;`
+  - `const physics::CPhysicsWorld* m_pPhysicsWorld = nullptr;`
+  - `std::string_view m_sPrefabName;`
+  - `bool m_bResetRootPositionToOrigin = false;`
+- `scene` `class CPrefabAsset`
+  - `CPrefabAsset() = default;`
+  - `~CPrefabAsset() noexcept = default;`
+  - `CPrefabAsset(const CPrefabAsset&) = default;`
+  - `CPrefabAsset& operator=(const CPrefabAsset&) = default;`
+  - `CPrefabAsset(CPrefabAsset&&) noexcept = default;`
+  - `CPrefabAsset& operator=(CPrefabAsset&&) noexcept = default;`
+  - `uint32_t m_uSchemaVersion = kPrefabSchemaVersion;`
+  - `std::string m_sPrefabName;`
+  - `std::vector<SPrefabNode> m_vctNodes;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] uint32_t NodeCount() const noexcept;`
+  - `[[nodiscard]] bool Validate(std::string* _pOutError = nullptr) const;`
+  - `bool ResolveAssetHandles(assets::CAssetManager& _rAssetManager, bool _bLoadMissing = true, bool _bFailOnMissing = false, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] ecs::Entity SpawnImmediate(ecs::CRegistry& _rRegistry, const SPrefabSpawnDesc& _roSpawnDesc =;`
+  - `, assets::CAssetManager* _pAssetManager = nullptr, physics::CPhysicsWorld* _pPhysicsWorld = nullptr, SPrefabSpawnResult* _pOutResult = nullptr) const;`
+  - `[[nodiscard]] bool SpawnDeferred(ecs::CCommandBuffer& _rCmdBuffer, SPrefabDeferredSpawnTicket& _rOutTicket, const SPrefabSpawnDesc& _roSpawnDesc =;`
+  - `) const;`
+  - `static bool FinalizeDeferredSpawn(ecs::CRegistry& _rRegistry, const ecs::CCommandBuffer& _roFlushedCmdBuffer, const SPrefabDeferredSpawnTicket& _roTicket, physics::CPhysicsWorld* _pPhysicsWorld = nullptr, SPrefabSpawnResult* _pOutResult = nullptr);`
+  - `static uint32_t DestroySpawnedHierarchy(ecs::CRegistry& _rRegistry, ecs::Entity _hRootEntity, physics::CPhysicsWorld* _pPhysicsWorld = nullptr) noexcept;`
+  - `[[nodiscard]] static bool CaptureFromEntityHierarchy(const ecs::CRegistry& _rRegistry, ecs::Entity _hRootEntity, CPrefabAsset& _rOutPrefab, const SPrefabCaptureOptions& _roOptions =;`
+  - `, std::string* _pOutError = nullptr);`
+- `scene` `class CPrefabLoader final : public assets::IAssetLoader<CPrefabAsset>`
+  - `CPrefabLoader() noexcept = default;`
+  - `~CPrefabLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const assets::AssetLoadContext& _rContext, CPrefabAsset& _rOutPrefab) override;`
+  - `[[nodiscard]] bool FinalizeUpload(const assets::AssetLoadContext& _rContext, CPrefabAsset& _rPrefab) override;`
+  - `void Unload(CPrefabAsset& _rPrefab) noexcept override;`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _svFilePath, CPrefabAsset& _rOutPrefab, assets::CAssetManager* _pAssetManager = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromJsonString(std::string_view _svJsonText, CPrefabAsset& _rOutPrefab, assets::CAssetManager* _pAssetManager = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SerializeToJsonString(const CPrefabAsset& _roPrefab, std::string& _rsOutJsonText, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToFile(std::string_view _svFilePath, const CPrefabAsset& _roPrefab, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+
 ## `include/scene/RigidBody.h`
 - `scene` `struct RigidBody`
   - `PhysicsBodyHandle m_hBody = PhysicsBodyHandle::Invalid();`
@@ -75,6 +179,8 @@
 - `scene` `struct AudioSourceTag`
 - `scene` `struct SkeletonTag`
 - `scene` `struct AnimationClipTag`
+- `scene` `struct PrefabTag`
+- `scene` `struct UiFontTag`
 - `scene` `using MeshHandle = core::containers::Handle<MeshTag>;`
 - `scene` `using MaterialHandle = core::containers::Handle<MaterialTag>;`
 - `scene` `using TextureHandle = core::containers::Handle<TextureTag>;`
@@ -85,6 +191,8 @@
 - `scene` `using AudioSourceHandle = core::containers::Handle<AudioSourceTag>;`
 - `scene` `using SkeletonHandle = core::containers::Handle<SkeletonTag>;`
 - `scene` `using AnimationClipHandle = core::containers::Handle<AnimationClipTag>;`
+- `scene` `using PrefabHandle = core::containers::Handle<PrefabTag>;`
+- `scene` `using UiFontHandle = core::containers::Handle<UiFontTag>;`
 
 ## `include/scene/SceneSerializer.h`
 - `scene` `inline constexpr uint32_t kSceneSchemaVersion = 1u;`

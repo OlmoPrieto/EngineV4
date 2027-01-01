@@ -2,6 +2,7 @@
 
 #include "scene/SceneHandles.h"
 
+#include <cstdint>
 #include <type_traits>
 
 namespace scene
@@ -20,6 +21,11 @@ struct AudioSource
   bool m_bLooping = false;
   bool m_bSpatialized = true;
   bool m_bPlayOnAwake = false;
+  uint8_t m_uBus = 1u;              // Maps to audio::EAudioBus (1 = SFX by default)
+  uint8_t m_uAttenuationModel = 1u; // Maps to audio::EAudioAttenuationModel (1 = InverseDistanceClamped)
+  bool m_bStreaming = false;
+  bool m_bPersistentAcrossScenes = false;
+  bool m_bEnableHrtf = false;
 };
 
 static_assert(sizeof(AudioSource) == 40,

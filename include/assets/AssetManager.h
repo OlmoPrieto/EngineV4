@@ -52,8 +52,21 @@ public:
   CAssetManager& operator=(CAssetManager&& _oOther) noexcept;
 
   // Root directory configuration for resolving virtual paths to filesystem paths.
+  // Supports both a primary asset root (SetAssetRoot) and an ordered multi-root search list
+  // (F7-05c: e.g. game assets root + engine base assets root, bridging cleanly to F8-03a VFS).
   void SetAssetRoot(std::string_view _sRootPath);
   [[nodiscard]] std::string_view GetAssetRoot() const noexcept;
+  void AddSearchRoot(std::string_view _svRootPath, bool _bHighPriority = false);
+  bool RemoveSearchRoot(std::string_view _svRootPath);
+  void ClearSearchRoots() noexcept;
+  [[nodiscard]] const std::vector<std::string>& GetSearchRoots() const noexcept
+  {
+    return m_vctSearchRoots;
+  }
+  [[nodiscard]] uint32_t GetSearchRootCount() const noexcept
+  {
+    return static_cast<uint32_t>(m_vctSearchRoots.size());
+  }
   [[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;
 
   // Optional CJobSystem used by LoadAsync() to dispatch CPU decoding onto worker threads.
@@ -349,6 +362,7 @@ private:
   void DestroyAllStorages() noexcept;
 
   std::string m_sAssetRoot;
+  std::vector<std::string> m_vctSearchRoots;
   core::jobs::CJobSystem* m_pJobSystem = nullptr;
   core::jobs::SJobCounter m_oAsyncCounter{};
   mutable std::mutex m_oUploadMutex;

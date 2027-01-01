@@ -53,6 +53,14 @@ struct AnimationClipTag
 {
 };
 
+struct PrefabTag
+{
+};
+
+struct UiFontTag
+{
+};
+
 // 32-bit generational resource and runtime handles stored inside POD ECS components.
 // Heavy data lives in subsystem-owned SoA / ResourcePool tables, never directly in ECS components.
 using MeshHandle = core::containers::Handle<MeshTag>;
@@ -65,6 +73,8 @@ using AudioClipHandle = core::containers::Handle<AudioClipTag>;
 using AudioSourceHandle = core::containers::Handle<AudioSourceTag>;
 using SkeletonHandle = core::containers::Handle<SkeletonTag>;
 using AnimationClipHandle = core::containers::Handle<AnimationClipTag>;
+using PrefabHandle = core::containers::Handle<PrefabTag>;
+using UiFontHandle = core::containers::Handle<UiFontTag>;
 
 static_assert(sizeof(MeshHandle) == 4 && alignof(MeshHandle) == 4,
               "scene::MeshHandle must be a 4-byte generational handle.");
@@ -86,6 +96,10 @@ static_assert(sizeof(SkeletonHandle) == 4 && alignof(SkeletonHandle) == 4,
               "scene::SkeletonHandle must be a 4-byte generational handle.");
 static_assert(sizeof(AnimationClipHandle) == 4 && alignof(AnimationClipHandle) == 4,
               "scene::AnimationClipHandle must be a 4-byte generational handle.");
+static_assert(sizeof(PrefabHandle) == 4 && alignof(PrefabHandle) == 4,
+              "scene::PrefabHandle must be a 4-byte generational handle.");
+static_assert(sizeof(UiFontHandle) == 4 && alignof(UiFontHandle) == 4,
+              "scene::UiFontHandle must be a 4-byte generational handle.");
 
 static_assert(std::is_trivially_copyable_v<MeshHandle> && std::is_standard_layout_v<MeshHandle>,
               "scene::MeshHandle must remain trivially copyable and standard-layout.");
@@ -112,5 +126,11 @@ static_assert(std::is_trivially_copyable_v<SkeletonHandle> &&
 static_assert(std::is_trivially_copyable_v<AnimationClipHandle> &&
                   std::is_standard_layout_v<AnimationClipHandle>,
               "scene::AnimationClipHandle must remain trivially copyable and standard-layout.");
+static_assert(std::is_trivially_copyable_v<PrefabHandle> &&
+                  std::is_standard_layout_v<PrefabHandle>,
+              "scene::PrefabHandle must remain trivially copyable and standard-layout.");
+static_assert(std::is_trivially_copyable_v<UiFontHandle> &&
+                  std::is_standard_layout_v<UiFontHandle>,
+              "scene::UiFontHandle must remain trivially copyable and standard-layout.");
 
 } // namespace scene

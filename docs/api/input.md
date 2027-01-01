@@ -24,3 +24,277 @@
   - `bool IsActionPressed(EInputAction _eAction) const;`
   - `void TriggerAction(EInputAction _eAction);`
   - `bool IsTouchMode() const;`
+
+## `include/input/InputSystem.h`
+- `input` `struct SInputContextDesc`
+  - `std::string m_sName;`
+  - `ContextId m_uContextId = kInvalidContextId;`
+  - `int32_t m_iPriority = 0;`
+  - `bool m_bBlocksLowerContexts = false;`
+- `input` `struct SInputSystemConfig`
+  - `uint32_t m_uEventQueueCapacity = 256u;`
+  - `uint32_t m_uVirtualSampleCapacity = 64u;`
+  - `uint32_t m_uExpectedActionCount = 64u;`
+  - `uint32_t m_uExpectedContextCount = 8u;`
+  - `bool m_bRegisterDefaultActionsAndContexts = true;`
+- `input` `class CInputSystem`
+  - `CInputSystem() = default;`
+  - `~CInputSystem() noexcept = default;`
+  - `CInputSystem(const CInputSystem&) = delete;`
+  - `CInputSystem& operator=(const CInputSystem&) = delete;`
+  - `CInputSystem(CInputSystem&&) noexcept = default;`
+  - `CInputSystem& operator=(CInputSystem&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(const SInputSystemConfig& _roConfig =;`
+  - `);`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void RegisterDefaultActionsAndContexts();`
+  - `void ApplyFactoryDefaultBindings();`
+  - `bool RegisterAction(std::string_view _svName, EActionValueType _eValueType);`
+  - `bool RegisterAction(const SActionDesc& _roDesc);`
+  - `[[nodiscard]] const SActionDesc* FindActionDesc(ActionId _uActionId) const noexcept;`
+  - `[[nodiscard]] const SActionDesc* FindActionDesc(std::string_view _svName) const noexcept;`
+  - `[[nodiscard]] const std::vector<SActionDesc>& GetRegisteredActions() const noexcept;`
+  - `bool RegisterContext(std::string_view _svName, int32_t _iPriority = 0, bool _bBlocksLowerContexts = false);`
+  - `bool RegisterContext(const SInputContextDesc& _roDesc);`
+  - `[[nodiscard]] const SInputContextDesc* FindContextDesc(ContextId _uContextId) const noexcept;`
+  - `[[nodiscard]] const std::vector<SInputContextDesc>& GetRegisteredContexts() const noexcept;`
+  - `bool PushContext(ContextId _uContextId) noexcept;`
+  - `bool PushContext(std::string_view _svContextName) noexcept;`
+  - `bool PopContext(ContextId _uContextId) noexcept;`
+  - `// ... (+60 miembros públicos más)`
+
+## `include/input/InputTypes.h`
+- `input` `using ActionId = uint64_t;`
+- `input` `using ContextId = uint64_t;`
+- `input` `inline constexpr ActionId kInvalidActionId = 0ull;`
+- `input` `inline constexpr ContextId kInvalidContextId = 0ull;`
+- `input` `inline constexpr uint32_t kMaxGamepads = 4u;`
+- `input` `inline constexpr uint32_t kMaxTouchPoints = 10u;`
+- `input` `inline constexpr uint32_t kMaxCompositeKeys = 4u;`
+- `input` `[[nodiscard]] constexpr uint64_t HashInputIdentifier(std::string_view _svName) noexcept;`
+- `input` `[[nodiscard]] constexpr ActionId HashActionName(std::string_view _svActionName) noexcept;`
+- `input` `[[nodiscard]] constexpr ContextId HashContextName(std::string_view _svContextName) noexcept;`
+- `input` `inline constexpr std::string_view kContextNameEditor = "Editor";`
+- `input` `inline constexpr std::string_view kContextNameGameplay = "Gameplay";`
+- `input` `inline constexpr std::string_view kContextNameMenu = "Menu";`
+- `input` `inline constexpr std::string_view kContextNamePaused = "Paused";`
+- `input` `inline constexpr ContextId kContextEditor = HashContextName(kContextNameEditor);`
+- `input` `inline constexpr ContextId kContextGameplay = HashContextName(kContextNameGameplay);`
+- `input` `inline constexpr ContextId kContextMenu = HashContextName(kContextNameMenu);`
+- `input` `inline constexpr ContextId kContextPaused = HashContextName(kContextNamePaused);`
+- `input` `inline constexpr std::string_view kActionNameMove = "Move";`
+- `input` `inline constexpr std::string_view kActionNameLook = "Look";`
+- `input` `inline constexpr std::string_view kActionNameFire = "Fire";`
+- `input` `inline constexpr std::string_view kActionNameJump = "Jump";`
+- `input` `inline constexpr std::string_view kActionNameInteract = "Interact";`
+- `input` `inline constexpr std::string_view kActionNamePause = "Pause";`
+- `input` `inline constexpr std::string_view kActionNameUiNavigate = "UiNavigate";`
+- `input` `inline constexpr std::string_view kActionNameUiConfirm = "UiConfirm";`
+- `input` `inline constexpr std::string_view kActionNameUiCancel = "UiCancel";`
+- `input` `inline constexpr std::string_view kActionNameLeftHandPose = "LeftHandPose";`
+- `input` `inline constexpr std::string_view kActionNameRightHandPose = "RightHandPose";`
+- `input` `inline constexpr ActionId kActionMove = HashActionName(kActionNameMove);`
+- `input` `inline constexpr ActionId kActionLook = HashActionName(kActionNameLook);`
+- `input` `inline constexpr ActionId kActionFire = HashActionName(kActionNameFire);`
+- `input` `inline constexpr ActionId kActionJump = HashActionName(kActionNameJump);`
+- `input` `inline constexpr ActionId kActionInteract = HashActionName(kActionNameInteract);`
+- `input` `inline constexpr ActionId kActionPause = HashActionName(kActionNamePause);`
+- `input` `inline constexpr ActionId kActionUiNavigate = HashActionName(kActionNameUiNavigate);`
+- `input` `inline constexpr ActionId kActionUiConfirm = HashActionName(kActionNameUiConfirm);`
+- `input` `inline constexpr ActionId kActionUiCancel = HashActionName(kActionNameUiCancel);`
+- `input` `inline constexpr ActionId kActionLeftHandPose = HashActionName(kActionNameLeftHandPose);`
+- `input` `inline constexpr ActionId kActionRightHandPose = HashActionName(kActionNameRightHandPose);`
+- `input` `enum class EInputDeviceType : uint8_t`
+  - `None, Keyboard, Mouse, Gamepad, Touch, XrSixDof, Virtual`
+- `input` `enum class EKeyCode : uint16_t`
+  - `Unknown, A, B, C, D, E, F, G, H, I, ... (+74)`
+- `input` `enum class EMouseButton : uint8_t`
+  - `Left, Right, Middle, Extra1, Extra2, Count`
+- `input` `enum class EMouseAxis : uint8_t`
+  - `DeltaX, DeltaY, WheelX, WheelY, Count`
+- `input` `enum class EGamepadButton : uint8_t`
+  - `South, East, West, North, LeftShoulder, RightShoulder, LeftTriggerDigital, RightTriggerDigital, BackSelect, StartOptions, ... (+11)`
+- `input` `enum class EGamepadAxis : uint8_t`
+  - `LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger, Count`
+- `input` `enum class ETouchPhase : uint8_t`
+  - `Began, Moved, Stationary, Ended, Cancelled`
+- `input` `enum class EXrPoseSlot : uint8_t`
+  - `HeadHmd, LeftHandAim, LeftHandGrip, RightHandAim, RightHandGrip, Tracker0, Tracker1, CustomSensor, Count`
+- `input` `enum class EPoseTrackingFlags : uint32_t`
+  - `None, OrientationValid, PositionValid, LinearVelocityValid, AngularVelocityValid, FullyTracked`
+- `input` `[[nodiscard]] constexpr uint32_t ToPoseTrackingMask(EPoseTrackingFlags _eFlags) noexcept;`
+- `input` `struct alignas(16) SInputPose6DoF`
+  - `core::math::Quat m_qOrientation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `uint32_t m_uTrackingFlags = 0u;`
+  - `core::math::Vec3 m_v3LinearVelocity = core::math::Vec3::Zero();`
+  - `float m_fConfidence = 0.0f;`
+  - `core::math::Vec3 m_v3AngularVelocity = core::math::Vec3::Zero();`
+  - `EXrPoseSlot m_eSlot = EXrPoseSlot::HeadHmd;`
+  - `uint8_t m_uDeviceIndex = 0u;`
+  - `uint8_t m_auPad[2];`
+  - `[[nodiscard]] constexpr bool IsOrientationValid() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsPositionValid() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsTracked() const noexcept;`
+- `input` `class ISixDofPoseProvider`
+  - `virtual ~ISixDofPoseProvider() noexcept = default;`
+  - `ISixDofPoseProvider(const ISixDofPoseProvider&) = delete;`
+  - `ISixDofPoseProvider& operator=(const ISixDofPoseProvider&) = delete;`
+  - `[[nodiscard]] virtual std::string_view GetProviderName() const noexcept = 0;`
+  - `[[nodiscard]] virtual uint32_t PollPoses(SInputPose6DoF* _pOutPoses, uint32_t _uMaxPoses) noexcept = 0;`
+  - `virtual void OnFocusLost() noexcept;`
+- `input` `struct STouchContactState`
+  - `int64_t m_iTouchId = -1;`
+  - `core::math::Vec2 m_v2Position = core::math::Vec2::Zero();`
+  - `core::math::Vec2 m_v2StartPosition = core::math::Vec2::Zero();`
+  - `core::math::Vec2 m_v2Delta = core::math::Vec2::Zero();`
+  - `ETouchPhase m_ePhase = ETouchPhase::Ended;`
+  - `bool m_bActive = false;`
+  - `bool m_bPressedThisFrame = false;`
+  - `bool m_bReleasedThisFrame = false;`
+- `input` `enum class EInputEventKind : uint8_t`
+  - `None, Key, MouseButton, MouseMove, MouseWheel, GamepadConnection, GamepadButton, GamepadAxis, Touch, Pose6DoF, ... (+2)`
+- `input` `struct alignas(16) SInputEvent`
+  - `SInputPose6DoF m_oPose;`
+  - `float m_fX = 0.0f;`
+  - `float m_fY = 0.0f;`
+  - `int64_t m_iTouchId = -1;`
+  - `uint32_t m_uCodepoint = 0u;`
+  - `EKeyCode m_eKey = EKeyCode::Unknown;`
+  - `EInputEventKind m_eKind = EInputEventKind::None;`
+  - `uint8_t m_uSubCode = 0u;`
+  - `uint8_t m_uDeviceIndex = 0u;`
+  - `bool m_bPressed = false;`
+  - `bool m_bIsRepeat = false;`
+  - `uint8_t m_uPad = 0u;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeKey(EKeyCode _eKey, bool _bDown, bool _bRepeat = false) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeMouseButton(EMouseButton _eButton, bool _bDown, float _fPosX = 0.0f, float _fPosY = 0.0f) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeMouseMove(float _fPosX, float _fPosY) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeMouseWheel(float _fWheelX, float _fWheelY) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeGamepadConnection(uint8_t _uGamepadIndex, bool _bConnected) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeGamepadButton(uint8_t _uGamepadIndex, EGamepadButton _eButton, bool _bDown) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeGamepadAxis(uint8_t _uGamepadIndex, EGamepadAxis _eAxis, float _fValue) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeTouch(int64_t _iTouchId, ETouchPhase _ePhase, float _fPosX, float _fPosY) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakePose6DoF(const SInputPose6DoF& _roPose) noexcept;`
+  - `[[nodiscard]] static constexpr SInputEvent MakeFocusChanged(bool _bHasFocus) noexcept;`
+- `input` `enum class EActionValueType : uint8_t`
+  - `Digital, Axis1D, Axis2D, Pose6DoF`
+- `input` `enum class EActionTriggerFlags : uint8_t`
+  - `None, Started, Ongoing, Triggered, Completed, Canceled`
+- `input` `enum class EDeadzoneMode : uint8_t`
+  - `RadialScaled, AxialScaled`
+- `input` `struct SAxisProcessorDesc`
+  - `float m_fDeadzoneMin = 0.15f;`
+  - `float m_fDeadzoneMax = 0.95f;`
+  - `float m_fSensitivityX = 1.0f;`
+  - `float m_fSensitivityY = 1.0f;`
+  - `EDeadzoneMode m_eDeadzoneMode = EDeadzoneMode::RadialScaled;`
+  - `bool m_bInvertX = false;`
+  - `bool m_bInvertY = false;`
+- `input` `enum class EBindingSourceKind : uint8_t`
+  - `None, Key, KeyComposite1D, KeyComposite2D, MouseButton, MouseDelta2D, MouseWheel1D, GamepadButton, GamepadAxis1D, GamepadStick2D, ... (+3)`
+- `input` `struct SActionBinding`
+  - `ActionId m_uActionId = kInvalidActionId;`
+  - `EBindingSourceKind m_eSourceKind = EBindingSourceKind::None;`
+  - `uint8_t m_uGamepadIndex = 0u;`
+  - `EMouseButton m_eMouseButton = EMouseButton::Left;`
+  - `EMouseAxis m_eMouseAxis = EMouseAxis::WheelY;`
+  - `EGamepadButton m_eGamepadButton = EGamepadButton::South;`
+  - `EGamepadAxis m_eAxisX = EGamepadAxis::LeftX;`
+  - `EGamepadAxis m_eAxisY = EGamepadAxis::LeftY;`
+  - `EXrPoseSlot m_ePoseSlot = EXrPoseSlot::RightHandAim;`
+  - `EKeyCode m_aeKeys[kMaxCompositeKeys];`
+  - `SAxisProcessorDesc m_oProcessor;`
+  - `float m_fDigitalPressThreshold = 0.5f;`
+  - `bool m_bConsumeInput = true;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeKey(ActionId _uActionId, EKeyCode _eKey, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeKeyComposite2D(ActionId _uActionId, EKeyCode _eUp, EKeyCode _eDown, EKeyCode _eLeft, EKeyCode _eRight, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeMouseButton(ActionId _uActionId, EMouseButton _eButton, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeMouseDelta2D(ActionId _uActionId, float _fSensitivityX = 1.0f, float _fSensitivityY = 1.0f, bool _bInvertY = false, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeGamepadButton(ActionId _uActionId, EGamepadButton _eButton, uint8_t _uGamepadIndex = 0xFFu, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeGamepadStick2D(ActionId _uActionId, EGamepadAxis _eAxisX = EGamepadAxis::LeftX, EGamepadAxis _eAxisY = EGamepadAxis::LeftY, float _fDeadzoneMin = 0.15f, uint8_t _uGamepadIndex = 0xFFu, bool _bConsume = true) noexcept;`
+  - `[[nodiscard]] static constexpr SActionBinding MakeXrPose6DoF(ActionId _uActionId, EXrPoseSlot _eSlot, bool _bConsume = true) noexcept;`
+- `input` `struct SActionDesc`
+  - `std::string m_sName;`
+  - `ActionId m_uActionId = kInvalidActionId;`
+  - `EActionValueType m_eValueType = EActionValueType::Digital;`
+- `input` `struct alignas(16) SActionState`
+  - `SInputPose6DoF m_oPose;`
+  - `core::math::Vec2 m_v2Axis = core::math::Vec2::Zero();`
+  - `float m_fValue = 0.0f;`
+  - `ContextId m_uEvaluatedContextId = kInvalidContextId;`
+  - `EActionValueType m_eValueType = EActionValueType::Digital;`
+  - `uint8_t m_uTriggerFlags = 0u;`
+  - `EInputDeviceType m_eSourceDevice = EInputDeviceType::None;`
+  - `bool m_bActive = false;`
+  - `bool m_bPressedThisFrame = false;`
+  - `bool m_bReleasedThisFrame = false;`
+  - `bool m_bCanceledThisFrame = false;`
+  - `uint8_t m_uPad = 0u;`
+- `input` `struct alignas(16) SVirtualActionSample`
+  - `SInputPose6DoF m_oPose;`
+  - `ActionId m_uActionId = kInvalidActionId;`
+  - `ContextId m_uTargetContextId = kInvalidContextId;`
+  - `core::math::Vec2 m_v2Axis = core::math::Vec2::Zero();`
+  - `float m_fValue = 0.0f;`
+  - `EActionValueType m_eValueType = EActionValueType::Digital;`
+  - `bool m_bDigitalDown = false;`
+  - `uint8_t m_auPad[6];`
+- `input` `[[nodiscard]] std::string_view KeyCodeToString(EKeyCode _eKey) noexcept;`
+- `input` `[[nodiscard]] bool TryParseKeyCode(std::string_view _svText, EKeyCode& _reOutKey) noexcept;`
+- `input` `[[nodiscard]] std::string_view MouseButtonToString(EMouseButton _eButton) noexcept;`
+- `input` `[[nodiscard]] bool TryParseMouseButton(std::string_view _svText, EMouseButton& _reOutButton) noexcept;`
+- `input` `[[nodiscard]] std::string_view GamepadButtonToString(EGamepadButton _eButton) noexcept;`
+- `input` `[[nodiscard]] bool TryParseGamepadButton(std::string_view _svText, EGamepadButton& _reOutButton) noexcept;`
+- `input` `[[nodiscard]] std::string_view GamepadAxisToString(EGamepadAxis _eAxis) noexcept;`
+- `input` `[[nodiscard]] bool TryParseGamepadAxis(std::string_view _svText, EGamepadAxis& _reOutAxis) noexcept;`
+- `input` `[[nodiscard]] std::string_view XrPoseSlotToString(EXrPoseSlot _eSlot) noexcept;`
+- `input` `[[nodiscard]] bool TryParseXrPoseSlot(std::string_view _svText, EXrPoseSlot& _reOutSlot) noexcept;`
+- `input` `[[nodiscard]] std::string_view BindingSourceKindToString(EBindingSourceKind _eKind) noexcept;`
+- `input` `[[nodiscard]] bool TryParseBindingSourceKind(std::string_view _svText, EBindingSourceKind& _reOutKind) noexcept;`
+- `input` `[[nodiscard]] core::math::Vec2 ApplyAxisProcessor2D(const core::math::Vec2& _rv2Raw, const SAxisProcessorDesc& _roProcessor) noexcept;`
+- `input` `[[nodiscard]] float ApplyAxisProcessor1D(float _fRaw, const SAxisProcessorDesc& _roProcessor) noexcept;`
+
+## `include/input/UserSettingsStorage.h`
+- `input` `inline constexpr uint32_t kUserSettingsRootSchemaVersion = 1u;`
+- `input` `inline constexpr uint32_t kInputBindingsSectionVersion = 1u;`
+- `input` `inline constexpr std::string_view kDefaultUserSettingsFileName = "user_settings.json";`
+- `input` `inline constexpr std::string_view kInputSettingsSectionName = "input";`
+- `input` `enum class EUserStoragePlatform : uint8_t`
+  - `HostDefault, PC, Android, iOS, MetaQuest, Console`
+- `input` `class IPlatformUserPathProvider`
+  - `virtual ~IPlatformUserPathProvider() noexcept = default;`
+  - `[[nodiscard]] virtual EUserStoragePlatform GetPlatform() const noexcept = 0;`
+  - `[[nodiscard]] virtual std::string ResolveWritableUserDirectory(std::string_view _svAppId) const = 0;`
+- `input` `struct SUserSettingsSection`
+  - `std::string m_sName;`
+  - `uint32_t m_uVersion = 1u;`
+  - `std::string m_sRawJsonObject = ";`
+  - `";`
+- `input` `class CUserSettingsStorage`
+  - `CUserSettingsStorage() = default;`
+  - `~CUserSettingsStorage() noexcept = default;`
+  - `CUserSettingsStorage(const CUserSettingsStorage&) = default;`
+  - `CUserSettingsStorage& operator=(const CUserSettingsStorage&) = default;`
+  - `CUserSettingsStorage(CUserSettingsStorage&&) noexcept = default;`
+  - `CUserSettingsStorage& operator=(CUserSettingsStorage&&) noexcept = default;`
+  - `void SetApplicationId(std::string_view _svAppId);`
+  - `[[nodiscard]] std::string_view GetApplicationId() const noexcept;`
+  - `void SetPathProvider(const IPlatformUserPathProvider* _pProvider) noexcept;`
+  - `void SetOverrideDirectory(std::string_view _svDirectoryPath);`
+  - `[[nodiscard]] std::string_view GetOverrideDirectory() const noexcept;`
+  - `[[nodiscard]] std::string ResolveSettingsFilePath(std::string_view _svFileName = kDefaultUserSettingsFileName) const;`
+  - `[[nodiscard]] bool LoadFromFile(std::string_view _svExplicitFilePath =;`
+  - `, bool _bMergeIntoCurrent = false, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool LoadFromJsonString(std::string_view _svJsonText, bool _bMergeIntoCurrent = false, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool SaveToFile(std::string_view _svExplicitFilePath =;`
+  - `, bool _bPrettyPrint = true, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool SerializeToJsonString(std::string& _rsOutJsonText, bool _bPrettyPrint = true, std::string* _pOutError = nullptr) const;`
+  - `void ClearAllSections() noexcept;`
+  - `[[nodiscard]] bool HasSection(std::string_view _svSectionName) const noexcept;`
+  - `[[nodiscard]] const SUserSettingsSection* FindSection(std::string_view _svSectionName) const noexcept;`
+  - `[[nodiscard]] uint32_t GetSectionCount() const noexcept;`
+  - `[[nodiscard]] bool SetSectionRawJson(std::string_view _svSectionName, uint32_t _uSectionVersion, std::string_view _svRawJsonObject, std::string* _pOutError = nullptr);`
+  - `bool RemoveSection(std::string_view _svSectionName) noexcept;`
+  - `// ... (+7 miembros públicos más)`

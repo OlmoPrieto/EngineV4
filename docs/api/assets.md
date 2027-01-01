@@ -93,6 +93,11 @@
   - `CAssetManager& operator=(CAssetManager&& _oOther) noexcept;`
   - `void SetAssetRoot(std::string_view _sRootPath);`
   - `[[nodiscard]] std::string_view GetAssetRoot() const noexcept;`
+  - `void AddSearchRoot(std::string_view _svRootPath, bool _bHighPriority = false);`
+  - `bool RemoveSearchRoot(std::string_view _svRootPath);`
+  - `void ClearSearchRoots() noexcept;`
+  - `[[nodiscard]] const std::vector<std::string>& GetSearchRoots() const noexcept;`
+  - `[[nodiscard]] uint32_t GetSearchRootCount() const noexcept;`
   - `[[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;`
   - `void SetJobSystem(core::jobs::CJobSystem* _pJobSystem) noexcept;`
   - `[[nodiscard]] core::jobs::CJobSystem* GetJobSystem() const noexcept;`
@@ -104,12 +109,7 @@
   - `[[nodiscard]] AssetTypeId GetLoaderAssetType(std::string_view _sExtension) const;`
   - `[[nodiscard]] uint32_t RegisteredLoaderExtensionCount() const noexcept;`
   - `template <typename TAsset> void Reserve(uint32_t _uCapacity);`
-  - `template <typename TAsset> [[nodiscard]] AssetHandle<TAsset> Load(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus = nullptr);`
-  - `template <typename TAsset> [[nodiscard]] AssetHandle<TAsset> LoadAsync(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus = nullptr);`
-  - `template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType> [[nodiscard]] bool ReloadAsync(core::containers::Handle<TTag> _hAsset, EAssetLoadStatus* _pOutStatus = nullptr);`
-  - `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0> [[nodiscard]] bool ReloadAsync(AssetHandle<TAsset> _hAsset, EAssetLoadStatus* _pOutStatus = nullptr);`
-  - `template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType> [[nodiscard]] bool TrySwapLoadedAsset(core::containers::Handle<TTag> _hAsset, TAsset&& _rNewAsset) noexcept;`
-  - `// ... (+32 miembros públicos más)`
+  - `// ... (+37 miembros públicos más)`
 - `assets` `using AssetManager = CAssetManager;`
 - `assets` `template <typename TAsset> void CAssetManager::DestroyStorageFn(void* _pStorage) noexcept;`
 - `assets` `template <typename TAsset> bool CAssetManager::UnloadRawFn(void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept;`
@@ -167,6 +167,13 @@
 - `assets` `inline constexpr std::string_view kExtObj = ".obj";`
 - `assets` `inline constexpr std::string_view kExtMat = ".mat";`
 - `assets` `inline constexpr std::string_view kExtPsy = ".psy";`
+- `assets` `inline constexpr std::string_view kExtPrefab = ".prefab";`
+- `assets` `inline constexpr std::string_view kExtFont = ".font";`
+- `assets` `inline constexpr std::string_view kExtScene = ".scene";`
+- `assets` `inline constexpr std::string_view kExtWav = ".wav";`
+- `assets` `inline constexpr std::string_view kExtOgg = ".ogg";`
+- `assets` `inline constexpr std::string_view kExtMp3 = ".mp3";`
+- `assets` `inline constexpr std::string_view kExtFlac = ".flac";`
 - `assets` `inline constexpr std::string_view kExtPng = ".png";`
 - `assets` `inline constexpr std::string_view kExtJpg = ".jpg";`
 - `assets` `inline constexpr std::string_view kExtJpeg = ".jpeg";`

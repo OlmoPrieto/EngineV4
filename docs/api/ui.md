@@ -71,3 +71,329 @@
   - `EUIElementState GetState() const;`
   - `static void SetDefaultConfig(const SUIInputTextConfig& _oConfig);`
   - `static const SUIInputTextConfig& GetDefaultConfig();`
+
+## `include/ui/UiFontAsset.h`
+- `ui` `inline constexpr uint32_t kUiFontSchemaVersion = 1u;`
+- `ui` `inline constexpr uint32_t kUiAsciiFastLutSize = 128u;`
+- `ui` `inline constexpr uint32_t kInvalidGlyphIndex = 0xFFFFFFFFu;`
+- `ui` `enum class EUiFontAtlasKind : uint8_t`
+  - `Sdf, Msdf`
+- `ui` `struct SUiGlyphMetrics`
+  - `uint32_t m_uCodepoint = 0u;`
+  - `float m_fAdvanceEm = 0.0f;`
+  - `float m_fPlaneLeftEm = 0.0f;`
+  - `float m_fPlaneTopEm = 0.0f;`
+  - `float m_fPlaneRightEm = 0.0f;`
+  - `float m_fPlaneBottomEm = 0.0f;`
+  - `float m_fAtlasU0 = 0.0f;`
+  - `float m_fAtlasV0 = 0.0f;`
+  - `float m_fAtlasU1 = 0.0f;`
+  - `float m_fAtlasV1 = 0.0f;`
+  - `bool m_bHasQuad = false;`
+- `ui` `struct SUiKerningPair`
+  - `uint32_t m_uLeftCodepoint = 0u;`
+  - `uint32_t m_uRightCodepoint = 0u;`
+  - `float m_fAdvanceDeltaEm = 0.0f;`
+  - `[[nodiscard]] constexpr uint64_t PackedKey() const noexcept;`
+- `ui` `struct SUiTextMeasureResult`
+  - `core::math::Vec2 m_v2Size = core::math::Vec2::Zero();`
+  - `uint32_t m_uLineCount = 0u;`
+  - `uint32_t m_uVisibleGlyphCount = 0u;`
+- `ui` `class CUiFontAsset`
+  - `CUiFontAsset() noexcept;`
+  - `~CUiFontAsset() noexcept = default;`
+  - `CUiFontAsset(const CUiFontAsset&) = default;`
+  - `CUiFontAsset& operator=(const CUiFontAsset&) = default;`
+  - `CUiFontAsset(CUiFontAsset&&) noexcept = default;`
+  - `CUiFontAsset& operator=(CUiFontAsset&&) noexcept = default;`
+  - `uint32_t m_uSchemaVersion = kUiFontSchemaVersion;`
+  - `std::string m_sFontName;`
+  - `std::string m_sAtlasTexturePath;`
+  - `assets::AssetID m_uAtlasTextureAssetId = assets::kInvalidAssetID;`
+  - `scene::TextureHandle m_hAtlasTexture = scene::TextureHandle::Invalid();`
+  - `uint32_t m_uAtlasBindlessIndex = render::kInvalidBindlessIndex;`
+  - `EUiFontAtlasKind m_eAtlasKind = EUiFontAtlasKind::Msdf;`
+  - `uint32_t m_uAtlasWidth = 0u;`
+  - `uint32_t m_uAtlasHeight = 0u;`
+  - `float m_fEmSizePx = 32.0f;`
+  - `float m_fDistanceRangePx = 4.0f;`
+  - `float m_fLineHeightEm = 1.2f;`
+  - `float m_fAscenderEm = 0.95f;`
+  - `float m_fDescenderEm = -0.25f;`
+  - `uint32_t m_uFallbackCodepoint = static_cast<uint32_t>('?');`
+  - `std::vector<SUiGlyphMetrics> m_vctGlyphs;`
+  - `std::vector<SUiKerningPair> m_vctKerningPairs;`
+  - `void Clear() noexcept;`
+  - `// ... (+6 miembros públicos más)`
+- `ui` `class CUiFontLoader final : public assets::IAssetLoader<CUiFontAsset>`
+  - `CUiFontLoader() noexcept = default;`
+  - `~CUiFontLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const assets::AssetLoadContext& _rContext, CUiFontAsset& _rOutFont) override;`
+  - `[[nodiscard]] bool FinalizeUpload(const assets::AssetLoadContext& _rContext, CUiFontAsset& _rFont) override;`
+  - `void Unload(CUiFontAsset& _rFont) noexcept override;`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _svFilePath, CUiFontAsset& _rOutFont, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromJsonString(std::string_view _svJsonText, CUiFontAsset& _rOutFont, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SerializeToJsonString(const CUiFontAsset& _roFont, std::string& _rsOutJsonText, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToFile(std::string_view _svFilePath, const CUiFontAsset& _roFont, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+
+## `include/ui/UiLayout.h`
+- `ui` `inline constexpr uint32_t kMaxUiContainerDepth = 16u;`
+- `ui` `inline constexpr uint32_t kMaxUiClipStackDepth = 16u;`
+- `ui` `struct SUiPanelStyle`
+  - `render::Color m_oFillColor;`
+  - `render::Color m_oBorderColor;`
+  - `float m_fCornerRadiusPx = 6.0f;`
+  - `float m_fBorderWidthPx = 1.5f;`
+- `ui` `struct SUiTextStyle`
+  - `scene::UiFontHandle m_hFont = scene::UiFontHandle::Invalid();`
+  - `const CUiFontAsset* m_pDirectFont = nullptr;`
+  - `render::Color m_oColor;`
+  - `render::Color m_oOutlineColor;`
+  - `float m_fFontSizePx = 24.0f;`
+  - `float m_fLetterSpacingPx = 0.0f;`
+  - `float m_fOutlineWidthPx = 0.0f;`
+  - `EUiTextAlign m_eAlign = EUiTextAlign::Left;`
+  - `EUiTextVerticalAlign m_eVerticalAlign = EUiTextVerticalAlign::Middle;`
+- `ui` `struct SUiContainerDesc`
+  - `EUiContainerAxis m_eAxis = EUiContainerAxis::Vertical;`
+  - `EUiAnchor m_eAnchor = EUiAnchor::Center;`
+  - `core::math::Vec2 m_v2Size = core::math::Vec2(320.0f, 240.0f);`
+  - `core::math::Vec2 m_v2Offset = core::math::Vec2::Zero();`
+  - `SUiMargins m_oMargins;`
+  - `SUiMargins m_oPadding = SUiMargins::Uniform(12.0f);`
+  - `float m_fItemSpacingPx = 8.0f;`
+  - `bool m_bDrawBackground = false;`
+  - `SUiPanelStyle m_oBackgroundStyle;`
+- `ui` `enum class EUiWidgetKind : uint8_t`
+  - `Button, Toggle, Slider, VirtualJoystick, VirtualButton, CustomFocusable`
+- `ui` `struct SUiInteractiveWidgetRecord`
+  - `UiWidgetId m_uWidgetId = kInvalidUiWidgetId;`
+  - `UiCanvasId m_uCanvasId = kScreenSpaceCanvasId;`
+  - `SUiRect m_oCanvasRect;`
+  - `EUiWidgetKind m_eKind = EUiWidgetKind::Button;`
+  - `bool m_bEnabled = true;`
+  - `bool m_bFocusable = true;`
+  - `UiWidgetId m_uExplicitNavUp = kInvalidUiWidgetId;`
+  - `UiWidgetId m_uExplicitNavDown = kInvalidUiWidgetId;`
+  - `UiWidgetId m_uExplicitNavLeft = kInvalidUiWidgetId;`
+  - `UiWidgetId m_uExplicitNavRight = kInvalidUiWidgetId;`
+- `ui` `struct SUiCanvasDrawSlice`
+  - `UiCanvasId m_uCanvasId = kScreenSpaceCanvasId;`
+  - `EUiProjectionMode m_eProjectionMode = EUiProjectionMode::ScreenSpace2D;`
+  - `float m_fVirtualWidth = 1280.0f;`
+  - `float m_fVirtualHeight = 720.0f;`
+  - `float m_fSdfPixelRange = 4.0f;`
+  - `SUiWorldCanvasDesc m_oWorldDesc;`
+  - `uint32_t m_uFirstQuad = 0u;`
+  - `uint32_t m_uQuadCount = 0u;`
+- `ui` `[[nodiscard]] SUiRect ResolveAnchoredRect(const SUiRect& _roParentRect, EUiAnchor _eAnchor, const core::math::Vec2& _rv2DesiredSize, const core::math::Vec2& _rv2Offset = core::math::Vec2::Zero(), const SUiMargins& _roMargins =;`
+- `ui` `[[nodiscard]] SUiRect ComputeSafeAreaRect(float _fViewportWidth, float _fViewportHeight, const SUiSafeAreaConfig& _roSafeArea) noexcept;`
+- `ui` `class CUiLayoutContext`
+  - `static constexpr uint32_t kDefaultReservedQuads = 4096u;`
+  - `static constexpr uint32_t kDefaultReservedWidgets = 128u;`
+  - `static constexpr uint32_t kDefaultReservedCanvases = 8u;`
+  - `CUiLayoutContext() = default;`
+  - `~CUiLayoutContext() noexcept = default;`
+  - `CUiLayoutContext(const CUiLayoutContext&) = delete;`
+  - `CUiLayoutContext& operator=(const CUiLayoutContext&) = delete;`
+  - `CUiLayoutContext(CUiLayoutContext&&) noexcept = default;`
+  - `CUiLayoutContext& operator=(CUiLayoutContext&&) noexcept = default;`
+  - `void Reserve(uint32_t _uMaxQuads = kDefaultReservedQuads, uint32_t _uMaxWidgets = kDefaultReservedWidgets, uint32_t _uMaxCanvases = kDefaultReservedCanvases);`
+  - `void SetDefaultFont(const CUiFontAsset* _pDefaultFont) noexcept;`
+  - `[[nodiscard]] const CUiFontAsset* GetDefaultFont() const noexcept;`
+  - `void BeginFrame(float _fViewportWidth, float _fViewportHeight, const SUiSafeAreaConfig& _roSafeArea =;`
+  - `, float _fUiScale = 1.0f) noexcept;`
+  - `void EndFrame() noexcept;`
+  - `bool BeginScreenCanvas(UiCanvasId _uCanvasId = kScreenSpaceCanvasId, float _fVirtualWidth = 0.0f, float _fVirtualHeight = 0.0f) noexcept;`
+  - `bool BeginWorldCanvas(UiCanvasId _uCanvasId, const SUiWorldCanvasDesc& _roWorldDesc) noexcept;`
+  - `void EndCanvas() noexcept;`
+  - `[[nodiscard]] UiCanvasId GetActiveCanvasId() const noexcept;`
+  - `[[nodiscard]] const SUiRect& GetViewportRect() const noexcept;`
+  - `[[nodiscard]] const SUiRect& GetSafeAreaRect() const noexcept;`
+  - `[[nodiscard]] const SUiRect& GetCurrentParentRect() const noexcept;`
+  - `bool BeginContainer(const SUiContainerDesc& _roDesc) noexcept;`
+  - `[[nodiscard]] SUiRect AllocateSlot(const core::math::Vec2& _rv2ItemSize, const SUiMargins& _roItemMargins =;`
+  - `// ... (+17 miembros públicos más)`
+
+## `include/ui/UiNavigation.h`
+- `ui` `struct alignas(16) SUiRayPointerDesc`
+  - `core::math::Vec3 m_v3Origin = core::math::Vec3::Zero();`
+  - `float m_fMaxDistance = 25.0f;`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3(0.0f, 0.0f, -1.0f);`
+  - `bool m_bEnabled = false;`
+  - `bool m_bPrimaryDown = false;`
+  - `uint8_t m_auPad[2];`
+- `ui` `struct SUiWidgetVisualTheme`
+  - `SUiPanelStyle m_oNormal;`
+  - `SUiPanelStyle m_oHovered;`
+  - `SUiPanelStyle m_oFocused;`
+  - `SUiPanelStyle m_oPressed;`
+  - `SUiPanelStyle m_oDisabled;`
+  - `render::Color m_oAccentFill;`
+  - `SUiTextStyle m_oText;`
+- `ui` `struct SUiVirtualJoystickDesc`
+  - `SUiRect m_oTouchZoneRect;`
+  - `input::ActionId m_uTargetActionId = input::kActionMove;`
+  - `input::ContextId m_uTargetContextId = input::kContextGameplay;`
+  - `float m_fOuterRadiusPx = 64.0f;`
+  - `float m_fThumbRadiusPx = 26.0f;`
+  - `float m_fDeadzoneRatio = 0.12f;`
+  - `bool m_bFloatingOriginOnTouch = false;`
+  - `render::Color m_oBaseColor;`
+  - `render::Color m_oThumbColor;`
+- `ui` `struct SUiVirtualButtonDesc`
+  - `SUiRect m_oButtonRect;`
+  - `std::string_view m_svLabel;`
+  - `input::ActionId m_uTargetActionId = input::kActionJump;`
+  - `input::ContextId m_uTargetContextId = input::kContextGameplay;`
+  - `SUiWidgetVisualTheme m_oTheme;`
+- `ui` `struct SUiWidgetInteraction`
+  - `bool m_bHovered = false;`
+  - `bool m_bFocused = false;`
+  - `bool m_bHeld = false;`
+  - `bool m_bActivated = false;`
+  - `bool m_bValueChanged = false;`
+  - `float m_fPointerNormalizedX = 0.0f;`
+  - `float m_fPointerNormalizedY = 0.0f;`
+- `ui` `class CUiNavigator`
+  - `CUiNavigator() = default;`
+  - `~CUiNavigator() noexcept = default;`
+  - `CUiNavigator(const CUiNavigator&) = delete;`
+  - `CUiNavigator& operator=(const CUiNavigator&) = delete;`
+  - `CUiNavigator(CUiNavigator&&) noexcept = default;`
+  - `CUiNavigator& operator=(CUiNavigator&&) noexcept = default;`
+  - `void ResetState() noexcept;`
+  - `void SetRayPointer(const SUiRayPointerDesc& _roRayPointer) noexcept;`
+  - `void ClearExplicitRayPointer() noexcept;`
+  - `void UpdateNavigation(const CUiLayoutContext& _roLayoutContext, const input::CInputSystem& _roInputSystem, float _fDeltaSeconds) noexcept;`
+  - `void SetFocusedWidget(UiWidgetId _uWidgetId) noexcept;`
+  - `[[nodiscard]] UiWidgetId GetFocusedWidget() const noexcept;`
+  - `[[nodiscard]] UiWidgetId GetHoveredWidget() const noexcept;`
+  - `[[nodiscard]] UiWidgetId GetActivePressedWidget() const noexcept;`
+  - `[[nodiscard]] bool WasCancelTriggered() const noexcept;`
+  - `[[nodiscard]] const SUiWorldRayHit& GetLastWorldRayHit() const noexcept;`
+  - `[[nodiscard]] UiCanvasId GetLastWorldRayHitCanvasId() const noexcept;`
+  - `[[nodiscard]] SUiWidgetInteraction QueryInteraction(UiWidgetId _uWidgetId) const noexcept;`
+  - `bool Button(CUiLayoutContext& _rLayout, UiWidgetId _uWidgetId, const SUiRect& _roRect, std::string_view _svLabel, const SUiWidgetVisualTheme& _roTheme =;`
+  - `, bool _bEnabled = true, const assets::CAssetManager* _pAssetManager = nullptr) noexcept;`
+  - `bool Toggle(CUiLayoutContext& _rLayout, UiWidgetId _uWidgetId, const SUiRect& _roRect, std::string_view _svLabel, bool& _rbInOutValue, const SUiWidgetVisualTheme& _roTheme =;`
+  - `, bool _bEnabled = true, const assets::CAssetManager* _pAssetManager = nullptr) noexcept;`
+  - `bool SliderFloat(CUiLayoutContext& _rLayout, UiWidgetId _uWidgetId, const SUiRect& _roRect, float& _rfInOutValue, float _fMinValue, float _fMaxValue, float _fKeyboardGamepadStep = 0.05f, const SUiWidgetVisualTheme& _roTheme =;`
+  - `, bool _bEnabled = true) noexcept;`
+  - `// ... (+2 miembros públicos más)`
+
+## `include/ui/UiRenderPass.h`
+- `ui` `struct SUiRenderPassConfig`
+  - `uint32_t m_uMaxQuadsPerFrame = 16384u;`
+  - `uint32_t m_uMaxCanvasesPerFrame = 32u;`
+- `ui` `struct SUiRenderStats`
+  - `uint32_t m_uScreenSpaceCanvasCount = 0u;`
+  - `uint32_t m_uWorldSpaceCanvasCount = 0u;`
+  - `uint32_t m_uScreenSpaceQuadCount = 0u;`
+  - `uint32_t m_uWorldSpaceQuadCount = 0u;`
+  - `uint32_t m_uDrawCallCount = 0u;`
+  - `uint32_t m_uRingBytesUploaded = 0u;`
+  - `uint32_t m_uDroppedQuadCount = 0u;`
+- `ui` `class CUiRenderPass`
+  - `CUiRenderPass() = default;`
+  - `~CUiRenderPass() = default;`
+  - `CUiRenderPass(const CUiRenderPass&) = delete;`
+  - `CUiRenderPass& operator=(const CUiRenderPass&) = delete;`
+  - `bool Initialize(render::IRenderDevice& _roDevice, render::Backend _eBackend, const SUiRenderPassConfig& _roConfig =;`
+  - `, std::string* _pOutError = nullptr);`
+  - `void Shutdown(render::IRenderDevice& _roDevice);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void BeginPass(const core::math::Mat4& _rm4WorldViewProj = core::math::Mat4::Identity()) noexcept;`
+  - `uint32_t SubmitLayoutContext(const CUiLayoutContext& _roLayoutContext) noexcept;`
+  - `bool SubmitCanvasQuads(const SGpuUiQuad* _pQuads, uint32_t _uQuadCount, const SUiCanvasDrawSlice& _roCanvasDesc) noexcept;`
+  - `render::RGPassHandle AddWorldSpacePassToRenderGraph(render::CRenderGraph& _roGraph, render::RGResourceHandle _hColorTarget, render::RGResourceHandle _hDepthTarget, const char* _pPassName = "UiWorldSpacePass");`
+  - `render::RGPassHandle AddScreenSpacePassToRenderGraph(render::CRenderGraph& _roGraph, render::RGResourceHandle _hColorTarget, render::ELoadOp _eColorLoadOp = render::ELoadOp::Load, render::Color _oClearColor = render::Color;`
+  - `, const char* _pPassName = "UiScreenSpacePass");`
+  - `void ExecuteWorldSpace(render::IRenderDevice& _roDevice);`
+  - `void ExecuteScreenSpace(render::IRenderDevice& _roDevice);`
+  - `[[nodiscard]] const SUiRenderPassConfig& GetConfig() const noexcept;`
+  - `[[nodiscard]] const SUiRenderStats& GetLastFrameStats() const noexcept;`
+  - `[[nodiscard]] uint32_t GetPendingScreenQuadCount() const noexcept;`
+  - `[[nodiscard]] uint32_t GetPendingWorldQuadCount() const noexcept;`
+  - `[[nodiscard]] render::Texture GetFallbackWhiteTexture() const noexcept;`
+  - `[[nodiscard]] const CUiFontAsset& GetBuiltinFallbackFont() const noexcept;`
+
+## `include/ui/UiTypes.h`
+- `ui` `using UiWidgetId = uint64_t;`
+- `ui` `inline constexpr UiWidgetId kInvalidUiWidgetId = 0ull;`
+- `ui` `using UiCanvasId = uint32_t;`
+- `ui` `inline constexpr UiCanvasId kScreenSpaceCanvasId = 0u;`
+- `ui` `[[nodiscard]] constexpr UiWidgetId HashUiWidgetId(std::string_view _svLabel, UiWidgetId _uSeed = 0xcbf29ce484222325ull) noexcept;`
+- `ui` `enum class EUiProjectionMode : uint8_t`
+  - `ScreenSpace2D, WorldSpace3D`
+- `ui` `enum class EUiAnchor : uint8_t`
+  - `TopLeft, TopCenter, TopRight, CenterLeft, Center, CenterRight, BottomLeft, BottomCenter, BottomRight, StretchTop, ... (+4)`
+- `ui` `enum class EUiContainerAxis : uint8_t`
+  - `None, Horizontal, Vertical`
+- `ui` `enum class EUiTextAlign : uint8_t`
+  - `Left, Center, Right`
+- `ui` `enum class EUiTextVerticalAlign : uint8_t`
+  - `Top, Middle, Bottom`
+- `ui` `enum class EUiQuadShaderMode : uint8_t`
+  - `SolidRoundedRect, TexturedRgba, SdfGlyph, MsdfGlyph`
+- `ui` `struct SUiRect`
+  - `float m_fX = 0.0f;`
+  - `float m_fY = 0.0f;`
+  - `float m_fWidth = 0.0f;`
+  - `float m_fHeight = 0.0f;`
+  - `[[nodiscard]] constexpr float MinX() const noexcept;`
+  - `[[nodiscard]] constexpr float MinY() const noexcept;`
+  - `[[nodiscard]] constexpr float MaxX() const noexcept;`
+  - `[[nodiscard]] constexpr float MaxY() const noexcept;`
+  - `[[nodiscard]] constexpr core::math::Vec2 Center() const noexcept;`
+  - `[[nodiscard]] constexpr bool Contains(const core::math::Vec2& _rv2Point) const noexcept;`
+  - `[[nodiscard]] static constexpr SUiRect Intersect(const SUiRect& _roA, const SUiRect& _roB) noexcept;`
+- `ui` `struct SUiMargins`
+  - `float m_fLeft = 0.0f;`
+  - `float m_fTop = 0.0f;`
+  - `float m_fRight = 0.0f;`
+  - `float m_fBottom = 0.0f;`
+  - `[[nodiscard]] static constexpr SUiMargins Uniform(float _fAll) noexcept;`
+  - `[[nodiscard]] static constexpr SUiMargins Symmetric(float _fHorizontal, float _fVertical) noexcept;`
+- `ui` `struct SUiSafeAreaConfig`
+  - `float m_fInsetLeftPx = 0.0f;`
+  - `float m_fInsetTopPx = 0.0f;`
+  - `float m_fInsetRightPx = 0.0f;`
+  - `float m_fInsetBottomPx = 0.0f;`
+  - `float m_fTvOverscanRatioX = 0.0f;`
+  - `float m_fTvOverscanRatioY = 0.0f;`
+  - `[[nodiscard]] static constexpr SUiSafeAreaConfig FromRenderInsets(const render::SafeAreaInsets& _roInsets, float _fTvOverscanRatio = 0.0f) noexcept;`
+- `ui` `[[nodiscard]] constexpr uint32_t PackUiColorRgba8(render::Color _oColor) noexcept;`
+- `ui` `struct alignas(16) SUiWorldCanvasDesc`
+  - `core::math::Quat m_qWorldRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3WorldCenter = core::math::Vec3(0.0f, 1.5f, -2.0f);`
+  - `float m_fWorldWidthMeters = 1.6f;`
+  - `float m_fWorldHeightMeters = 0.9f;`
+  - `float m_fVirtualWidth = 1280.0f;`
+  - `float m_fVirtualHeight = 720.0f;`
+  - `bool m_bDepthTest = true;`
+  - `bool m_bDoubleSided = true;`
+  - `uint8_t m_auPad[2];`
+  - `[[nodiscard]] core::math::Mat4 BuildCanvasToWorldMatrix() const noexcept;`
+- `ui` `struct SUiWorldRayHit`
+  - `core::math::Vec3 m_v3WorldHitPoint = core::math::Vec3::Zero();`
+  - `core::math::Vec2 m_v2CanvasPosition = core::math::Vec2::Zero();`
+  - `float m_fRayDistance = 0.0f;`
+  - `bool m_bHit = false;`
+- `ui` `[[nodiscard]] SUiWorldRayHit IntersectRayWithWorldCanvas(const core::math::Vec3& _rv3RayOrigin, const core::math::Vec3& _rv3RayDirNormalized, const SUiWorldCanvasDesc& _roCanvas, float _fMaxDistance = 100.0f) noexcept;`
+- `ui` `struct alignas(16) SGpuUiQuad`
+  - `float m_afRect[4];`
+  - `float m_afUvRect[4];`
+  - `float m_afClipRect[4];`
+  - `uint32_t m_uColorRgba8 = 0xFFFFFFFFu;`
+  - `uint32_t m_uBorderColorRgba8 = 0x00000000u;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `uint16_t m_uCornerRadiusFixed4 = 0u;`
+  - `uint8_t m_uBorderWidthFixed2 = 0u;`
+  - `uint8_t m_uShaderFlags = 0u;`
+- `ui` `struct alignas(16) SGpuUiPushConstants`
+  - `float m_afCanvasToClip[16];`
+  - `float m_fSdfPixelRange = 4.0f;`
+  - `uint32_t m_uQuadBaseOffset = 0u;`
+  - `uint32_t m_uFallbackWhiteBindlessIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uCanvasFlags = 0u;`

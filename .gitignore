@@ -46,3 +46,6 @@ assets/scenes/
 # --- Docs ---
 docs/FULL_ARCHITECTURE.md
 docs/ARCHITECTURE.md.bak
+
+# --- Git Worktrees ---
+.worktrees/

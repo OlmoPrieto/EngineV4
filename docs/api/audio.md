@@ -2,6 +2,102 @@
 
 > **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
 
+## `include/audio/AudioEcsSystem.h`
+- `audio` `struct SAudioEcsSystemConfig`
+  - `uint32_t m_uMaxPhysicalVoices = 64u;`
+  - `float m_fVirtualizeGainThreshold = 0.001f;`
+  - `bool m_bAutoLoadClipsByAssetId = true;`
+- `audio` `struct SAudioEcsTickStats`
+  - `uint32_t m_uActiveListeners = 0u;`
+  - `uint32_t m_uSyncedSourceEntities = 0u;`
+  - `uint32_t m_uActiveVoices = 0u;`
+  - `uint32_t m_uReclaimedDestroyedEntityVoices = 0u;`
+  - `core::math::Vec3 m_v3ListenerPosition = core::math::Vec3::Zero();`
+- `audio` `class CAudioEcsSystem`
+  - `CAudioEcsSystem() noexcept = default;`
+  - `~CAudioEcsSystem() noexcept = default;`
+  - `CAudioEcsSystem(const CAudioEcsSystem&) = delete;`
+  - `CAudioEcsSystem& operator=(const CAudioEcsSystem&) = delete;`
+  - `CAudioEcsSystem(CAudioEcsSystem&&) noexcept = default;`
+  - `CAudioEcsSystem& operator=(CAudioEcsSystem&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(IAudioBackend* _pBackend, assets::CAssetManager* _pAssetManager = nullptr, const SAudioEcsSystemConfig& _roConfig =;`
+  - `);`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void SetBackend(IAudioBackend* _pBackend) noexcept;`
+  - `[[nodiscard]] IAudioBackend* GetBackend() const noexcept;`
+  - `void SetAssetManager(assets::CAssetManager* _pAssetManager) noexcept;`
+  - `void SetSpatializerExtension(ISpatializerExtension* _pSpatializer) noexcept;`
+  - `SAudioEcsTickStats Tick(ecs::CRegistry& _rRegistry, float _fDeltaSeconds) noexcept;`
+  - `bool PlayEntity(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `bool StopEntity(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `bool ReleaseEntityVoice(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `[[nodiscard]] bool IsEntityPlaying(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) const noexcept;`
+  - `[[nodiscard]] SSpatialVoiceEvaluation EvaluateEntitySpatialState(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) const noexcept;`
+  - `uint32_t StopAllLevelVoices(ecs::CRegistry& _rRegistry, bool _bIncludePersistent = false) noexcept;`
+  - `uint32_t ReleaseAllTrackedVoices() noexcept;`
+  - `[[nodiscard]] uint32_t GetTrackedVoiceCount() const noexcept;`
+  - `[[nodiscard]] const SAudioEcsTickStats& GetLastTickStats() const noexcept;`
+
+## `include/audio/AudioTypes.h`
+- `audio` `enum class EAudioBus : uint8_t`
+  - `Master, SFX, Music, UI, Voice, Count`
+- `audio` `[[nodiscard]] std::string_view AudioBusToString(EAudioBus _eBus) noexcept;`
+- `audio` `[[nodiscard]] bool TryParseAudioBus(std::string_view _svText, EAudioBus& _reOutBus) noexcept;`
+- `audio` `enum class EAudioAttenuationModel : uint8_t`
+  - `None, InverseDistanceClamped, LinearClamped, ExponentialClamped`
+- `audio` `enum class EAudioSeekOrigin : uint8_t`
+  - `Begin, Current, End`
+- `audio` `enum class EAudioClipFormat : uint8_t`
+  - `Unknown, Wav, Flac, Mp3, OggVorbis, ProceduralPcmF32`
+- `audio` `inline constexpr size_t kDefaultAudioStreamThresholdBytes = 512u * 1024u;`
+- `audio` `class IAudioDataSource`
+  - `virtual ~IAudioDataSource() noexcept = default;`
+  - `IAudioDataSource(const IAudioDataSource&) = delete;`
+  - `IAudioDataSource& operator=(const IAudioDataSource&) = delete;`
+  - `[[nodiscard]] virtual bool Read(void* _pDst, size_t _uBytesToRead, size_t& _ruOutBytesRead) noexcept = 0;`
+  - `[[nodiscard]] virtual bool Seek(int64_t _iByteOffset, EAudioSeekOrigin _eOrigin) noexcept = 0;`
+  - `[[nodiscard]] virtual bool Tell(uint64_t& _ruOutCursor) const noexcept = 0;`
+  - `[[nodiscard]] virtual bool GetSize(uint64_t& _ruOutTotalBytes) const noexcept = 0;`
+  - `[[nodiscard]] virtual std::unique_ptr<IAudioDataSource> Clone() const noexcept = 0;`
+- `audio` `class IAudioStreamResolver`
+  - `virtual ~IAudioStreamResolver() noexcept = default;`
+  - `[[nodiscard]] virtual std::unique_ptr<IAudioDataSource> OpenAudioStream(std::string_view _svVirtualPath, std::string_view _svResolvedPath) const noexcept = 0;`
+- `audio` `struct AudioClipAsset`
+  - `std::string m_sVirtualPath;`
+  - `std::string m_sResolvedPath;`
+  - `EAudioClipFormat m_eFormat = EAudioClipFormat::Unknown;`
+  - `uint32_t m_uSampleRate = 48000u;`
+  - `uint32_t m_uChannels = 2u;`
+  - `uint64_t m_uTotalPcmFrames = 0ull;`
+  - `float m_fDurationSeconds = 0.0f;`
+  - `bool m_bPreferStreaming = false;`
+  - `std::vector<uint8_t> m_vctResidentBytes;`
+  - `std::unique_ptr<IAudioDataSource> m_pStreamPrototype;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] static AudioClipAsset CreateProceduralTone(float _fFrequencyHz = 440.0f, float _fDurationSeconds = 0.25f, uint32_t _uSampleRate = 48000u, uint32_t _uChannels = 1u);`
+- `audio` `class CAudioClipLoader final : public assets::IAssetLoader<AudioClipAsset>`
+  - `explicit CAudioClipLoader(size_t _uStreamThresholdBytes = kDefaultAudioStreamThresholdBytes, const IAudioStreamResolver* _pStreamResolver = nullptr);`
+  - `~CAudioClipLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const assets::AssetLoadContext& _rContext, AudioClipAsset& _rOutClip) override;`
+  - `void Unload(AudioClipAsset& _rClip) noexcept override;`
+  - `[[nodiscard]] static bool RegisterDefaultExtensions(assets::CAssetManager& _rAssetManager, size_t _uStreamThresholdBytes = kDefaultAudioStreamThresholdBytes, const IAudioStreamResolver* _pStreamResolver = nullptr);`
+- `audio` `struct alignas(16) SSpatialVoiceEvaluation`
+  - `core::math::Vec3 m_v3ListenerSpaceDir = core::math::Vec3(0.0f, 0.0f, -1.0f);`
+  - `float m_fDistance = 0.0f;`
+  - `float m_fAttenuationGain = 1.0f;`
+  - `float m_fStereoPan = 0.0f;`
+  - `float m_fDopplerPitchScale = 1.0f;`
+  - `float m_fLowPassCutoffNormalized = 1.0f;`
+- `audio` `class ISpatializerExtension`
+  - `virtual ~ISpatializerExtension() noexcept = default;`
+  - `[[nodiscard]] virtual std::string_view GetExtensionName() const noexcept = 0;`
+  - `virtual void EvaluateBinauralVoice(scene::AudioSourceHandle _hSource, const core::math::Vec3& _rv3SourcePos, const core::math::Vec3& _rv3ListenerPos, const core::math::Quat& _rqListenerRot, SSpatialVoiceEvaluation& _rInOutEval) noexcept = 0;`
+  - `virtual void OnVoiceReleased(scene::AudioSourceHandle _hSource) noexcept;`
+- `audio` `[[nodiscard]] float ComputeDistanceAttenuation(float _fDistance, float _fMinDistance, float _fMaxDistance, EAudioAttenuationModel _eModel = EAudioAttenuationModel::InverseDistanceClamped) noexcept;`
+- `audio` `[[nodiscard]] SSpatialVoiceEvaluation EvaluateSpatialVoice3D(const core::math::Vec3& _rv3SourcePos, const core::math::Vec3& _rv3ListenerPos, const core::math::Quat& _rqListenerRot, float _fMinDistance, float _fMaxDistance, EAudioAttenuationModel _eModel = EAudioAttenuationModel::InverseDistanceClamped) noexcept;`
+
 ## `include/audio/IAudioBackend.h`
 - `audio` `using AudioClipHandle = scene::AudioClipHandle;`
 - `audio` `using AudioSourceHandle = scene::AudioSourceHandle;`
@@ -15,6 +111,11 @@
   - `float m_fMaxDistance = 50.0f;`
   - `bool m_bLooping = false;`
   - `bool m_bSpatialized = true;`
+  - `EAudioBus m_eBus = EAudioBus::SFX;`
+  - `EAudioAttenuationModel m_eAttenuation = EAudioAttenuationModel::InverseDistanceClamped;`
+  - `bool m_bStreaming = false;`
+  - `bool m_bLevelScoped = true;`
+  - `bool m_bEnableHrtf = false;`
 - `audio` `class IAudioBackend`
   - `virtual ~IAudioBackend() noexcept = default;`
   - `IAudioBackend(const IAudioBackend&) = delete;`
@@ -36,6 +137,11 @@
   - `virtual bool SetSourceLooping(AudioSourceHandle _hSource, bool _bLooping) noexcept = 0;`
   - `virtual bool SetSourceTransform(AudioSourceHandle _hSource, const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation = core::math::Quat::Identity()) noexcept = 0;`
   - `virtual void SetListenerTransform(const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation, float _fMasterVolume = 1.0f) noexcept = 0;`
+  - `virtual bool Suspend() noexcept;`
+  - `virtual bool Resume() noexcept;`
+  - `[[nodiscard]] virtual bool IsSuspended() const noexcept;`
+  - `virtual bool SetBusVolume(EAudioBus _eBus, float _fVolume) noexcept;`
+  - `// ... (+8 miembros públicos más)`
 - `audio` `class CNullAudioBackend final : public IAudioBackend`
   - `static constexpr uint32_t kDefaultReservedSources = 64u;`
   - `CNullAudioBackend() noexcept = default;`
@@ -63,3 +169,41 @@
   - `bool SetSourceTransform(AudioSourceHandle _hSource, const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation = core::math::Quat::Identity()) noexcept override;`
   - `// ... (+6 miembros públicos más)`
 - `audio` `using NullAudioBackend = CNullAudioBackend;`
+
+## `include/audio/MiniaudioBackend.h`
+- `audio` `struct SMiniaudioBackendConfig`
+  - `uint32_t m_uMaxVoices = 128u;`
+  - `uint32_t m_uSampleRate = 48000u;`
+  - `uint32_t m_uChannels = 2u;`
+  - `uint32_t m_uPeriodSizeInFrames = 512u;`
+  - `bool m_bUseNullDevice = false;`
+  - `bool m_bFallbackToNullDeviceOnFailure = true;`
+  - `assets::CAssetManager* m_pAssetManager = nullptr;`
+  - `const IAudioStreamResolver* m_pStreamResolver = nullptr;`
+  - `ISpatializerExtension* m_pSpatializerExtension = nullptr;`
+- `audio` `class CMiniaudioBackend final : public IAudioBackend`
+  - `CMiniaudioBackend() noexcept;`
+  - `~CMiniaudioBackend() noexcept override;`
+  - `CMiniaudioBackend(const CMiniaudioBackend&) = delete;`
+  - `CMiniaudioBackend& operator=(const CMiniaudioBackend&) = delete;`
+  - `CMiniaudioBackend(CMiniaudioBackend&& _oOther) noexcept;`
+  - `CMiniaudioBackend& operator=(CMiniaudioBackend&& _oOther) noexcept;`
+  - `void Configure(const SMiniaudioBackendConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SMiniaudioBackendConfig& GetConfig() const noexcept;`
+  - `[[nodiscard]] bool Initialize(const SMiniaudioBackendConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] bool Initialize() noexcept override;`
+  - `void Shutdown() noexcept override;`
+  - `void Update(float _fDeltaSeconds) noexcept override;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept override;`
+  - `[[nodiscard]] bool IsNullBackend() const noexcept override;`
+  - `bool Suspend() noexcept override;`
+  - `bool Resume() noexcept override;`
+  - `[[nodiscard]] bool IsSuspended() const noexcept override;`
+  - `bool SetBusVolume(EAudioBus _eBus, float _fVolume) noexcept override;`
+  - `[[nodiscard]] float GetBusVolume(EAudioBus _eBus) const noexcept override;`
+  - `bool SetBusMuted(EAudioBus _eBus, bool _bMuted) noexcept override;`
+  - `[[nodiscard]] bool IsBusMuted(EAudioBus _eBus) const noexcept override;`
+  - `[[nodiscard]] AudioSourceHandle CreateSource(const AudioSourceDesc& _rDesc = AudioSourceDesc;`
+  - `) noexcept override;`
+  - `bool DestroySource(AudioSourceHandle _hSource) noexcept override;`
+  - `// ... (+25 miembros públicos más)`

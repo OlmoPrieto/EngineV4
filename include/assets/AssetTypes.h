@@ -21,13 +21,29 @@ inline constexpr AssetId kInvalidAssetId = kInvalidAssetID;
 using AssetTypeId = uint32_t;
 inline constexpr AssetTypeId kInvalidAssetTypeId = 0u;
 
-// Standard pipeline asset extensions reserved across Fase 1 and Fase 5.
+// Standard pipeline asset extensions reserved across Fase 1, Fase 5, and Fase 7.
 inline constexpr std::string_view kExtGltf = ".gltf";
 inline constexpr std::string_view kExtGlb = ".glb";
 inline constexpr std::string_view kExtFbx = ".fbx";
 inline constexpr std::string_view kExtObj = ".obj";
 inline constexpr std::string_view kExtMat = ".mat";
 inline constexpr std::string_view kExtPsy = ".psy";
+inline constexpr std::string_view kExtPrefab = ".prefab";
+inline constexpr std::string_view kExtFont = ".font";
+inline constexpr std::string_view kExtScene = ".scene";
+
+// Standard audio asset extensions supported by audio::CAudioClipLoader (F7-02).
+inline constexpr std::string_view kExtWav = ".wav";
+inline constexpr std::string_view kExtOgg = ".ogg";
+inline constexpr std::string_view kExtMp3 = ".mp3";
+inline constexpr std::string_view kExtFlac = ".flac";
+
+inline constexpr std::array<std::string_view, 4> kStandardAudioExtensions = {
+    kExtWav,
+    kExtOgg,
+    kExtMp3,
+    kExtFlac
+};
 
 inline constexpr std::array<std::string_view, 6> kStandardAssetExtensions = {
     kExtGltf,

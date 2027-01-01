@@ -67,6 +67,176 @@
   - `void Draw() override;`
   - `bool CanBeChanged() const override;`
 
+## `include/game/GameManifest.h`
+- `game` `inline constexpr uint32_t kGameManifestSchemaVersion = 1u;`
+- `game` `inline constexpr std::string_view kDefaultGameManifestFileName = "game.json";`
+- `game` `[[nodiscard]] constexpr uint64_t HashSceneId(std::string_view _svSceneId) noexcept;`
+- `game` `struct SGameSceneCatalogEntry`
+  - `std::string m_sSceneId;`
+  - `uint64_t m_uSceneIdHash = 0ull;`
+  - `std::string m_sVirtualPath;`
+  - `std::string m_sDisplayName;`
+  - `std::vector<std::string> m_vctPreloadAssets;`
+- `game` `struct SGameWindowManifest`
+  - `std::string m_sTitle = "EngineV4 Game";`
+  - `uint32_t m_uWidth = 1280u;`
+  - `uint32_t m_uHeight = 720u;`
+  - `uint32_t m_uTargetFps = 60u;`
+  - `float m_fFixedTimestepSeconds = 1.0f / 60.0f;`
+  - `bool m_bVsync = true;`
+  - `bool m_bResizable = true;`
+  - `bool m_bFullscreen = false;`
+  - `std::string m_sGraphicsPreset = "Medium";`
+- `game` `struct SGameManifest`
+  - `uint32_t m_uSchemaVersion = kGameManifestSchemaVersion;`
+  - `std::string m_sGameId = "template_game";`
+  - `std::string m_sGameTitle = "Template Game";`
+  - `std::string m_sGameVersion = "0.1.0";`
+  - `uint32_t m_uSaveDataVersion = 1u;`
+  - `std::string m_sBootSceneId = "boot_scene";`
+  - `std::string m_sDefaultBindingsPath = "config/default_bindings.json";`
+  - `std::string m_sDefaultUiFontPath;`
+  - `std::string m_sEngineAssetsRoot = "assets";`
+  - `std::string m_sGameAssetsRoot = "game_assets";`
+  - `SGameWindowManifest m_oWindow;`
+  - `std::vector<SGameSceneCatalogEntry> m_vctScenes;`
+  - `void Reset() noexcept;`
+  - `[[nodiscard]] bool IsValid(std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] const SGameSceneCatalogEntry* FindScene(std::string_view _svSceneId) const noexcept;`
+  - `[[nodiscard]] const SGameSceneCatalogEntry* FindSceneByHash(uint64_t _uSceneIdHash) const noexcept;`
+- `game` `class CGameManifestLoader`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _svFilePath, SGameManifest& _rOutManifest, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromJsonString(std::string_view _svJsonText, SGameManifest& _rOutManifest, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SerializeToJsonString(const SGameManifest& _roManifest, std::string& _rsOutJsonText, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToFile(std::string_view _svFilePath, const SGameManifest& _roManifest, bool _bPrettyPrint = true, std::string* _pOutError = nullptr);`
+
+## `include/game/GameStateMachine.h`
+- `game` `enum class EGameStateId : uint32_t`
+  - `None, Menu, Loading, Gameplay, Paused, GameOver, CustomBase`
+- `game` `[[nodiscard]] std::string_view GameStateIdToString(EGameStateId _eStateId) noexcept;`
+- `game` `class CPersistentGameStore`
+  - `CPersistentGameStore() = default;`
+  - `~CPersistentGameStore() noexcept = default;`
+  - `[[nodiscard]] static constexpr uint64_t HashKey(std::string_view _svKey) noexcept;`
+  - `void Clear() noexcept;`
+  - `void SetBool(std::string_view _svKey, bool _bValue);`
+  - `void SetInt64(std::string_view _svKey, int64_t _iValue);`
+  - `void SetFloat(std::string_view _svKey, float _fValue);`
+  - `void SetString(std::string_view _svKey, std::string_view _svValue);`
+  - `[[nodiscard]] bool GetBool(std::string_view _svKey, bool _bDefault = false) const noexcept;`
+  - `[[nodiscard]] int64_t GetInt64(std::string_view _svKey, int64_t _iDefault = 0) const noexcept;`
+  - `[[nodiscard]] float GetFloat(std::string_view _svKey, float _fDefault = 0.0f) const noexcept;`
+  - `[[nodiscard]] std::string_view GetString(std::string_view _svKey, std::string_view _svDefault =;`
+  - `) const noexcept;`
+  - `[[nodiscard]] bool HasKey(std::string_view _svKey) const noexcept;`
+  - `bool RemoveKey(std::string_view _svKey) noexcept;`
+  - `[[nodiscard]] uint32_t EntryCount() const noexcept;`
+- `game` `struct SGameRuntimeContext`
+  - `const SGameManifest* m_pManifest = nullptr;`
+  - `ecs::CRegistry* m_pRegistry = nullptr;`
+  - `ecs::CCommandBuffer* m_pMainCommandBuffer = nullptr;`
+  - `assets::CAssetManager* m_pAssetManager = nullptr;`
+  - `physics::CPhysicsWorld* m_pPhysicsWorld = nullptr;`
+  - `input::CInputSystem* m_pInputSystem = nullptr;`
+  - `input::CUserSettingsStorage* m_pUserSettings = nullptr;`
+  - `audio::IAudioBackend* m_pAudioBackend = nullptr;`
+  - `audio::CAudioEcsSystem* m_pAudioEcsSystem = nullptr;`
+  - `psy::CParticleSystemEcsSystem* m_pPsyEcsSystem = nullptr;`
+  - `ui::CUiLayoutContext* m_pUiLayout = nullptr;`
+  - `ui::CUiNavigator* m_pUiNavigator = nullptr;`
+  - `core::jobs::CJobSystem* m_pJobSystem = nullptr;`
+  - `CSceneManager* m_pSceneManager = nullptr;`
+  - `CGameStateMachine* m_pStateMachine = nullptr;`
+  - `CPersistentGameStore* m_pPersistentStore = nullptr;`
+  - `uint32_t m_uViewportWidth = 1280u;`
+  - `uint32_t m_uViewportHeight = 720u;`
+  - `render::SafeAreaInsets m_oSafeAreaInsets;`
+  - `bool m_bIsPieSession = false;`
+- `game` `class IGameState`
+  - `virtual ~IGameState() noexcept = default;`
+  - `[[nodiscard]] virtual EGameStateId GetStateId() const noexcept = 0;`
+  - `virtual void OnEnter(const SGameRuntimeContext& _roCtx, EGameStateId _ePreviousState) = 0;`
+  - `virtual void OnExit(const SGameRuntimeContext& _roCtx, EGameStateId _eNextState) noexcept = 0;`
+  - `virtual void OnFixedUpdate(const SGameRuntimeContext& _roCtx, float _fFixedDeltaSeconds);`
+  - `virtual void OnUpdate(const SGameRuntimeContext& _roCtx, float _fDeltaSeconds) = 0;`
+  - `virtual void OnRenderUI(const SGameRuntimeContext& _roCtx);`
+- `game` `class CGameStateMachine`
+  - `CGameStateMachine() = default;`
+  - `~CGameStateMachine() noexcept = default;`
+  - `CGameStateMachine(const CGameStateMachine&) = delete;`
+  - `CGameStateMachine& operator=(const CGameStateMachine&) = delete;`
+  - `CGameStateMachine(CGameStateMachine&&) noexcept = default;`
+  - `CGameStateMachine& operator=(CGameStateMachine&&) noexcept = default;`
+  - `void SetAutoSyncInputContexts(bool _bEnable) noexcept;`
+  - `[[nodiscard]] bool IsAutoSyncInputContextsEnabled() const noexcept;`
+  - `bool RegisterState(IGameState* _pState);`
+  - `bool UnregisterState(EGameStateId _eStateId) noexcept;`
+  - `void ClearStates(const SGameRuntimeContext* _pCtx = nullptr) noexcept;`
+  - `void RequestTransition(EGameStateId _eTargetState) noexcept;`
+  - `void PushOverlayState(EGameStateId _eOverlayState) noexcept;`
+  - `void PopOverlayState() noexcept;`
+  - `bool ApplyPendingTransitions(const SGameRuntimeContext& _roCtx);`
+  - `void FixedUpdate(const SGameRuntimeContext& _roCtx, float _fFixedDeltaSeconds);`
+  - `void Update(const SGameRuntimeContext& _roCtx, float _fDeltaSeconds);`
+  - `void RenderUI(const SGameRuntimeContext& _roCtx);`
+  - `[[nodiscard]] EGameStateId GetActiveStateId() const noexcept;`
+  - `[[nodiscard]] EGameStateId GetBaseStateId() const noexcept;`
+  - `[[nodiscard]] bool HasOverlayState() const noexcept;`
+  - `[[nodiscard]] uint32_t GetTransitionCount() const noexcept;`
+  - `[[nodiscard]] CPersistentGameStore& GetPersistentStore() noexcept;`
+  - `[[nodiscard]] const CPersistentGameStore& GetPersistentStore() const noexcept;`
+
+## `include/game/IGameApp.h`
+- `game` `class IGameApp`
+  - `virtual ~IGameApp() noexcept = default;`
+  - `IGameApp(const IGameApp&) = delete;`
+  - `IGameApp& operator=(const IGameApp&) = delete;`
+  - `[[nodiscard]] virtual bool OnInit(const SGameRuntimeContext& _roCtx, std::string* _pOutError = nullptr) = 0;`
+  - `virtual void OnFixedUpdate(const SGameRuntimeContext& _roCtx, float _fFixedDeltaSeconds) = 0;`
+  - `virtual void OnUpdate(const SGameRuntimeContext& _roCtx, float _fDeltaSeconds) = 0;`
+  - `virtual void OnRenderUI(const SGameRuntimeContext& _roCtx) = 0;`
+  - `virtual void OnSuspend(const SGameRuntimeContext& _roCtx) noexcept;`
+  - `virtual void OnResume(const SGameRuntimeContext& _roCtx) noexcept;`
+  - `virtual void OnFocusChanged(const SGameRuntimeContext& _roCtx, bool _bHasFocus) noexcept;`
+  - `virtual void OnSurfaceLost(const SGameRuntimeContext& _roCtx) noexcept;`
+  - `virtual void OnSurfaceRecreated(const SGameRuntimeContext& _roCtx, uint32_t _uNewWidth, uint32_t _uNewHeight) noexcept;`
+  - `virtual void OnShutdown(const SGameRuntimeContext& _roCtx) noexcept = 0;`
+- `game` `using CreateGameAppFn = std::unique_ptr<IGameApp> (*)();`
+- `game` `struct SGameAppHostConfig`
+  - `std::string m_sManifestPath = "game.json";`
+  - `std::string m_sProjectRootDirectory;`
+  - `std::string m_sUserSettingsOverrideDirectory;`
+  - `float m_fMaxFrameDeltaSeconds = 0.1f;`
+  - `uint32_t m_uMaxFixedSubSteps = 4u;`
+  - `bool m_bAutoLoadBootScene = true;`
+  - `bool m_bAutoSaveUserSettingsOnSuspendAndShutdown = true;`
+- `game` `class CGameAppHost final : public editor::IPieGameHook`
+  - `CGameAppHost() = default;`
+  - `~CGameAppHost() noexcept override;`
+  - `CGameAppHost(const CGameAppHost&) = delete;`
+  - `CGameAppHost& operator=(const CGameAppHost&) = delete;`
+  - `void SetGameApp(std::unique_ptr<IGameApp> _pOwnedApp) noexcept;`
+  - `void SetExternalGameApp(IGameApp* _pNonOwningApp) noexcept;`
+  - `[[nodiscard]] IGameApp* GetGameApp() const noexcept;`
+  - `void SetManifest(const SGameManifest& _roManifest);`
+  - `[[nodiscard]] const SGameManifest& GetManifest() const noexcept;`
+  - `[[nodiscard]] CGameStateMachine& GetStateMachine() noexcept;`
+  - `[[nodiscard]] const CGameStateMachine& GetStateMachine() const noexcept;`
+  - `[[nodiscard]] CSceneManager& GetSceneManager() noexcept;`
+  - `[[nodiscard]] const CSceneManager& GetSceneManager() const noexcept;`
+  - `[[nodiscard]] bool InitializeStandalone(const SGameAppHostConfig& _roConfig, const SGameRuntimeContext& _roExternalServices, std::string* _pOutError = nullptr);`
+  - `void TickStandaloneFrame(float _fDeltaSeconds);`
+  - `void NotifySuspend() noexcept;`
+  - `void NotifyResume() noexcept;`
+  - `void NotifyFocusChanged(bool _bHasFocus) noexcept;`
+  - `void NotifySurfaceLost() noexcept;`
+  - `void NotifySurfaceRecreated(uint32_t _uNewWidth, uint32_t _uNewHeight, const render::SafeAreaInsets& _roSafeArea =;`
+  - `) noexcept;`
+  - `void ShutdownStandalone() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] bool IsSuspended() const noexcept;`
+  - `// ... (+7 miembros públicos más)`
+
 ## `include/game/inventory_scene.h`
 - `class CInventoryScene : public CScene`
   - `CInventoryScene();`
@@ -116,3 +286,47 @@
   - `void virtual Update(float _fDt) = 0;`
   - `void virtual Draw() = 0;`
   - `bool virtual CanBeChanged() const = 0;`
+
+## `include/game/SceneManager.h`
+- `game` `enum class ESceneLoadPhase : uint8_t`
+  - `Idle, UnloadingPrevious, PreloadingAssetsAsync, DeserializingScene, FinalizingSubsystems, Failed`
+- `game` `class ISceneBinaryLoaderHook`
+  - `virtual ~ISceneBinaryLoaderHook() noexcept = default;`
+  - `[[nodiscard]] virtual bool CanLoadCookedScene(std::string_view _svCookedVirtualPath, const assets::CAssetManager* _pAssetManager) const noexcept = 0;`
+  - `[[nodiscard]] virtual bool DeserializeCookedScene(std::string_view _svCookedVirtualPath, ecs::CRegistry& _rRegistry, assets::CAssetManager* _pAssetManager, scene::SSceneDeserializeResult* _pOutResult, std::string* _pOutError) const = 0;`
+- `game` `struct SSceneManagerConfig`
+  - `uint32_t m_uMaxGpuUploadsPerFrame = 8u;`
+  - `bool m_bPreferCookedBinaryScenes = true;`
+  - `bool m_bRenderDefaultLoadingScreen = true;`
+- `game` `struct SSceneTransitionStats`
+  - `uint32_t m_uCompletedTransitions = 0u;`
+  - `uint32_t m_uLastUnloadedEntities = 0u;`
+  - `uint32_t m_uLastClearedPhysicsBodies = 0u;`
+  - `uint32_t m_uLastReleasedParticleInstances = 0u;`
+  - `uint32_t m_uLastStoppedLevelVoices = 0u;`
+  - `uint32_t m_uLastLoadedEntities = 0u;`
+- `game` `class CSceneManager`
+  - `CSceneManager() = default;`
+  - `~CSceneManager() noexcept = default;`
+  - `CSceneManager(const CSceneManager&) = delete;`
+  - `CSceneManager& operator=(const CSceneManager&) = delete;`
+  - `CSceneManager(CSceneManager&&) noexcept = default;`
+  - `CSceneManager& operator=(CSceneManager&&) noexcept = default;`
+  - `void SetConfig(const SSceneManagerConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SSceneManagerConfig& GetConfig() const noexcept;`
+  - `void SetBinaryLoaderHook(const ISceneBinaryLoaderHook* _pBinaryHook) noexcept;`
+  - `void BindManifest(const SGameManifest* _pManifest) noexcept;`
+  - `void UnloadActiveScene(const SGameRuntimeContext& _roCtx) noexcept;`
+  - `[[nodiscard]] bool LoadSceneImmediate(const SGameRuntimeContext& _roCtx, std::string_view _svSceneIdOrVirtualPath, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool RequestSceneTransitionAsync(std::string_view _svSceneIdOrVirtualPath, EGameStateId _ePostLoadGameState = EGameStateId::Gameplay);`
+  - `bool UpdateAsyncTransition(const SGameRuntimeContext& _roCtx, float _fDeltaSeconds);`
+  - `void RenderLoadingScreenUI(const SGameRuntimeContext& _roCtx) const noexcept;`
+  - `[[nodiscard]] bool IsTransitionInProgress() const noexcept;`
+  - `[[nodiscard]] ESceneLoadPhase GetLoadPhase() const noexcept;`
+  - `[[nodiscard]] float GetAsyncProgress01() const noexcept;`
+  - `[[nodiscard]] std::string_view GetActiveSceneId() const noexcept;`
+  - `[[nodiscard]] std::string_view GetActiveSceneVirtualPath() const noexcept;`
+  - `[[nodiscard]] std::string_view GetPendingSceneId() const noexcept;`
+  - `[[nodiscard]] const std::string& GetLastError() const noexcept;`
+  - `[[nodiscard]] const SSceneTransitionStats& GetStats() const noexcept;`
+  - `[[nodiscard]] static std::string MakeCookedSceneVirtualPath(std::string_view _svSceneVirtualPath);`

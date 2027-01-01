@@ -2,7 +2,7 @@
 
 > **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
 > **Uso obligatorio para agentes:** lee este índice primero y abre **SOLO los 1–2 archivos `docs/api/<modulo>.md`** estrictamente relevantes para tu tarea.
-> Headers indexados: **139** en **13** módulos.
+> Headers indexados: **156** en **13** módulos.
 
 ## `assets` — ver `docs/api/assets.md` (17 headers)
 - `include/assets/AnimationClip.h` — EAnimationInterpolation, VectorTrack, QuatTrack, AnimationChannel, AnimationClip
@@ -23,8 +23,11 @@
 - `include/assets/TextureAsset.h` — ETextureColorSpace, ETexturePixelFormat, IsCompressedPixelFormat(), GetPixelFormatBlockWidth(), GetPixelFormatBlockHeight(), GetPixelFormatBlockBytes(), CalculateMipByteSize(), TextureMipLevel, TextureAsset
 - `include/assets/TextureLoader.h` — CTextureLoader
 
-## `audio` — ver `docs/api/audio.md` (1 headers)
+## `audio` — ver `docs/api/audio.md` (4 headers)
+- `include/audio/AudioEcsSystem.h` — SAudioEcsSystemConfig, SAudioEcsTickStats, CAudioEcsSystem
+- `include/audio/AudioTypes.h` — EAudioBus, AudioBusToString(), TryParseAudioBus(), EAudioAttenuationModel, EAudioSeekOrigin, EAudioClipFormat, inline constexpr size_t kDefaultAudi, IAudioDataSource, IAudioStreamResolver, AudioClipAsset, ... (+5)
 - `include/audio/IAudioBackend.h` — AudioClipHandle, AudioSourceHandle, AssetId, inline constexpr AssetId kInvalidAss, AudioSourceDesc, IAudioBackend, CNullAudioBackend, NullAudioBackend
+- `include/audio/MiniaudioBackend.h` — SMiniaudioBackendConfig, CMiniaudioBackend
 
 ## `base` — ver `docs/api/base.md` (2 headers)
 - `include/base/maths.h` — CVector2D, CVector2D(), inline CVector2D operator*(const flo, Clamp(), Remap(), InitializeRandom(), GetRandomEngine(), GetRandom(), Lerp(), HermiteInterpolation()
@@ -53,7 +56,7 @@
 - `include/ecs/SparseSet.h` — inline constexpr uint32_t kInvalidDe, CSparseSet, SparseSetOps, MakeSparseSetOps()
 - `include/ecs/View.h` — CView
 
-## `editor` — ver `docs/api/editor.md` (11 headers)
+## `editor` — ver `docs/api/editor.md` (12 headers)
 - `include/editor/EditorContext.h` — SEntityName, RegisterEditorComponents(), CEditorState, SHierarchyNode, BuildHierarchyNodes(), FormatEntityLabel(), CreateSceneEntity(), RenameEntity(), DestroyEntityRecursive()
 - `include/editor/HierarchyPanel.h` — CHierarchyPanel
 - `include/editor/InspectorPanel.h` — CInspectorPanel
@@ -61,22 +64,30 @@
 - `include/editor/MaterialEditorPanel.h` — CMaterialEditorPanel
 - `include/editor/MetricsPanel.h` — SPassMetric, SPsySetMetric, SPsyFrameMetrics, SFrameMetrics, SMetricsCollectorSources, CollectFrameMetrics(), CMetricsPanel
 - `include/editor/ParticleInspectorPanel.h` — SParticleInspectorConfig, SBlackboardParamDescriptor, SParticleDemoPreset, CParticleInspectorPanel
+- `include/editor/PieSession.h` — EPieState, SPieSubsystemBindings, SPieGameContext, IPieGameHook, SPieSessionConfig, CPieSession
 - `include/editor/ReflectionInspector.h` — GetFieldPtr(), FormatFieldLabel(), IsFieldReadOnly(), FormatFieldValue(), TryReadFieldBool(), TryWriteFieldBool(), TryReadFieldInt32(), TryWriteFieldInt32(), TryReadFieldUInt32(), TryWriteFieldUInt32(), ... (+15)
 - `include/editor/TransformGizmo.h` — SGizmoViewportRect, CTransformGizmo
 - `include/editor/TransformGizmoContext.h` — EGizmoOperation, EGizmoSpace, SDecomposedTRS, CTransformGizmoState, DecomposeTRS(), BuildGizmoProjectionMatrix(), ComputeEntityWorldMatrix(), ApplyManipulatedWorldMatrix()
 - `include/editor/ViewportPicking.h` — SRay, SRaycastHit, IntersectRayAABB(), BuildViewportRay(), ComputeEntityWorldAABB(), PickEntityByRay()
 
-## `game` — ver `docs/api/game.md` (7 headers)
+## `game` — ver `docs/api/game.md` (11 headers)
 - `include/game/game.h` — CGame
 - `include/game/game_manager.h` — CGameManager
 - `include/game/game_scene.h` — CGameScene
+- `include/game/GameManifest.h` — inline constexpr uint32_t kGameManif, inline constexpr std::string_view kD, HashSceneId(), SGameSceneCatalogEntry, SGameWindowManifest, SGameManifest, CGameManifestLoader
+- `include/game/GameStateMachine.h` — EGameStateId, GameStateIdToString(), CPersistentGameStore, SGameRuntimeContext, IGameState, CGameStateMachine
+- `include/game/IGameApp.h` — IGameApp, CreateGameAppFn, SGameAppHostConfig, CGameAppHost
 - `include/game/inventory_scene.h` — CInventoryScene
 - `include/game/network_protocol.h` — EMsgType, EMsgPriority, GetMsgPayload(), constexpr static uint32 s_uPongDxPro, constexpr static uint8 s_uVersion = , SPacketHeader, _GetPacketHeaderSize(), _GetPacketHeaderPadding(), GetPacketHeaderSize(), ReadHeader(), ... (+1)
 - `include/game/potions_scene.h` — CPotionsScene
 - `include/game/scene.h` — CScene
+- `include/game/SceneManager.h` — ESceneLoadPhase, ISceneBinaryLoaderHook, SSceneManagerConfig, SSceneTransitionStats, CSceneManager
 
-## `input` — ver `docs/api/input.md` (1 headers)
+## `input` — ver `docs/api/input.md` (4 headers)
 - `include/input/input_manager.h` — EInputAction, SPointerState, CInputManager
+- `include/input/InputSystem.h` — SInputContextDesc, SInputSystemConfig, CInputSystem
+- `include/input/InputTypes.h` — ActionId, ContextId, inline constexpr ActionId kInvalidAc, inline constexpr ContextId kInvalidC, inline constexpr uint32_t kMaxGamepa, inline constexpr uint32_t kMaxTouchP, inline constexpr uint32_t kMaxCompos, HashInputIdentifier(), HashActionName(), HashContextName(), ... (+40)
+- `include/input/UserSettingsStorage.h` — inline constexpr uint32_t kUserSetti, inline constexpr uint32_t kInputBind, inline constexpr std::string_view kD, inline constexpr std::string_view kI, EUserStoragePlatform, IPlatformUserPathProvider, SUserSettingsSection, CUserSettingsStorage
 
 ## `physics` — ver `docs/api/physics.md` (14 headers)
 - `include/physics/CapsuleController.h` — SCapsuleControllerConfig, SCapsuleMoveResult, CCapsuleCharacterController
@@ -154,17 +165,23 @@
 - `include/render/Window.h` — WindowShouldClose(), PollEvents(), SetTargetFPS(), GetFrameTime(), GetTime(), GetScreenWidth(), GetScreenHeight(), GetSafeAreaInsets(), GetMousePosition(), GetMouseX(), ... (+18)
 - `src/render/core/DefaultFont.h` — inline constexpr int kDefaultFontBas, inline constexpr int kDefaultFontAtl, inline constexpr int kDefaultFontGly, inline constexpr float kDefaultFontL, DefaultGlyphRect, DecodeUtf8Codepoint(), GetDefaultGlyph(), BuildDefaultFontAtlasImage(), MeasureDefaultFontText()
 
-## `scene` — ver `docs/api/scene.md` (10 headers)
+## `scene` — ver `docs/api/scene.md` (11 headers)
 - `include/scene/AudioComponents.h` — AudioSource, AudioListener
 - `include/scene/Light.h` — ELightType, Light
 - `include/scene/MeshRenderer.h` — MeshRenderer
 - `include/scene/ParticleEmitter.h` — inline constexpr const char* kPartic, ParticleEmitter
+- `include/scene/PrefabAsset.h` — inline constexpr uint32_t kPrefabSch, inline constexpr std::string_view kP, inline constexpr int32_t kInvalidPre, inline constexpr uint32_t kMaxPrefab, EPrefabComponentMask, ToPrefabMask(), SPrefabEntityFieldRemap, SPrefabCustomComponentBlob, SPrefabNode, SPrefabSpawnDesc, ... (+5)
 - `include/scene/RigidBody.h` — RigidBody
 - `include/scene/SceneComponents.h` — RegisterSceneComponents()
-- `include/scene/SceneHandles.h` — AssetId, inline constexpr AssetId kInvalidAss, MeshTag, MaterialTag, TextureTag, PhysicsBodyTag, ParticleEmitterTag, ParticleEffectTag, AudioClipTag, AudioSourceTag, ... (+12)
+- `include/scene/SceneHandles.h` — AssetId, inline constexpr AssetId kInvalidAss, MeshTag, MaterialTag, TextureTag, PhysicsBodyTag, ParticleEmitterTag, ParticleEffectTag, AudioClipTag, AudioSourceTag, ... (+16)
 - `include/scene/SceneSerializer.h` — inline constexpr uint32_t kSceneSche, inline constexpr std::string_view kS, SSceneSerializeOptions, SSceneDeserializeOptions, SSceneDeserializeResult, CSceneSerializer
 - `include/scene/SkinnedMeshRenderer.h` — inline constexpr uint32_t kInvalidSk, SkinnedMeshRenderer
 - `include/scene/Transform.h` — ETransformDirtyFlags, ToDirtyMask(), [[nodiscard]] constexpr ETransformDi, [[nodiscard]] constexpr uint8_t oper, constexpr uint8_t& operator|=(uint8_, constexpr uint8_t& operator&=(uint8_, Transform, CTransformHierarchy, TransformHierarchy
 
-## `ui` — ver `docs/api/ui.md` (1 headers)
+## `ui` — ver `docs/api/ui.md` (6 headers)
 - `include/ui/UI.h` — EUIElementState, SUIStateColors, SUIButtonConfig, SUICheckboxConfig, SUIInputTextConfig, CButton, CCheckbox, CInputText
+- `include/ui/UiFontAsset.h` — inline constexpr uint32_t kUiFontSch, inline constexpr uint32_t kUiAsciiFa, inline constexpr uint32_t kInvalidGl, EUiFontAtlasKind, SUiGlyphMetrics, SUiKerningPair, SUiTextMeasureResult, CUiFontAsset, CUiFontLoader
+- `include/ui/UiLayout.h` — inline constexpr uint32_t kMaxUiCont, inline constexpr uint32_t kMaxUiClip, SUiPanelStyle, SUiTextStyle, SUiContainerDesc, EUiWidgetKind, SUiInteractiveWidgetRecord, SUiCanvasDrawSlice, ResolveAnchoredRect(), ComputeSafeAreaRect(), ... (+1)
+- `include/ui/UiNavigation.h` — SUiRayPointerDesc, SUiWidgetVisualTheme, SUiVirtualJoystickDesc, SUiVirtualButtonDesc, SUiWidgetInteraction, CUiNavigator
+- `include/ui/UiRenderPass.h` — SUiRenderPassConfig, SUiRenderStats, CUiRenderPass
+- `include/ui/UiTypes.h` — UiWidgetId, inline constexpr UiWidgetId kInvalid, UiCanvasId, inline constexpr UiCanvasId kScreenS, HashUiWidgetId(), EUiProjectionMode, EUiAnchor, EUiContainerAxis, EUiTextAlign, EUiTextVerticalAlign, ... (+10)
