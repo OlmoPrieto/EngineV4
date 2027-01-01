@@ -28,6 +28,61 @@ template <typename TComponent, typename TPoolPtr>
   return _pOutComponent != nullptr;
 }
 
+template <typename... TComponents, typename TFunc, size_t... kIndices>
+void EachImpl(
+  const std::tuple<ViewPoolPtr<TComponents>...>& _tplPools,
+  const Entity* _pLeadEntities,
+  uint32_t _uLeadCount,
+  uint32_t _uLeadPoolIndex,
+  TFunc&& _fnCallback,
+  std::index_sequence<kIndices...>)
+{
+  for (uint32_t uLeadIdx = 0u; uLeadIdx < _uLeadCount; ++uLeadIdx)
+  {
+    const Entity hEntity = _pLeadEntities[uLeadIdx];
+    std::tuple<TComponents*...> tplCompPtrs{};
+    const bool bAllPresent =
+      (TryResolvePoolComponent<TComponents>(
+         std::get<kIndices>(_tplPools),
+         static_cast<uint32_t>(kIndices),
+         _uLeadPoolIndex,
+         uLeadIdx,
+         hEntity,
+         std::get<kIndices>(tplCompPtrs)) && ...);
+    if (bAllPresent)
+    {
+      _fnCallback(hEntity, (*std::get<kIndices>(tplCompPtrs))...);
+    }
+  }
+}
+
+template <typename TPoolTuple, size_t... kIndices>
+[[nodiscard]] bool MatchesAllOtherPoolsImpl(
+  const TPoolTuple& _tplPools,
+  uint32_t _uLeadPoolIndex,
+  Entity _hEntity,
+  std::index_sequence<kIndices...>) noexcept
+{
+  return (((static_cast<uint32_t>(kIndices) == _uLeadPoolIndex) ||
+           std::get<kIndices>(_tplPools)->Contains(_hEntity)) && ...);
+}
+
+template <typename TValueTuple, typename TPoolTuple, size_t... kIndices>
+[[nodiscard]] TValueTuple DereferenceAtLeadIndexImpl(
+  const TPoolTuple& _tplPools,
+  const Entity* _pLeadEntities,
+  uint32_t _uLeadPoolIndex,
+  uint32_t _uLeadDenseIndex,
+  std::index_sequence<kIndices...>) noexcept
+{
+  const Entity hEntity = _pLeadEntities[_uLeadDenseIndex];
+  return TValueTuple(
+    hEntity,
+    ((static_cast<uint32_t>(kIndices) == _uLeadPoolIndex)
+       ? std::get<kIndices>(_tplPools)->DenseData()[_uLeadDenseIndex]
+       : std::get<kIndices>(_tplPools)->Get(hEntity))...);
+}
+
 } // namespace detail
 
 // -----------------------------------------------------------------------------
@@ -177,26 +232,13 @@ void CView<TComponents...>::Each(TFunc&& _fnCallback) const
   }
   else
   {
-    [&]<size_t... kIndices>(std::index_sequence<kIndices...>)
-    {
-      for (uint32_t uLeadIdx = 0u; uLeadIdx < m_uLeadCount; ++uLeadIdx)
-      {
-        const Entity hEntity = m_pLeadEntities[uLeadIdx];
-        std::tuple<TComponents*...> tplCompPtrs{};
-        const bool bAllPresent =
-          (detail::TryResolvePoolComponent<TComponents>(
-             std::get<kIndices>(m_tplPools),
-             static_cast<uint32_t>(kIndices),
-             m_uLeadPoolIndex,
-             uLeadIdx,
-             hEntity,
-             std::get<kIndices>(tplCompPtrs)) && ...);
-        if (bAllPresent)
-        {
-          _fnCallback(hEntity, (*std::get<kIndices>(tplCompPtrs))...);
-        }
-      }
-    }(std::index_sequence_for<TComponents...>{});
+    detail::EachImpl<TComponents...>(
+      m_tplPools,
+      m_pLeadEntities,
+      m_uLeadCount,
+      m_uLeadPoolIndex,
+      _fnCallback,
+      std::index_sequence_for<TComponents...>{});
   }
 }
 
@@ -222,11 +264,11 @@ bool CView<TComponents...>::MatchesAllOtherPools(Entity _hEntity) const noexcept
   }
   else
   {
-    return [&]<size_t... kIndices>(std::index_sequence<kIndices...>) noexcept -> bool
-    {
-      return (((static_cast<uint32_t>(kIndices) == m_uLeadPoolIndex) ||
-               std::get<kIndices>(m_tplPools)->Contains(_hEntity)) && ...);
-    }(std::index_sequence_for<TComponents...>{});
+    return detail::MatchesAllOtherPoolsImpl(
+      m_tplPools,
+      m_uLeadPoolIndex,
+      _hEntity,
+      std::index_sequence_for<TComponents...>{});
   }
 }
 
@@ -234,15 +276,12 @@ template <typename... TComponents>
 typename CView<TComponents...>::ValueTuple
 CView<TComponents...>::DereferenceAtLeadIndex(uint32_t _uLeadDenseIndex) const noexcept
 {
-  const Entity hEntity = m_pLeadEntities[_uLeadDenseIndex];
-  return [&]<size_t... kIndices>(std::index_sequence<kIndices...>) noexcept -> ValueTuple
-  {
-    return ValueTuple(
-      hEntity,
-      ((static_cast<uint32_t>(kIndices) == m_uLeadPoolIndex)
-         ? std::get<kIndices>(m_tplPools)->DenseData()[_uLeadDenseIndex]
-         : std::get<kIndices>(m_tplPools)->Get(hEntity))...);
-  }(std::index_sequence_for<TComponents...>{});
+  return detail::DereferenceAtLeadIndexImpl<ValueTuple>(
+    m_tplPools,
+    m_pLeadEntities,
+    m_uLeadPoolIndex,
+    _uLeadDenseIndex,
+    std::index_sequence_for<TComponents...>{});
 }
 
 } // namespace ecs
