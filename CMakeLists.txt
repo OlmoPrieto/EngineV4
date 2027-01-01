@@ -258,6 +258,7 @@ add_library(engine_core STATIC
   src/scene/Transform.cpp
   src/ui/UiFontAsset.cpp
   src/ui/UiLayout.cpp
+  src/ui/UiNavigation.cpp
 )
 
 target_include_directories(engine_core
@@ -477,6 +478,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_prefabs_and_pie  F7_03_PrefabsAndPie_tests    tests/scene/test_prefabs_and_pie.cpp)
   # In-Game UI Render, Font & Layout tests (F7-04a)
   engine_add_test(test_ui_render        F7_04a_UiRender_tests        tests/ui/test_ui_render.cpp)
+  # In-Game UI Navigation & Virtual Touch Controls tests (F7-04b)
+  engine_add_test(test_ui_navigation    F7_04b_UiNavigation_tests    tests/ui/test_ui_navigation.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
