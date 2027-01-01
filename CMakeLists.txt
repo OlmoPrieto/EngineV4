@@ -194,6 +194,7 @@ add_library(engine_core STATIC
   src/editor/ReflectionInspector.cpp
   src/editor/TransformGizmoContext.cpp
   src/editor/ViewportPicking.cpp
+  src/game/SceneManager.cpp
   src/input/InputSystem.cpp
   src/input/UserSettingsStorage.cpp
   src/audio/AudioEcsSystem.cpp
@@ -307,6 +308,10 @@ endif()
 
 if(ENGINE_LEGACY_CPP17)
   target_compile_definitions(engine_core PRIVATE ENGINE_FASTGLTF_LEGACY_V08=1)
+endif()
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/game/GameStateMachine.cpp")
+  target_compile_definitions(engine_core PRIVATE ENGINE_SCENEMANAGER_NO_STATEMACHINE_IMPL=1)
 endif()
 
 target_compile_features(engine_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
@@ -477,6 +482,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_prefabs_and_pie  F7_03_PrefabsAndPie_tests    tests/scene/test_prefabs_and_pie.cpp)
   # In-Game UI Render, Font & Layout tests (F7-04a)
   engine_add_test(test_ui_render        F7_04a_UiRender_tests        tests/ui/test_ui_render.cpp)
+  # Scene Manager tests (F7-05b)
+  engine_add_test(test_scene_manager    F7_05b_SceneManager_tests    tests/game/test_scene_manager.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
