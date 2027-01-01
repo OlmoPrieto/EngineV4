@@ -66,6 +66,58 @@
   - `[[nodiscard]] virtual bool ImportSkeleton(std::string_view _sFilePath, SkeletonAsset& _rOutSkeleton);`
   - `[[nodiscard]] virtual bool ImportClips(std::string_view _sFilePath, std::vector<AnimationClip>& _rOutClips, const SkeletonAsset* _pSkeleton = nullptr);`
 
+## `include/assets/AssetCodecRegistry.h`
+- `assets` `struct SBinaryCodecDesc`
+  - `BinaryAssetTypeId m_uBinaryTypeId = kInvalidBinaryAssetTypeId;`
+  - `AssetTypeId m_uRuntimeTypeId = kInvalidAssetTypeId;`
+  - `uint32_t m_uMinSchemaVersion = 1u;`
+  - `uint32_t m_uCurrentSchemaVersion = 1u;`
+  - `uint32_t m_uRequiredAlignment = kDefaultBinaryPayloadAlignment;`
+  - `EPlatformTag m_ePlatformTag = EPlatformTag::Generic;`
+  - `uint16_t m_uMaxChunks = 8u;`
+  - `uint16_t m_uContainerFlags = 0u;`
+  - `std::string m_sTypeName;`
+  - `std::string m_sBinaryExtension;`
+- `assets` `class IBinaryAssetCodec`
+  - `virtual ~IBinaryAssetCodec() noexcept = default;`
+  - `IBinaryAssetCodec(const IBinaryAssetCodec&) = delete;`
+  - `IBinaryAssetCodec& operator=(const IBinaryAssetCodec&) = delete;`
+  - `[[nodiscard]] virtual const SBinaryCodecDesc& GetCodecDesc() const noexcept = 0;`
+  - `[[nodiscard]] virtual bool EncodeRawPayload(const void* _pAssetInstance, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const = 0;`
+  - `[[nodiscard]] virtual bool DecodeRawPayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, void* _pOutAssetInstance, std::string* _pOutError = nullptr) const = 0;`
+- `assets` `template <typename TAsset> class TBinaryAssetCodec : public IBinaryAssetCodec`
+  - `using AssetValueType = TAsset;`
+  - `explicit TBinaryAssetCodec(SBinaryCodecDesc _oDesc);`
+  - `~TBinaryAssetCodec() noexcept override = default;`
+  - `[[nodiscard]] const SBinaryCodecDesc& GetCodecDesc() const noexcept final;`
+  - `[[nodiscard]] virtual bool EncodePayload(const TAsset& _roAsset, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const = 0;`
+  - `[[nodiscard]] virtual bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, TAsset& _rOutAsset, std::string* _pOutError = nullptr) const = 0;`
+  - `[[nodiscard]] bool EncodeRawPayload(const void* _pAssetInstance, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const final;`
+  - `[[nodiscard]] bool DecodeRawPayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, void* _pOutAssetInstance, std::string* _pOutError = nullptr) const final;`
+  - `[[nodiscard]] bool EncodeContainer(const TAsset& _roAsset, CBinaryWriter& _rWriter, EPlatformTag _eTargetPlatform, AssetID _uSourceAssetId = kInvalidAssetID, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool EncodeContainer(const TAsset& _roAsset, CBinaryWriter& _rWriter, AssetID _uSourceAssetId = kInvalidAssetID, std::string* _pOutError = nullptr) const;`
+- `assets` `class CAssetCodecRegistry`
+  - `CAssetCodecRegistry() noexcept = default;`
+  - `~CAssetCodecRegistry() noexcept = default;`
+  - `CAssetCodecRegistry(const CAssetCodecRegistry&) = delete;`
+  - `CAssetCodecRegistry& operator=(const CAssetCodecRegistry&) = delete;`
+  - `CAssetCodecRegistry(CAssetCodecRegistry&&) noexcept = default;`
+  - `CAssetCodecRegistry& operator=(CAssetCodecRegistry&&) noexcept = default;`
+  - `[[nodiscard]] static CAssetCodecRegistry& GetGlobal() noexcept;`
+  - `[[nodiscard]] bool RegisterCodec(std::unique_ptr<IBinaryAssetCodec> _pCodec);`
+  - `bool UnregisterCodec(BinaryAssetTypeId _uBinaryTypeId, EPlatformTag _ePlatformTag = EPlatformTag::Generic) noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] uint32_t RegisteredCodecCount() const noexcept;`
+  - `[[nodiscard]] const IBinaryAssetCodec* FindCodec(BinaryAssetTypeId _uBinaryTypeId, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic) const noexcept;`
+  - `[[nodiscard]] const IBinaryAssetCodec* FindCodecByExtension(std::string_view _svBinaryExtension, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic) const noexcept;`
+  - `[[nodiscard]] EBinaryError ValidateHeaderForCodec(const AssetBinaryHeader& _roHeader, const IBinaryAssetCodec& _roCodec, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic) const noexcept;`
+  - `[[nodiscard]] bool EncodeRaw(BinaryAssetTypeId _uBinaryTypeId, const void* _pAssetInstance, AssetTypeId _uRuntimeTypeId, CBinaryWriter& _rWriter, EPlatformTag _eTargetPlatform = EPlatformTag::Generic, AssetID _uSourceAssetId = kInvalidAssetID, EBinaryError* _peOutError = nullptr, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool DecodeRaw(const uint8_t* _pData, size_t _uSizeBytes, BinaryAssetTypeId _uExpectedBinaryTypeId, AssetTypeId _uExpectedRuntimeTypeId, void* _pOutAssetInstance, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic, bool _bVerifyChecksum = true, bool _bRequireAlignedBuffer = false, AssetBinaryHeader* _pOutHeader = nullptr, EBinaryError* _peOutError = nullptr, std::string* _pOutError = nullptr) const;`
+  - `template <typename TAsset> [[nodiscard]] bool Encode(BinaryAssetTypeId _uBinaryTypeId, const TAsset& _roAsset, CBinaryWriter& _rWriter, EPlatformTag _eTargetPlatform = EPlatformTag::Generic, AssetID _uSourceAssetId = kInvalidAssetID, EBinaryError* _peOutError = nullptr, std::string* _pOutError = nullptr) const;`
+  - `template <typename TAsset> [[nodiscard]] bool Decode(const uint8_t* _pData, size_t _uSizeBytes, BinaryAssetTypeId _uExpectedBinaryTypeId, TAsset& _rOutAsset, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic, bool _bVerifyChecksum = true, bool _bRequireAlignedBuffer = false, AssetBinaryHeader* _pOutHeader = nullptr, EBinaryError* _peOutError = nullptr, std::string* _pOutError = nullptr) const;`
+  - `template <typename TAsset> [[nodiscard]] bool Decode(const CAlignedByteBuffer& _roBuffer, BinaryAssetTypeId _uExpectedBinaryTypeId, TAsset& _rOutAsset, EPlatformTag _eRuntimePlatform = EPlatformTag::Generic, bool _bVerifyChecksum = true, bool _bRequireAlignedBuffer = true, AssetBinaryHeader* _pOutHeader = nullptr, EBinaryError* _peOutError = nullptr, std::string* _pOutError = nullptr) const;`
+- `assets` `[[nodiscard]] bool ReadAssetContextAlignedBytes(const AssetLoadContext& _roContext, CAlignedByteBuffer& _rOutAlignedBuffer, size_t _uAlignment = kSimdBinaryPayloadAlignment, std::string* _pOutError = nullptr);`
+
 ## `include/assets/AssetLoader.h`
 - `assets` `struct AssetLoadContext`
   - `AssetID m_uAssetId = kInvalidAssetID;`
@@ -73,6 +125,7 @@
   - `std::string_view m_sResolvedPath;`
   - `std::string_view m_sExtension;`
   - `CAssetManager* m_pAssetManager = nullptr;`
+  - `const vfs::CVirtualFileSystem* m_pVirtualFileSystem = nullptr;`
 - `assets` `template <typename TAsset> class IAssetLoader`
   - `virtual ~IAssetLoader() noexcept = default;`
   - `IAssetLoader(const IAssetLoader&) = delete;`
@@ -99,17 +152,17 @@
   - `[[nodiscard]] const std::vector<std::string>& GetSearchRoots() const noexcept;`
   - `[[nodiscard]] uint32_t GetSearchRootCount() const noexcept;`
   - `[[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;`
+  - `void SetVirtualFileSystem(const vfs::CVirtualFileSystem* _pVirtualFileSystem) noexcept;`
+  - `[[nodiscard]] const vfs::CVirtualFileSystem* GetVirtualFileSystem() const noexcept;`
+  - `void SetPreferCookedAssets(bool _bPreferCooked) noexcept;`
+  - `[[nodiscard]] bool IsPreferCookedAssetsEnabled() const noexcept;`
   - `void SetJobSystem(core::jobs::CJobSystem* _pJobSystem) noexcept;`
   - `[[nodiscard]] core::jobs::CJobSystem* GetJobSystem() const noexcept;`
   - `template <typename TAsset> void SetUploadCallback(AssetUploadCallback<TAsset> _pfncCallback, void* _pUserData = nullptr);`
   - `template <typename TAsset> bool RegisterLoader(std::string_view _sExtension, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
   - `template <typename TAsset> bool RegisterLoader(std::initializer_list<std::string_view> _lstExtensions, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
   - `bool UnregisterLoader(std::string_view _sExtension);`
-  - `[[nodiscard]] bool HasLoaderForExtension(std::string_view _sExtension) const;`
-  - `[[nodiscard]] AssetTypeId GetLoaderAssetType(std::string_view _sExtension) const;`
-  - `[[nodiscard]] uint32_t RegisteredLoaderExtensionCount() const noexcept;`
-  - `template <typename TAsset> void Reserve(uint32_t _uCapacity);`
-  - `// ... (+37 miembros públicos más)`
+  - `// ... (+41 miembros públicos más)`
 - `assets` `using AssetManager = CAssetManager;`
 - `assets` `template <typename TAsset> void CAssetManager::DestroyStorageFn(void* _pStorage) noexcept;`
 - `assets` `template <typename TAsset> bool CAssetManager::UnloadRawFn(void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept;`
@@ -181,6 +234,20 @@
 - `assets` `inline constexpr std::string_view kExtBmp = ".bmp";`
 - `assets` `inline constexpr std::string_view kExtKtx2 = ".ktx2";`
 - `assets` `inline constexpr std::string_view kExtDds = ".dds";`
+- `assets` `inline constexpr std::string_view kExtMeshBin = ".meshb";`
+- `assets` `inline constexpr std::string_view kExtSkelBin = ".skelb";`
+- `assets` `inline constexpr std::string_view kExtAnimBin = ".animb";`
+- `assets` `inline constexpr std::string_view kExtMatBin = ".matb";`
+- `assets` `inline constexpr std::string_view kExtPsyBin = ".psyb";`
+- `assets` `inline constexpr std::string_view kExtSceneBin = ".sceneb";`
+- `assets` `inline constexpr std::string_view kExtPrefabBin = ".prefabb";`
+- `assets` `inline constexpr std::string_view kExtFontBin = ".fontb";`
+- `assets` `inline constexpr std::string_view kExtAudioBin = ".audiob";`
+- `assets` `inline constexpr std::string_view kExtInputBin = ".inputb";`
+- `assets` `inline constexpr std::string_view kExtTexBin = ".texb";`
+- `assets` `inline constexpr std::string_view kExtShaderBin = ".shdb";`
+- `assets` `inline constexpr std::string_view kExtPakArchive = ".pak";`
+- `assets` `inline constexpr std::string_view kDefaultCookedGameManifestFileName = "game.bin";`
 - `assets` `enum class EAssetLoadStatus : uint8_t`
   - `Success, InvalidPath, LoaderNotFound, TypeMismatch, LoadFailed, PoolFull`
 - `assets` `enum class EAssetState : uint8_t`
@@ -189,6 +256,9 @@
   - `using TagType = TAsset;`
 - `assets` `template <typename TTag> struct AssetTagTraits`
   - `using AssetType = TTag;`
+- `assets` `template <typename TAsset> struct CookedAssetTraits`
+  - `static constexpr std::string_view kBinaryExtension;`
+- `assets` `[[nodiscard]] inline std::string ReplaceNormalizedAssetExtension(std::string_view _svNormalizedPath, std::string_view _svCookedExt);`
 - `assets::detail` `[[nodiscard]] AssetTypeId AllocateAssetTypeId() noexcept;`
 - `assets` `template <typename TAsset> struct AssetType`
   - `[[nodiscard]] static AssetTypeId Id() noexcept;`
@@ -197,6 +267,418 @@
 - `assets` `[[nodiscard]] std::string ExtractAssetExtension(std::string_view _sVirtualPath);`
 - `assets` `[[nodiscard]] AssetID HashNormalizedAssetPath(std::string_view _sNormalizedPath) noexcept;`
 - `assets` `[[nodiscard]] AssetID HashAssetPath(std::string_view _sVirtualPath);`
+
+## `include/assets/BinaryContainer.h`
+- `assets` `using BinaryAssetTypeId = uint32_t;`
+- `assets` `inline constexpr BinaryAssetTypeId kInvalidBinaryAssetTypeId = 0u;`
+- `assets` `[[nodiscard]] constexpr BinaryAssetTypeId MakeFourCC(char _c0, char _c1, char _c2, char _c3) noexcept;`
+- `assets` `[[nodiscard]] constexpr BinaryAssetTypeId HashBinaryAssetTypeId(std::string_view _svTypeName) noexcept;`
+- `assets` `inline constexpr uint32_t kAssetBinaryMagic = MakeFourCC('E', 'V', '4', 'B');`
+- `assets` `inline constexpr uint16_t kAssetBinaryContainerVersion = 1u;`
+- `assets` `inline constexpr uint32_t kDefaultBinaryPayloadAlignment = 16u;`
+- `assets` `inline constexpr uint32_t kSimdBinaryPayloadAlignment = 64u;`
+- `assets` `inline constexpr uint32_t kMaxBinaryChunkNameLength = 12u;`
+- `assets` `inline constexpr uint16_t kMaxBinaryChunksPerContainer = 256u;`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeMesh = MakeFourCC('M', 'S', 'H', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeSkeleton = MakeFourCC('S', 'K', 'L', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeAnimation = MakeFourCC('A', 'N', 'M', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeMaterial = MakeFourCC('M', 'A', 'T', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypePsy = MakeFourCC('P', 'S', 'Y', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeScene = MakeFourCC('S', 'C', 'N', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypePrefab = MakeFourCC('P', 'F', 'B', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeUiFont = MakeFourCC('F', 'N', 'T', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeAudio = MakeFourCC('A', 'U', 'D', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeGameManifest = MakeFourCC('G', 'M', 'F', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeInputBindings = MakeFourCC('I', 'N', 'P', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeTexture = MakeFourCC('T', 'E', 'X', 'B');`
+- `assets` `inline constexpr BinaryAssetTypeId kBinaryTypeShader = MakeFourCC('S', 'H', 'D', 'B');`
+- `assets` `enum class EPlatformTag : uint16_t`
+  - `Generic, PC_Vulkan, iOS_Metal, Android_Vulkan, Quest_Vulkan, MacOS_Metal, Console_Profile0, Console_Profile1, Console_Profile2, Console_Profile3, ... (+5)`
+- `assets` `[[nodiscard]] std::string_view PlatformTagToString(EPlatformTag _eTag) noexcept;`
+- `assets` `[[nodiscard]] bool TryParsePlatformTag(std::string_view _svText, EPlatformTag& _reOutTag) noexcept;`
+- `assets` `[[nodiscard]] constexpr bool IsPlatformTagCompatible(EPlatformTag _eAssetTag, EPlatformTag _eRuntimePlatform) noexcept;`
+- `assets` `enum class EBinaryContainerFlags : uint16_t`
+  - `None, HasChunkTable, PayloadAligned, StreamingTail`
+- `assets` `[[nodiscard]] constexpr uint16_t ToContainerFlagsMask(EBinaryContainerFlags _eFlag) noexcept;`
+- `assets` `[[nodiscard]] constexpr bool IsPowerOfTwoAlignment(uint64_t _uAlignment) noexcept;`
+- `assets` `[[nodiscard]] constexpr uint64_t AlignUpBinaryOffset(uint64_t _uOffset, uint64_t _uAlignment) noexcept;`
+- `assets` `struct alignas(8) AssetBinaryChunkEntry`
+  - `char m_acName[kMaxBinaryChunkNameLength];`
+  - `uint32_t m_uChunkVersion = 1u;`
+  - `uint64_t m_uOffset = 0ull;`
+  - `uint64_t m_uSize = 0ull;`
+  - `void SetName(std::string_view _svName) noexcept;`
+  - `[[nodiscard]] std::string_view GetName() const noexcept;`
+  - `[[nodiscard]] bool MatchesName(std::string_view _svName) const noexcept;`
+- `assets` `struct alignas(16) AssetBinaryHeader`
+  - `uint32_t m_uMagic = kAssetBinaryMagic;`
+  - `uint16_t m_uContainerVersion = kAssetBinaryContainerVersion;`
+  - `EPlatformTag m_ePlatformTag = EPlatformTag::Generic;`
+  - `BinaryAssetTypeId m_uAssetTypeId = kInvalidBinaryAssetTypeId;`
+  - `uint32_t m_uSchemaVersion = 1u;`
+  - `uint32_t m_uAlignment = kDefaultBinaryPayloadAlignment;`
+  - `uint16_t m_uFlags = 0u;`
+  - `uint16_t m_uChunkCount = 0u;`
+  - `uint64_t m_uChunkTableOffset = 0ull;`
+  - `uint64_t m_uPayloadOffset = 64ull;`
+  - `uint64_t m_uPayloadSize = 0ull;`
+  - `uint64_t m_uXXHash64 = 0ull;`
+  - `AssetID m_uSourceAssetId = kInvalidAssetID;`
+  - `[[nodiscard]] constexpr bool HasChunkTable() const noexcept;`
+  - `[[nodiscard]] constexpr uint64_t TotalContainerSize() const noexcept;`
+- `assets` `inline constexpr uint64_t kDefaultXXHash64Seed = 0ull;`
+- `assets` `class CXXHash64`
+  - `explicit CXXHash64(uint64_t _uSeed = kDefaultXXHash64Seed) noexcept;`
+  - `void Reset(uint64_t _uSeed = kDefaultXXHash64Seed) noexcept;`
+  - `void Update(const void* _pData, size_t _uSizeBytes) noexcept;`
+  - `[[nodiscard]] uint64_t Digest() const noexcept;`
+- `assets` `[[nodiscard]] uint64_t ComputeXXHash64(const void* _pData, size_t _uSizeBytes, uint64_t _uSeed = kDefaultXXHash64Seed) noexcept;`
+- `assets` `class CAlignedByteBuffer`
+  - `CAlignedByteBuffer() noexcept = default;`
+  - `~CAlignedByteBuffer() noexcept;`
+  - `CAlignedByteBuffer(const CAlignedByteBuffer&) = delete;`
+  - `CAlignedByteBuffer& operator=(const CAlignedByteBuffer&) = delete;`
+  - `CAlignedByteBuffer(CAlignedByteBuffer&& _roOther) noexcept;`
+  - `CAlignedByteBuffer& operator=(CAlignedByteBuffer&& _roOther) noexcept;`
+  - `[[nodiscard]] bool Reserve(size_t _uCapacityBytes, size_t _uAlignment = kSimdBinaryPayloadAlignment) noexcept;`
+  - `[[nodiscard]] bool Resize(size_t _uSizeBytes, size_t _uAlignment = kSimdBinaryPayloadAlignment, bool _bZeroFillNewBytes = false) noexcept;`
+  - `void Clear() noexcept;`
+  - `void Release() noexcept;`
+  - `[[nodiscard]] uint8_t* Data() noexcept;`
+  - `[[nodiscard]] const uint8_t* Data() const noexcept;`
+  - `[[nodiscard]] size_t Size() const noexcept;`
+  - `[[nodiscard]] size_t Capacity() const noexcept;`
+  - `[[nodiscard]] size_t Alignment() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool IsAlignedTo(size_t _uRequiredAlignment) const noexcept;`
+
+## `include/assets/BinaryStream.h`
+- `assets` `inline constexpr uint32_t kMaxBinaryStringBytes = 16u * 1024u * 1024u;`
+- `assets` `enum class EBinaryError : uint8_t`
+  - `None, NullBuffer, BufferTooSmall, UnexpectedEof, AlignmentFault, InvalidMagic, UnsupportedContainerVersion, AssetTypeMismatch, UnsupportedSchemaVersion, PlatformMismatch, ... (+8)`
+- `assets` `[[nodiscard]] std::string_view BinaryErrorToString(EBinaryError _eError) noexcept;`
+- `assets` `class CBinaryWriter`
+  - `CBinaryWriter() noexcept;`
+  - `explicit CBinaryWriter(std::vector<uint8_t>& _rvctExternalBuffer) noexcept;`
+  - `~CBinaryWriter() noexcept = default;`
+  - `CBinaryWriter(const CBinaryWriter&) = delete;`
+  - `CBinaryWriter& operator=(const CBinaryWriter&) = delete;`
+  - `CBinaryWriter(CBinaryWriter&&) noexcept = delete;`
+  - `CBinaryWriter& operator=(CBinaryWriter&&) noexcept = delete;`
+  - `void AttachExternalBuffer(std::vector<uint8_t>& _rvctExternalBuffer) noexcept;`
+  - `void Reset() noexcept;`
+  - `void Reserve(size_t _uCapacityBytes);`
+  - `bool BeginContainer(BinaryAssetTypeId _uAssetTypeId, uint32_t _uSchemaVersion, EPlatformTag _ePlatformTag = EPlatformTag::Generic, uint32_t _uAlignment = kDefaultBinaryPayloadAlignment, uint16_t _uMaxChunks = 0u, AssetID _uSourceAssetId = kInvalidAssetID, uint16_t _uExtraFlags = 0u);`
+  - `bool BeginChunk(std::string_view _svChunkName, uint32_t _uChunkAlignment = kDefaultBinaryPayloadAlignment, uint32_t _uChunkVersion = 1u);`
+  - `bool EndChunk() noexcept;`
+  - `[[nodiscard]] bool FinalizeContainer() noexcept;`
+  - `bool AlignTo(size_t _uAlignment);`
+  - `bool AlignPayloadTo(size_t _uAlignment);`
+  - `bool WriteBytes(const void* _pSrc, size_t _uByteCount);`
+  - `bool WriteU8(uint8_t _uValue);`
+  - `bool WriteU16(uint16_t _uValue);`
+  - `bool WriteU32(uint32_t _uValue);`
+  - `bool WriteU64(uint64_t _uValue);`
+  - `bool WriteI8(int8_t _iValue);`
+  - `bool WriteI16(int16_t _iValue);`
+  - `bool WriteI32(int32_t _iValue);`
+  - `// ... (+20 miembros públicos más)`
+- `assets` `class CBinaryReader`
+  - `CBinaryReader() noexcept = default;`
+  - `CBinaryReader(const uint8_t* _pData, size_t _uSizeBytes) noexcept;`
+  - `explicit CBinaryReader(const CAlignedByteBuffer& _roAlignedBuffer) noexcept;`
+  - `explicit CBinaryReader(const std::vector<uint8_t>& _rvctBuffer) noexcept;`
+  - `void Reset(const uint8_t* _pData, size_t _uSizeBytes) noexcept;`
+  - `[[nodiscard]] bool OpenContainer(AssetBinaryHeader& _rOutHeader, bool _bVerifyChecksum = true, bool _bRequireAlignedBasePointer = false) noexcept;`
+  - `[[nodiscard]] uint16_t GetChunkCount() const noexcept;`
+  - `[[nodiscard]] const AssetBinaryChunkEntry* GetChunkEntry(uint16_t _uIndex) const noexcept;`
+  - `[[nodiscard]] const AssetBinaryChunkEntry* FindChunk(std::string_view _svChunkName) const noexcept;`
+  - `[[nodiscard]] bool HasChunk(std::string_view _svChunkName) const noexcept;`
+  - `[[nodiscard]] bool SeekToChunk(std::string_view _svChunkName, uint64_t* _puOutChunkSize = nullptr) noexcept;`
+  - `[[nodiscard]] bool OpenChunkReader(std::string_view _svChunkName, CBinaryReader& _rOutChunkReader, uint32_t* _puOutChunkVersion = nullptr) const noexcept;`
+  - `[[nodiscard]] bool SeekAbsolute(size_t _uAbsoluteOffset) noexcept;`
+  - `[[nodiscard]] bool Skip(size_t _uByteCount) noexcept;`
+  - `[[nodiscard]] bool AlignTo(size_t _uAlignment) noexcept;`
+  - `[[nodiscard]] bool AlignPayloadTo(size_t _uAlignment) noexcept;`
+  - `[[nodiscard]] bool ReadBytes(void* _pDst, size_t _uByteCount) noexcept;`
+  - `[[nodiscard]] bool ReadZeroCopyBytes(size_t _uByteCount, const uint8_t*& _rpOutPtr, size_t _uRequiredMemoryAlignment = 1u) noexcept;`
+  - `[[nodiscard]] bool ReadU8(uint8_t& _ruOutValue) noexcept;`
+  - `[[nodiscard]] bool ReadU16(uint16_t& _ruOutValue) noexcept;`
+  - `[[nodiscard]] bool ReadU32(uint32_t& _ruOutValue) noexcept;`
+  - `[[nodiscard]] bool ReadU64(uint64_t& _ruOutValue) noexcept;`
+  - `[[nodiscard]] bool ReadI8(int8_t& _riOutValue) noexcept;`
+  - `[[nodiscard]] bool ReadI16(int16_t& _riOutValue) noexcept;`
+  - `// ... (+22 miembros públicos más)`
+
+## `include/assets/codecs/GeometryAnimCodecs.h`
+- `assets` `inline constexpr uint32_t kMeshBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kSkeletonBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kAnimationBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr std::string_view kChunkMeshMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkMeshVertices = "VERT";`
+- `assets` `inline constexpr std::string_view kChunkMeshSkinData = "SKIN";`
+- `assets` `inline constexpr std::string_view kChunkMeshIndices = "INDX";`
+- `assets` `inline constexpr std::string_view kChunkMeshSubmeshes = "SUBM";`
+- `assets` `inline constexpr std::string_view kChunkSkelMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkSkelNames = "NAME";`
+- `assets` `inline constexpr std::string_view kChunkSkelParents = "PARN";`
+- `assets` `inline constexpr std::string_view kChunkSkelBindPoses = "BIND";`
+- `assets` `inline constexpr std::string_view kChunkSkelInvBinds = "IBMS";`
+- `assets` `inline constexpr std::string_view kChunkSkelTopoOrder = "TOPO";`
+- `assets` `inline constexpr std::string_view kChunkAnimMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkAnimChannels = "CHAN";`
+- `assets` `class CMeshBinaryCodec final : public TBinaryAssetCodec<MeshAsset>`
+  - `CMeshBinaryCodec();`
+  - `~CMeshBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const MeshAsset& _roMesh, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, MeshAsset& _rOutMesh, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CMeshBinaryLoader final : public IAssetLoader<MeshAsset>`
+  - `explicit CMeshBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CMeshBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, MeshAsset& _rOutMesh) override;`
+  - `void Unload(MeshAsset& _rMesh) noexcept override;`
+- `assets` `class CSkeletonBinaryCodec final : public TBinaryAssetCodec<SkeletonAsset>`
+  - `CSkeletonBinaryCodec();`
+  - `~CSkeletonBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const SkeletonAsset& _roSkeleton, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, SkeletonAsset& _rOutSkeleton, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CSkeletonBinaryLoader final : public IAssetLoader<SkeletonAsset>`
+  - `explicit CSkeletonBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CSkeletonBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, SkeletonAsset& _rOutSkeleton) override;`
+  - `void Unload(SkeletonAsset& _rSkeleton) noexcept override;`
+- `assets` `class CAnimationBinaryCodec final : public TBinaryAssetCodec<AnimationClip>`
+  - `CAnimationBinaryCodec();`
+  - `~CAnimationBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const AnimationClip& _roClip, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, AnimationClip& _rOutClip, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CAnimationBinaryLoader final : public IAssetLoader<AnimationClip>`
+  - `explicit CAnimationBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CAnimationBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, AnimationClip& _rOutClip) override;`
+  - `void Unload(AnimationClip& _rClip) noexcept override;`
+- `assets` `[[nodiscard]] bool RegisterGeometryAnimBinaryCodecs(CAssetCodecRegistry& _rCodecRegistry);`
+- `assets` `[[nodiscard]] bool RegisterGeometryAnimBinaryLoaders(CAssetManager& _rAssetManager, const CAssetCodecRegistry* _pCodecRegistry = nullptr);`
+
+## `include/assets/codecs/PlatformBinaryCodecs.h`
+- `assets` `inline constexpr uint32_t kTextureBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kShaderBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kTextureMipPayloadAlignment = 16u;`
+- `assets` `inline constexpr uint32_t kShaderBytecodeAlignment = 16u;`
+- `assets` `inline constexpr std::string_view kChunkTexMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkTexMipDir = "MIPS";`
+- `assets` `inline constexpr std::string_view kChunkTexPayloads = "DATA";`
+- `assets` `inline constexpr std::string_view kChunkShaderMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkShaderStages = "STGS";`
+- `assets` `inline constexpr std::string_view kChunkShaderCode = "CODE";`
+- `assets` `struct STextureBinaryMipRecord`
+  - `uint32_t m_uWidth = 0u;`
+  - `uint32_t m_uHeight = 0u;`
+  - `uint64_t m_uDataOffset = 0ull;`
+  - `uint64_t m_uDataSize = 0ull;`
+- `assets` `class CTextureBinaryCodec final : public TBinaryAssetCodec<TextureAsset>`
+  - `explicit CTextureBinaryCodec(EPlatformTag _ePlatformTag = EPlatformTag::Generic);`
+  - `~CTextureBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const TextureAsset& _roTexture, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, TextureAsset& _rOutTexture, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CTextureBinaryLoader final : public IAssetLoader<TextureAsset>`
+  - `explicit CTextureBinaryLoader(EPlatformTag _eRuntimePlatform = EPlatformTag::Generic, const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CTextureBinaryLoader() noexcept override = default;`
+  - `void SetRuntimePlatform(EPlatformTag _eRuntimePlatform) noexcept;`
+  - `[[nodiscard]] EPlatformTag GetRuntimePlatform() const noexcept;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, TextureAsset& _rOutTexture) override;`
+  - `void Unload(TextureAsset& _rTexture) noexcept override;`
+- `assets` `enum class EShaderBinaryStage : uint8_t`
+  - `Vertex, Fragment, Compute`
+- `assets` `enum class EShaderBinaryEncoding : uint8_t`
+  - `SpirV, MetalLib, MslSourceFallback`
+- `assets` `struct SShaderStageBlob`
+  - `EShaderBinaryStage m_eStage = EShaderBinaryStage::Vertex;`
+  - `EShaderBinaryEncoding m_eEncoding = EShaderBinaryEncoding::SpirV;`
+  - `uint16_t m_uPushConstantBytes = 0u;`
+  - `uint32_t m_uBindlessSetMask = 0u;`
+  - `std::string m_sEntryPoint = "main";`
+  - `std::vector<uint8_t> m_vctCode;`
+- `assets` `struct SShaderBinaryAsset`
+  - `uint32_t m_uSchemaVersion = kShaderBinarySchemaVersion;`
+  - `EPlatformTag m_ePlatformTag = EPlatformTag::Generic;`
+  - `uint16_t m_uReserved = 0u;`
+  - `std::string m_sProgramName;`
+  - `std::vector<SShaderStageBlob> m_vctStages;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] const SShaderStageBlob* FindStage(EShaderBinaryStage _eStage) const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `assets` `struct ShaderBinaryTag`
+- `assets` `using ShaderBinaryHandle = core::containers::Handle<ShaderBinaryTag>;`
+- `assets` `class CShaderBinaryCodec final : public TBinaryAssetCodec<SShaderBinaryAsset>`
+  - `explicit CShaderBinaryCodec(EPlatformTag _ePlatformTag = EPlatformTag::Generic);`
+  - `~CShaderBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const SShaderBinaryAsset& _roShader, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, SShaderBinaryAsset& _rOutShader, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] static bool LoadFromVfsOrFile(std::string_view _svVirtualOrDiskPath, const vfs::CVirtualFileSystem* _pVfs, EPlatformTag _eRuntimePlatform, SShaderBinaryAsset& _rOutShader, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+- `assets` `class CShaderBinaryLoader final : public IAssetLoader<SShaderBinaryAsset>`
+  - `explicit CShaderBinaryLoader(EPlatformTag _eRuntimePlatform = EPlatformTag::Generic, const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CShaderBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, SShaderBinaryAsset& _rOutShader) override;`
+  - `void Unload(SShaderBinaryAsset& _rShader) noexcept override;`
+- `assets` `[[nodiscard]] bool RegisterPlatformBinaryCodecs(CAssetCodecRegistry& _rCodecRegistry);`
+- `assets` `[[nodiscard]] bool RegisterPlatformBinaryLoaders(CAssetManager& _rAssetManager, EPlatformTag _eRuntimePlatform, const CAssetCodecRegistry* _pCodecRegistry = nullptr);`
+
+## `include/assets/codecs/SceneMaterialPsyCodecs.h`
+- `assets` `inline constexpr uint32_t kMaterialBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kPsyBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kSceneBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kPrefabBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr std::string_view kChunkMatMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkMatTextures = "TEXS";`
+- `assets` `inline constexpr std::string_view kChunkPsyMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkPsyChannels = "CHAN";`
+- `assets` `inline constexpr std::string_view kChunkPsyCurveLuts = "CLUT";`
+- `assets` `inline constexpr std::string_view kChunkPsyGradLuts = "GLUT";`
+- `assets` `inline constexpr std::string_view kChunkPsyExpressions = "EXPR";`
+- `assets` `inline constexpr std::string_view kChunkPsySets = "SETS";`
+- `assets` `inline constexpr std::string_view kChunkSceneMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkSceneAssets = "ASTS";`
+- `assets` `inline constexpr std::string_view kChunkSceneEntities = "ENTS";`
+- `assets` `inline constexpr std::string_view kChunkPrefabMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkPrefabNodes = "NODE";`
+- `assets` `class CMaterialBinaryCodec final : public TBinaryAssetCodec<MaterialAsset>`
+  - `CMaterialBinaryCodec();`
+  - `~CMaterialBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const MaterialAsset& _roMaterial, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, MaterialAsset& _rOutMaterial, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CMaterialBinaryLoader final : public IAssetLoader<MaterialAsset>`
+  - `explicit CMaterialBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CMaterialBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, MaterialAsset& _rOutMaterial) override;`
+  - `void Unload(MaterialAsset& _rMaterial) noexcept override;`
+- `assets` `class CPsyBinaryCodec final : public TBinaryAssetCodec<psy::CParticleSystemAsset>`
+  - `CPsyBinaryCodec();`
+  - `~CPsyBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const psy::CParticleSystemAsset& _roPsyAsset, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, psy::CParticleSystemAsset& _rOutPsyAsset, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CPsyBinaryLoader final : public IAssetLoader<psy::CParticleSystemAsset>`
+  - `explicit CPsyBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CPsyBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, psy::CParticleSystemAsset& _rOutPsyAsset) override;`
+  - `void OnBeforeHotSwap(psy::CParticleSystemAsset& _rOldAsset, psy::CParticleSystemAsset& _rNewAsset) noexcept override;`
+  - `void Unload(psy::CParticleSystemAsset& _rPsyAsset) noexcept override;`
+- `assets` `class CPrefabBinaryCodec final : public TBinaryAssetCodec<scene::CPrefabAsset>`
+  - `CPrefabBinaryCodec();`
+  - `~CPrefabBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const scene::CPrefabAsset& _roPrefab, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, scene::CPrefabAsset& _rOutPrefab, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CPrefabBinaryLoader final : public IAssetLoader<scene::CPrefabAsset>`
+  - `explicit CPrefabBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CPrefabBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, scene::CPrefabAsset& _rOutPrefab) override;`
+  - `[[nodiscard]] bool FinalizeUpload(const AssetLoadContext& _roContext, scene::CPrefabAsset& _rPrefab) override;`
+  - `void Unload(scene::CPrefabAsset& _rPrefab) noexcept override;`
+- `assets` `struct SSceneBinaryPayload`
+  - `uint32_t m_uSchemaVersion = kSceneBinarySchemaVersion;`
+  - `std::string m_sSceneName;`
+  - `std::vector<scene::SPrefabNode> m_vctEntityNodes;`
+- `assets` `class CSceneBinaryCodec final : public TBinaryAssetCodec<SSceneBinaryPayload>`
+  - `CSceneBinaryCodec();`
+  - `~CSceneBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const SSceneBinaryPayload& _roScenePayload, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, SSceneBinaryPayload& _rOutScenePayload, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CSceneBinarySerializer`
+  - `[[nodiscard]] static bool CaptureRegistryToPayload(const ecs::CRegistry& _roRegistry, SSceneBinaryPayload& _rOutPayload, const scene::SSceneSerializeOptions& _roOptions =;`
+  - `, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool ApplyPayloadToRegistry(const SSceneBinaryPayload& _roPayload, ecs::CRegistry& _rRegistry, const scene::SSceneDeserializeOptions& _roOptions =;`
+  - `, scene::SSceneDeserializeResult* _pOutResult = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToBuffer(const ecs::CRegistry& _roRegistry, CBinaryWriter& _rWriter, const scene::SSceneSerializeOptions& _roOptions =;`
+  - `, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToFile(std::string_view _svFilePath, const ecs::CRegistry& _roRegistry, const scene::SSceneSerializeOptions& _roOptions =;`
+  - `, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromBuffer(const uint8_t* _pData, size_t _uSizeBytes, ecs::CRegistry& _rRegistry, const scene::SSceneDeserializeOptions& _roOptions =;`
+  - `, scene::SSceneDeserializeResult* _pOutResult = nullptr, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromVfsOrFile(std::string_view _svVirtualOrDiskPath, const vfs::CVirtualFileSystem* _pVfs, ecs::CRegistry& _rRegistry, const scene::SSceneDeserializeOptions& _roOptions =;`
+  - `, scene::SSceneDeserializeResult* _pOutResult = nullptr, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+- `assets` `class CSceneBinaryLoaderHook final : public game::ISceneBinaryLoaderHook`
+  - `explicit CSceneBinaryLoaderHook(const vfs::CVirtualFileSystem* _pVfs = nullptr, const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CSceneBinaryLoaderHook() noexcept override = default;`
+  - `void SetVirtualFileSystem(const vfs::CVirtualFileSystem* _pVfs) noexcept;`
+  - `void SetCodecRegistry(const CAssetCodecRegistry* _pCodecRegistry) noexcept;`
+  - `[[nodiscard]] bool CanLoadCookedScene(std::string_view _svCookedVirtualPath, const CAssetManager* _pAssetManager) const noexcept override;`
+  - `[[nodiscard]] bool DeserializeCookedScene(std::string_view _svCookedVirtualPath, ecs::CRegistry& _rRegistry, CAssetManager* _pAssetManager, scene::SSceneDeserializeResult* _pOutResult, std::string* _pOutError) const override;`
+- `assets` `[[nodiscard]] bool RegisterSceneMaterialPsyBinaryCodecs(CAssetCodecRegistry& _rCodecRegistry);`
+- `assets` `[[nodiscard]] bool RegisterSceneMaterialPsyBinaryLoaders(CAssetManager& _rAssetManager, const CAssetCodecRegistry* _pCodecRegistry = nullptr);`
+
+## `include/assets/codecs/UiAudioConfigCodecs.h`
+- `assets` `inline constexpr uint32_t kUiFontBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kAudioBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kGameManifestBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr uint32_t kInputBindingsBinarySchemaVersion = 1u;`
+- `assets` `inline constexpr std::string_view kChunkFontMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkFontGlyphs = "GLYF";`
+- `assets` `inline constexpr std::string_view kChunkFontKerning = "KERN";`
+- `assets` `inline constexpr std::string_view kChunkAudioMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkAudioData = "DATA";`
+- `assets` `inline constexpr std::string_view kChunkManifestMeta = "META";`
+- `assets` `inline constexpr std::string_view kChunkManifestScns = "SCNS";`
+- `assets` `inline constexpr std::string_view kChunkInputActions = "ACTN";`
+- `assets` `inline constexpr std::string_view kChunkInputCtxs = "CTXS";`
+- `assets` `inline constexpr std::string_view kChunkInputBinds = "BIND";`
+- `assets` `class CUiFontBinaryCodec final : public TBinaryAssetCodec<ui::CUiFontAsset>`
+  - `CUiFontBinaryCodec();`
+  - `~CUiFontBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const ui::CUiFontAsset& _roFont, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, ui::CUiFontAsset& _rOutFont, std::string* _pOutError = nullptr) const override;`
+- `assets` `class CUiFontBinaryLoader final : public IAssetLoader<ui::CUiFontAsset>`
+  - `explicit CUiFontBinaryLoader(const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CUiFontBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, ui::CUiFontAsset& _rOutFont) override;`
+  - `[[nodiscard]] bool FinalizeUpload(const AssetLoadContext& _roContext, ui::CUiFontAsset& _rFont) override;`
+  - `void Unload(ui::CUiFontAsset& _rFont) noexcept override;`
+- `assets` `struct SAudioBinaryMeta`
+  - `audio::EAudioClipFormat m_eFormat = audio::EAudioClipFormat::Unknown;`
+  - `bool m_bPreferStreaming = false;`
+  - `uint16_t m_uReserved = 0u;`
+  - `uint32_t m_uSampleRate = 48000u;`
+  - `uint32_t m_uChannels = 2u;`
+  - `uint64_t m_uTotalPcmFrames = 0ull;`
+  - `float m_fDurationSeconds = 0.0f;`
+  - `uint32_t m_uPad = 0u;`
+  - `uint64_t m_uDataByteSize = 0ull;`
+- `assets` `class CAudioBinaryCodec final : public TBinaryAssetCodec<audio::AudioClipAsset>`
+  - `CAudioBinaryCodec();`
+  - `~CAudioBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const audio::AudioClipAsset& _roClip, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, audio::AudioClipAsset& _rOutClip, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] static bool InspectAudioDataRange(const uint8_t* _pPrefixBytes, size_t _uAvailablePrefixBytes, SAudioBinaryMeta& _rOutMeta, uint64_t& _ruOutAbsoluteDataOffset, uint64_t& _ruOutDataSize, std::string* _pOutError = nullptr) noexcept;`
+- `assets` `class CAudioBinaryLoader final : public IAssetLoader<audio::AudioClipAsset>`
+  - `explicit CAudioBinaryLoader(size_t _uStreamThresholdBytes = audio::kDefaultAudioStreamThresholdBytes, const audio::IAudioStreamResolver* _pStreamResolver = nullptr, const CAssetCodecRegistry* _pCodecRegistry = nullptr) noexcept;`
+  - `~CAudioBinaryLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _roContext, audio::AudioClipAsset& _rOutClip) override;`
+  - `void Unload(audio::AudioClipAsset& _rClip) noexcept override;`
+- `assets` `class CGameManifestBinaryCodec final : public TBinaryAssetCodec<game::SGameManifest>`
+  - `CGameManifestBinaryCodec();`
+  - `~CGameManifestBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const game::SGameManifest& _roManifest, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, game::SGameManifest& _rOutManifest, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] static bool SaveToBuffer(const game::SGameManifest& _roManifest, CBinaryWriter& _rWriter, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromBuffer(const uint8_t* _pData, size_t _uSizeBytes, game::SGameManifest& _rOutManifest, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromVfsOrFile(std::string_view _svVirtualOrDiskPath, const vfs::CVirtualFileSystem* _pVfs, game::SGameManifest& _rOutManifest, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+- `assets` `struct SInputContextBindingSet`
+  - `input::SInputContextDesc m_oContextDesc;`
+  - `std::vector<input::SActionBinding> m_vctBindings;`
+- `assets` `struct SInputBindingsBinaryAsset`
+  - `uint32_t m_uSchemaVersion = kInputBindingsBinarySchemaVersion;`
+  - `std::vector<input::SActionDesc> m_vctActions;`
+  - `std::vector<SInputContextBindingSet> m_vctContexts;`
+  - `void Clear() noexcept;`
+- `assets` `class CInputBindingsBinaryCodec final : public TBinaryAssetCodec<SInputBindingsBinaryAsset>`
+  - `CInputBindingsBinaryCodec();`
+  - `~CInputBindingsBinaryCodec() noexcept override = default;`
+  - `[[nodiscard]] bool EncodePayload(const SInputBindingsBinaryAsset& _roBindingsAsset, CBinaryWriter& _rWriter, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool DecodePayload(CBinaryReader& _rReader, const AssetBinaryHeader& _roHeader, SInputBindingsBinaryAsset& _rOutBindingsAsset, std::string* _pOutError = nullptr) const override;`
+  - `static void CaptureFromInputSystem(const input::CInputSystem& _roInputSystem, SInputBindingsBinaryAsset& _rOutBindingsAsset);`
+  - `[[nodiscard]] static bool ApplyToInputSystem(const SInputBindingsBinaryAsset& _roBindingsAsset, input::CInputSystem& _rInputSystem, bool _bCaptureAsFactoryDefault = true);`
+  - `[[nodiscard]] static bool LoadFromVfsOrFile(std::string_view _svVirtualOrDiskPath, const vfs::CVirtualFileSystem* _pVfs, SInputBindingsBinaryAsset& _rOutBindingsAsset, const CAssetCodecRegistry* _pCodecRegistry = nullptr, std::string* _pOutError = nullptr);`
+- `assets` `[[nodiscard]] bool RegisterUiAudioConfigBinaryCodecs(CAssetCodecRegistry& _rCodecRegistry);`
+- `assets` `[[nodiscard]] bool RegisterUiAudioConfigBinaryLoaders(CAssetManager& _rAssetManager, const audio::IAudioStreamResolver* _pStreamResolver = nullptr, size_t _uStreamThresholdBytes = audio::kDefaultAudioStreamThresholdBytes, const CAssetCodecRegistry* _pCodecRegistry = nullptr);`
 
 ## `include/assets/FbxAnimationImporter.h`
 - `assets` `class CFbxAnimationImporter final : public ISkeletalImporter`

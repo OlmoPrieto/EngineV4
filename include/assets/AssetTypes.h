@@ -78,6 +78,37 @@ inline constexpr std::array<std::string_view, 7> kStandardTextureExtensions = {
     kExtDds
 };
 
+// Standard cooked binary asset extensions produced by engine_cooker (Fase 8).
+inline constexpr std::string_view kExtMeshBin = ".meshb";
+inline constexpr std::string_view kExtSkelBin = ".skelb";
+inline constexpr std::string_view kExtAnimBin = ".animb";
+inline constexpr std::string_view kExtMatBin = ".matb";
+inline constexpr std::string_view kExtPsyBin = ".psyb";
+inline constexpr std::string_view kExtSceneBin = ".sceneb";
+inline constexpr std::string_view kExtPrefabBin = ".prefabb";
+inline constexpr std::string_view kExtFontBin = ".fontb";
+inline constexpr std::string_view kExtAudioBin = ".audiob";
+inline constexpr std::string_view kExtInputBin = ".inputb";
+inline constexpr std::string_view kExtTexBin = ".texb";
+inline constexpr std::string_view kExtShaderBin = ".shdb";
+inline constexpr std::string_view kExtPakArchive = ".pak";
+inline constexpr std::string_view kDefaultCookedGameManifestFileName = "game.bin";
+
+inline constexpr std::array<std::string_view, 12> kCookedBinaryAssetExtensions = {
+    kExtMeshBin,
+    kExtSkelBin,
+    kExtAnimBin,
+    kExtMatBin,
+    kExtPsyBin,
+    kExtSceneBin,
+    kExtPrefabBin,
+    kExtFontBin,
+    kExtAudioBin,
+    kExtInputBin,
+    kExtTexBin,
+    kExtShaderBin
+};
+
 // Explicit load result code (exception-free core).
 enum class EAssetLoadStatus : uint8_t
 {
@@ -132,6 +163,62 @@ struct AssetTagTraits
 
 template <typename TAsset>
 using AssetHandle = core::containers::Handle<typename AssetHandleTraits<TAsset>::TagType>;
+
+// Compile-time mapping from an engine C++ asset type to its canonical cooked binary extension
+// (e.g. MeshAsset -> ".meshb", SkeletonAsset -> ".skelb", TextureAsset -> ".texb"), allowing
+// CAssetManager to resolve logical source paths transparently to cooked binary containers in
+// shipping / .pak builds without rewriting gameplay asset strings.
+template <typename TAsset>
+struct CookedAssetTraits
+{
+  static constexpr std::string_view kBinaryExtension = {};
+};
+
+#define ASSETS_BIND_COOKED_EXTENSION(TAssetType, svCookedExtension) \
+  namespace assets                                                  \
+  {                                                                 \
+  template <>                                                       \
+  struct CookedAssetTraits<TAssetType>                              \
+  {                                                                 \
+    static constexpr std::string_view kBinaryExtension =            \
+        (svCookedExtension);                                        \
+  };                                                                \
+  }
+
+// Replaces the trailing file extension of an already-normalized virtual path with _svCookedExt
+// (e.g. "meshes/hero.glb" + ".meshb" -> "meshes/hero.meshb"). Header-only for template loaders.
+[[nodiscard]] inline std::string ReplaceNormalizedAssetExtension(
+    std::string_view _svNormalizedPath,
+    std::string_view _svCookedExt)
+{
+  if (_svNormalizedPath.empty() || _svCookedExt.empty())
+  {
+    return std::string(_svNormalizedPath);
+  }
+
+  const size_t uLastSlash = _svNormalizedPath.find_last_of('/');
+  const size_t uFileNameStart = (uLastSlash == std::string_view::npos) ? 0u : (uLastSlash + 1u);
+  const size_t uLastDot = _svNormalizedPath.find_last_of('.');
+
+  std::string sResult;
+  if (uLastDot != std::string_view::npos && uLastDot > uFileNameStart)
+  {
+    sResult.reserve(uLastDot + _svCookedExt.size());
+    sResult.append(_svNormalizedPath.substr(0u, uLastDot));
+  }
+  else
+  {
+    sResult.reserve(_svNormalizedPath.size() + _svCookedExt.size());
+    sResult.append(_svNormalizedPath);
+  }
+
+  if (_svCookedExt.front() != '.')
+  {
+    sResult.push_back('.');
+  }
+  sResult.append(_svCookedExt);
+  return sResult;
+}
 
 namespace detail
 {

@@ -330,3 +330,30 @@
   - `[[nodiscard]] const std::string& GetLastError() const noexcept;`
   - `[[nodiscard]] const SSceneTransitionStats& GetStats() const noexcept;`
   - `[[nodiscard]] static std::string MakeCookedSceneVirtualPath(std::string_view _svSceneVirtualPath);`
+
+## `include/game/ShippingBootstrap.h`
+- `game` `struct SShippingBootConfig`
+  - `std::string m_sPakFilePath;`
+  - `std::string m_sOptionalPatchPakFilePath;`
+  - `assets::EPlatformTag m_eActivePlatform = assets::EPlatformTag::PC_Vulkan;`
+  - `void* m_pAndroidAAssetManager = nullptr;`
+  - `std::string m_sAndroidObbDirectory;`
+  - `std::string m_sIosBundleResourceDir;`
+  - `std::string m_sCookedManifestVirtualPath = std::string(assets::kDefaultCookedGameManifestFileName);`
+  - `std::string m_sUserSettingsOverrideDirectory;`
+  - `size_t m_uAudioStreamThresholdBytes = audio::kDefaultAudioStreamThresholdBytes;`
+- `game` `class CShippingRuntimeEnvironment`
+  - `CShippingRuntimeEnvironment() = default;`
+  - `~CShippingRuntimeEnvironment() noexcept = default;`
+  - `CShippingRuntimeEnvironment(const CShippingRuntimeEnvironment&) = delete;`
+  - `CShippingRuntimeEnvironment& operator=(const CShippingRuntimeEnvironment&) = delete;`
+  - `[[nodiscard]] bool InitializePakAndBinaryLoaders(const SShippingBootConfig& _roConfig, assets::CAssetManager& _rAssetManager, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool BootGameHostFromPak(const SShippingBootConfig& _roConfig, CGameAppHost& _rHost, const SGameRuntimeContext& _roExternalServices, std::string* _pOutError = nullptr);`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] vfs::CVirtualFileSystem& GetVfs() noexcept;`
+  - `[[nodiscard]] const vfs::CVirtualFileSystem& GetVfs() const noexcept;`
+  - `[[nodiscard]] assets::CAssetCodecRegistry& GetCodecRegistry() noexcept;`
+  - `[[nodiscard]] const assets::CAssetCodecRegistry& GetCodecRegistry() const noexcept;`
+  - `[[nodiscard]] const vfs::CVfsAudioStreamResolver& GetAudioStreamResolver() const noexcept;`
+  - `[[nodiscard]] vfs::CMiniaudioVfsAdapter& GetMiniaudioVfsAdapter() noexcept;`
+  - `[[nodiscard]] const assets::CSceneBinaryLoaderHook& GetSceneBinaryHook() const noexcept;`

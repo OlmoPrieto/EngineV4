@@ -2,14 +2,21 @@
 
 > **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
 > **Uso obligatorio para agentes:** lee este índice primero y abre **SOLO los 1–2 archivos `docs/api/<modulo>.md`** estrictamente relevantes para tu tarea.
-> Headers indexados: **156** en **13** módulos.
+> Headers indexados: **174** en **15** módulos.
 
-## `assets` — ver `docs/api/assets.md` (17 headers)
+## `assets` — ver `docs/api/assets.md` (24 headers)
 - `include/assets/AnimationClip.h` — EAnimationInterpolation, VectorTrack, QuatTrack, AnimationChannel, AnimationClip
 - `include/assets/AnimationImporter.h` — SkeletalImportResult, ISkeletalImporter
+- `include/assets/AssetCodecRegistry.h` — SBinaryCodecDesc, IBinaryAssetCodec, TBinaryAssetCodec, CAssetCodecRegistry, ReadAssetContextAlignedBytes()
 - `include/assets/AssetLoader.h` — AssetLoadContext, IAssetLoader
 - `include/assets/AssetManager.h` — AssetUploadCallback, CAssetManager, AssetManager, DestroyStorageFn(), UnloadRawFn(), UnloadAllFn(), LoadedCountFn(), IsRawLoadedFn(), DestroyPayloadFn(), ApplyUploadFn(), ... (+20)
-- `include/assets/AssetTypes.h` — AssetID, AssetId, inline constexpr AssetID kInvalidAss, inline constexpr AssetId kInvalidAss, AssetTypeId, inline constexpr AssetTypeId kInvali, inline constexpr std::string_view kE, EAssetLoadStatus, EAssetState, AssetHandleTraits, ... (+8)
+- `include/assets/AssetTypes.h` — AssetID, AssetId, inline constexpr AssetID kInvalidAss, inline constexpr AssetId kInvalidAss, AssetTypeId, inline constexpr AssetTypeId kInvali, inline constexpr std::string_view kE, inline constexpr std::string_view kD, EAssetLoadStatus, EAssetState, ... (+11)
+- `include/assets/BinaryContainer.h` — BinaryAssetTypeId, inline constexpr BinaryAssetTypeId k, MakeFourCC(), HashBinaryAssetTypeId(), inline constexpr uint16_t kAssetBina, inline constexpr uint32_t kDefaultBi, inline constexpr uint32_t kSimdBinar, inline constexpr uint32_t kMaxBinary, inline constexpr uint16_t kMaxBinary, EPlatformTag, ... (+13)
+- `include/assets/BinaryStream.h` — inline constexpr uint32_t kMaxBinary, EBinaryError, BinaryErrorToString(), CBinaryWriter, CBinaryReader
+- `include/assets/codecs/GeometryAnimCodecs.h` — inline constexpr uint32_t kMeshBinar, inline constexpr uint32_t kSkeletonB, inline constexpr uint32_t kAnimation, inline constexpr std::string_view kC, CMeshBinaryCodec, CMeshBinaryLoader, CSkeletonBinaryCodec, CSkeletonBinaryLoader, CAnimationBinaryCodec, CAnimationBinaryLoader, ... (+2)
+- `include/assets/codecs/PlatformBinaryCodecs.h` — inline constexpr uint32_t kTextureBi, inline constexpr uint32_t kShaderBin, inline constexpr uint32_t kTextureMi, inline constexpr uint32_t kShaderByt, inline constexpr std::string_view kC, STextureBinaryMipRecord, CTextureBinaryCodec, CTextureBinaryLoader, EShaderBinaryStage, EShaderBinaryEncoding, ... (+8)
+- `include/assets/codecs/SceneMaterialPsyCodecs.h` — inline constexpr uint32_t kMaterialB, inline constexpr uint32_t kPsyBinary, inline constexpr uint32_t kSceneBina, inline constexpr uint32_t kPrefabBin, inline constexpr std::string_view kC, CMaterialBinaryCodec, CMaterialBinaryLoader, CPsyBinaryCodec, CPsyBinaryLoader, CPrefabBinaryCodec, ... (+7)
+- `include/assets/codecs/UiAudioConfigCodecs.h` — inline constexpr uint32_t kUiFontBin, inline constexpr uint32_t kAudioBina, inline constexpr uint32_t kGameManif, inline constexpr uint32_t kInputBind, inline constexpr std::string_view kC, CUiFontBinaryCodec, CUiFontBinaryLoader, SAudioBinaryMeta, CAudioBinaryCodec, CAudioBinaryLoader, ... (+6)
 - `include/assets/FbxAnimationImporter.h` — CFbxAnimationImporter
 - `include/assets/FbxMeshImporter.h` — CFbxMeshImporter
 - `include/assets/GltfAnimationImporter.h` — CGltfAnimationImporter
@@ -33,7 +40,15 @@
 - `include/base/maths.h` — CVector2D, CVector2D(), inline CVector2D operator*(const flo, Clamp(), Remap(), InitializeRandom(), GetRandomEngine(), GetRandom(), Lerp(), HermiteInterpolation()
 - `include/base/network_serialization.h` — SNetStream, InitNetStream(), WriteUint8(), WriteUint16(), WriteUint32(), WriteFloat32(), WriteUint64(), ReadUint8(), ReadUint16(), ReadUint32(), ... (+2)
 
-## `core` — ver `docs/api/core.md` (13 headers)
+## `cooker` — ver `docs/api/cooker.md` (5 headers)
+- `include/cooker/CookCacheManifest.h` — inline constexpr uint32_t kCookCache, SCookDependencyRecord, SCookCacheRecord, SCookUpToDateQuery, CCookCacheManifest
+- `include/cooker/CookerPipeline.h` — IPakPackagerHook, CCookerRegistry, RegisterBuiltInGenericCookers(), VerifyCookedContainerBytes(), CCookerPipeline
+- `include/cooker/CookerTypes.h` — inline constexpr uint32_t kCookerToo, inline constexpr std::string_view kD, inline constexpr std::string_view kG, inline constexpr std::string_view kT, ECookDomain, ECookItemStatus, ECookSeverity, SCookDiagnostic, SCookSourceRoot, SCookerCliOptions, ... (+5)
+- `include/cooker/IAssetCooker.h` — SCookOutputArtifact, SCookJobContext, IGenericAssetCooker, IPlatformCookerTarget
+- `include/cooker/targets/OpenPlatformTargets.h` — ETextureCompressionQuality, SPlatformTextureCookConfig, SPlatformShaderCookConfig, CompressTextureAssetForPlatform(), CompileVulkanGlslStageToSpirV(), CompileMetalMslToStageBlob(), COpenPlatformCookerTargetBase, CPcVulkanCookerTarget, CAndroidVulkanCookerTarget, CQuestVulkanCookerTarget, ... (+2)
+
+## `core` — ver `docs/api/core.md` (14 headers)
+- `include/core/config/ShippingConfig.h` — inline constexpr bool kIsShippingBui, inline constexpr bool kEnableEditor , inline constexpr bool kEnableImGui =, inline constexpr bool kEnablePie = (, inline constexpr bool kEnableHotRelo, inline constexpr bool kEnableDebugRe, inline constexpr bool kEnableSourceA, inline constexpr bool kEnablePakOnly, inline constexpr bool kEnableUserSet
 - `include/core/containers/EventQueue.h` — CEventQueue
 - `include/core/containers/Handle.h` — inline constexpr uint32_t kHandleInd, inline constexpr uint32_t kHandleGen, inline constexpr uint32_t kMaxHandle, inline constexpr uint16_t kInvalidHa, inline constexpr uint16_t kMinValidH, inline constexpr uint16_t kMaxHandle, inline constexpr uint32_t kInvalidPa, inline constexpr uint32_t kInvalidSp, PackHandle(), UnpackHandleIndex(), ... (+6)
 - `include/core/containers/ResourcePool.h` — CResourcePool
@@ -70,7 +85,7 @@
 - `include/editor/TransformGizmoContext.h` — EGizmoOperation, EGizmoSpace, SDecomposedTRS, CTransformGizmoState, DecomposeTRS(), BuildGizmoProjectionMatrix(), ComputeEntityWorldMatrix(), ApplyManipulatedWorldMatrix()
 - `include/editor/ViewportPicking.h` — SRay, SRaycastHit, IntersectRayAABB(), BuildViewportRay(), ComputeEntityWorldAABB(), PickEntityByRay()
 
-## `game` — ver `docs/api/game.md` (11 headers)
+## `game` — ver `docs/api/game.md` (12 headers)
 - `include/game/game.h` — CGame
 - `include/game/game_manager.h` — CGameManager
 - `include/game/game_scene.h` — CGameScene
@@ -82,6 +97,7 @@
 - `include/game/potions_scene.h` — CPotionsScene
 - `include/game/scene.h` — CScene
 - `include/game/SceneManager.h` — ESceneLoadPhase, ISceneBinaryLoaderHook, SSceneManagerConfig, SSceneTransitionStats, CSceneManager
+- `include/game/ShippingBootstrap.h` — SShippingBootConfig, CShippingRuntimeEnvironment
 
 ## `input` — ver `docs/api/input.md` (4 headers)
 - `include/input/input_manager.h` — EInputAction, SPointerState, CInputManager
@@ -185,3 +201,9 @@
 - `include/ui/UiNavigation.h` — SUiRayPointerDesc, SUiWidgetVisualTheme, SUiVirtualJoystickDesc, SUiVirtualButtonDesc, SUiWidgetInteraction, CUiNavigator
 - `include/ui/UiRenderPass.h` — SUiRenderPassConfig, SUiRenderStats, CUiRenderPass
 - `include/ui/UiTypes.h` — UiWidgetId, inline constexpr UiWidgetId kInvalid, UiCanvasId, inline constexpr UiCanvasId kScreenS, HashUiWidgetId(), EUiProjectionMode, EUiAnchor, EUiContainerAxis, EUiTextAlign, EUiTextVerticalAlign, ... (+10)
+
+## `vfs` — ver `docs/api/vfs.md` (4 headers)
+- `include/vfs/IVfsMountBackend.h` — EVfsSeekOrigin, EVfsMountKind, SVfsFileInfo, IVfsReadStream, CVfsSubRangeStream, IVfsMountBackend, CStdFilesystemMountBackend, CIosBundleMountBackend, CAndroidAssetMountBackend, CPakMountBackend
+- `include/vfs/MiniaudioVfsBridge.h` — CVfsAudioDataSource, CVfsAudioStreamResolver, CMiniaudioVfsAdapter
+- `include/vfs/PakFormat.h` — MakeFourCC(), inline constexpr uint16_t kPakFormat, inline constexpr uint32_t kDefaultPa, inline constexpr uint32_t kInvalidPa, EPakCompression, PakCompressionToString(), TryParsePakCompression(), EPakHeaderFlags, ToPakHeaderFlagsMask(), PakHeader, ... (+8)
+- `include/vfs/VirtualFileSystem.h` — VfsMountId, inline constexpr VfsMountId kInvalid, inline constexpr int32_t kVfsPriorit, SVfsMountRecord, CVirtualFileSystem

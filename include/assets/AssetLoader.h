@@ -4,6 +4,11 @@
 
 #include <string_view>
 
+namespace vfs
+{
+class CVirtualFileSystem;
+} // namespace vfs
+
 namespace assets
 {
 
@@ -11,6 +16,7 @@ class CAssetManager;
 
 // Context passed to modular asset loaders during import.
 // m_pAssetManager allows composite loaders (e.g. ".mat" or ".gltf") to load dependent sub-assets.
+// m_pVirtualFileSystem provides thread-safe VFS / .pak read access on both main and worker threads (F8-03a).
 struct AssetLoadContext
 {
   AssetID m_uAssetId = kInvalidAssetID;
@@ -18,6 +24,7 @@ struct AssetLoadContext
   std::string_view m_sResolvedPath;
   std::string_view m_sExtension;
   CAssetManager* m_pAssetManager = nullptr;
+  const vfs::CVirtualFileSystem* m_pVirtualFileSystem = nullptr;
 };
 
 // Typed, RTTI-free, exception-free asset importer contract registered by file extension.

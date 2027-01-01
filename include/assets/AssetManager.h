@@ -69,6 +69,31 @@ public:
   }
   [[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;
 
+  // Optional thread-safe CVirtualFileSystem mount layer (F8-03a) enabling transparent loading
+  // from .pak archives, iOS bundles, Android/Meta Quest AAssetManager, or loose dev directories.
+  void SetVirtualFileSystem(const vfs::CVirtualFileSystem* _pVirtualFileSystem) noexcept
+  {
+    m_pVirtualFileSystem = _pVirtualFileSystem;
+  }
+
+  [[nodiscard]] const vfs::CVirtualFileSystem* GetVirtualFileSystem() const noexcept
+  {
+    return m_pVirtualFileSystem;
+  }
+
+  // When enabled (e.g. shipping / .pak mode), logical source paths such as "meshes/hero.glb" or
+  // "textures/albedo.png" automatically canonicalize to their cooked binary counterparts
+  // (".meshb", ".skelb", ".texb", etc.) whenever the cooked loader is registered.
+  void SetPreferCookedAssets(bool _bPreferCooked) noexcept
+  {
+    m_bPreferCookedAssets = _bPreferCooked;
+  }
+
+  [[nodiscard]] bool IsPreferCookedAssetsEnabled() const noexcept
+  {
+    return m_bPreferCookedAssets;
+  }
+
   // Optional CJobSystem used by LoadAsync() to dispatch CPU decoding onto worker threads.
   // If nullptr or uninitialized, LoadAsync() safely falls back to inline CPU decoding and
   // queues the result for FlushPendingUploads().
@@ -357,12 +382,52 @@ private:
   template <typename TAsset>
   [[nodiscard]] const TypedAssetStorage<TAsset>* TryGetStorage() const noexcept;
 
+  template <typename TAsset>
+  [[nodiscard]] std::string CanonicalizeVirtualPathForAsset(std::string_view _sVirtualPath) const
+  {
+    std::string sNormalized = NormalizeAssetPath(_sVirtualPath);
+    if (sNormalized.empty())
+    {
+      return sNormalized;
+    }
+
+    constexpr std::string_view svCookedExt = CookedAssetTraits<TAsset>::kBinaryExtension;
+    if (svCookedExt.empty())
+    {
+      return sNormalized;
+    }
+
+    const std::string sExt = ExtractAssetExtension(sNormalized);
+    if (sExt == svCookedExt)
+    {
+      return sNormalized;
+    }
+
+    const bool bHasSourceLoader =
+        !sExt.empty() && (m_dctExtensionLoaders.find(sExt) != m_dctExtensionLoaders.end());
+    if (!m_bPreferCookedAssets && bHasSourceLoader)
+    {
+      return sNormalized;
+    }
+
+    const auto itCookedLoader = m_dctExtensionLoaders.find(std::string(svCookedExt));
+    if (itCookedLoader != m_dctExtensionLoaders.end() &&
+        itCookedLoader->second.m_uTypeId == AssetType<TAsset>::Id())
+    {
+      return ReplaceNormalizedAssetExtension(sNormalized, svCookedExt);
+    }
+
+    return sNormalized;
+  }
+
   void EnqueuePendingUpload(SPendingUpload&& _rUpload);
   void DiscardPendingUploads() noexcept;
   void DestroyAllStorages() noexcept;
 
   std::string m_sAssetRoot;
   std::vector<std::string> m_vctSearchRoots;
+  const vfs::CVirtualFileSystem* m_pVirtualFileSystem = nullptr;
+  bool m_bPreferCookedAssets = false;
   core::jobs::CJobSystem* m_pJobSystem = nullptr;
   core::jobs::SJobCounter m_oAsyncCounter{};
   mutable std::mutex m_oUploadMutex;
@@ -544,6 +609,7 @@ void CAssetManager::ApplyUploadFn(CAssetManager* _pManager, SPendingUpload& _rUp
   oContext.m_sResolvedPath = sResolvedPath;
   oContext.m_sExtension = pEntry->m_sExtension;
   oContext.m_pAssetManager = _pManager;
+  oContext.m_pVirtualFileSystem = _pManager->GetVirtualFileSystem();
 
   bool bUploadOk = true;
   if (pEntry->m_pLoader != nullptr)
@@ -591,6 +657,7 @@ void CAssetManager::DecodeJobFn(void* _pData, uint32_t _uThreadSlot)
     oContext.m_sResolvedPath = pJob->m_sResolvedPath;
     oContext.m_sExtension = pJob->m_sExtension;
     oContext.m_pAssetManager = nullptr;
+    oContext.m_pVirtualFileSystem = pJob->m_pManager->GetVirtualFileSystem();
 
     bOk = pJob->m_pLoader->Load(oContext, *pDecoded);
     if (!bOk)
@@ -742,7 +809,7 @@ AssetHandle<TAsset> CAssetManager::Load(
     }
   };
 
-  const std::string sNormalizedPath = NormalizeAssetPath(_sVirtualPath);
+  const std::string sNormalizedPath = CanonicalizeVirtualPathForAsset<TAsset>(_sVirtualPath);
   const AssetID uAssetId = HashNormalizedAssetPath(sNormalizedPath);
   if (uAssetId == kInvalidAssetID)
   {
@@ -834,6 +901,7 @@ AssetHandle<TAsset> CAssetManager::Load(
   oContext.m_sResolvedPath = sResolvedPath;
   oContext.m_sExtension = sExtension;
   oContext.m_pAssetManager = this;
+  oContext.m_pVirtualFileSystem = m_pVirtualFileSystem;
 
   TAsset oLoadedAsset{};
   if (!pLoader->Load(oContext, oLoadedAsset))
@@ -900,7 +968,7 @@ AssetHandle<TAsset> CAssetManager::LoadAsync(
     }
   };
 
-  const std::string sNormalizedPath = NormalizeAssetPath(_sVirtualPath);
+  const std::string sNormalizedPath = CanonicalizeVirtualPathForAsset<TAsset>(_sVirtualPath);
   const AssetID uAssetId = HashNormalizedAssetPath(sNormalizedPath);
   if (uAssetId == kInvalidAssetID)
   {
@@ -1093,6 +1161,7 @@ bool CAssetManager::TrySwapLoadedAsset(
   oContext.m_sResolvedPath = sResolvedPath;
   oContext.m_sExtension = pEntry->m_sExtension;
   oContext.m_pAssetManager = this;
+  oContext.m_pVirtualFileSystem = m_pVirtualFileSystem;
 
   bool bUploadOk = true;
   if (pEntry->m_pLoader != nullptr)
@@ -1264,7 +1333,7 @@ AssetHandle<TAsset> CAssetManager::FindHandle(AssetID _uAssetId) const noexcept
 template <typename TAsset>
 AssetHandle<TAsset> CAssetManager::FindHandle(std::string_view _sVirtualPath) const
 {
-  return FindHandle<TAsset>(HashAssetPath(_sVirtualPath));
+  return FindHandle<TAsset>(HashNormalizedAssetPath(CanonicalizeVirtualPathForAsset<TAsset>(_sVirtualPath)));
 }
 
 template <typename TTag, typename TAsset>

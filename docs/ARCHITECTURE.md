@@ -29,6 +29,7 @@
 | [`docs/arch/05_jobs_skinning.md`](arch/05_jobs_skinning.md) | Fase 5 — Job System, Paralelismo Determinista y Skinning GPU | `CJobSystem` lock-free, `CCommandBuffer` por worker, paralelización de transforms/BVH, `SkeletonAsset`, `AnimationClip` y GPU Skinning. | 4 |
 | [`docs/arch/06_psy_particles.md`](arch/06_psy_particles.md) | Fase 6 — Sistema de Partículas PSY (`.psy`) | `CChannelStore` SoA 64B, compactación dual, tick de 7 pasos, `.psy` + LUTs HDR + Hot-Reload, emisores, Bytecode VM, Vertex Pulling, Sub-Emitters, Warmup y Frustum Culling SIMD. | 7 |
 | [`docs/arch/phase7.md`](arch/phase7.md) | Fase 7 — Capa de Aplicación de Juego y Runtime de Producción | `CInputSystem` + `user_settings.json`, Audio 3D `miniaudio` + buses, `CPrefabAsset` + PIE, UI In-Game SDF/MSDF (2D/3D XR) e `IGameApp` / `CSceneManager`. | 6 |
+| [`docs/arch/phase8.md`](arch/phase8.md) | Fase 8 — Binarización Estándar, `engine_cooker`, `.pak` y Preset `shipping` | `AssetBinaryHeader` + `CAssetCodecRegistry`, codecs `.meshb`..`game.bin`, `engine_cooker` incremental (`IPlatformCookerTarget`), `.pak` + `CVirtualFileSystem` (`ma_vfs`) y guards `shipping`. | 5 |
 
 ### Próximos módulos reservados
 - `docs/arch/07_destruction_nav.md` — Fase 7 — Terreno deformable 2.5D, Flow Fields y props pre-fracturados (pendiente).

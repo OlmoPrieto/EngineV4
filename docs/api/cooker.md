@@ -1,0 +1,232 @@
+# API del módulo `cooker` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/cooker/CookCacheManifest.h`
+- `cooker` `inline constexpr uint32_t kCookCacheFormatVersion = 1u;`
+- `cooker` `struct SCookDependencyRecord`
+  - `std::string m_sNormalizedDependencyPath;`
+  - `uint64_t m_uContentXXHash64 = 0ull;`
+  - `uint64_t m_uFileSizeBytes = 0ull;`
+  - `uint64_t m_uLastWriteTicks = 0ull;`
+- `cooker` `struct SCookCacheRecord`
+  - `std::string m_sOutputKey;`
+  - `std::string m_sSourceVirtualPath;`
+  - `std::string m_sOutputRelativePath;`
+  - `ECookDomain m_eDomain = ECookDomain::Generic;`
+  - `assets::EPlatformTag m_ePlatformTag = assets::EPlatformTag::Generic;`
+  - `assets::BinaryAssetTypeId m_uBinaryTypeId = assets::kInvalidBinaryAssetTypeId;`
+  - `uint32_t m_uSchemaVersion = 1u;`
+  - `uint32_t m_uCookerToolVersion = kCookerToolVersion;`
+  - `uint64_t m_uTargetOptionsHash = 0ull;`
+  - `uint64_t m_uSourceFileSize = 0ull;`
+  - `uint64_t m_uSourceLastWriteTicks = 0ull;`
+  - `uint64_t m_uSourceContentXXHash64 = 0ull;`
+  - `uint64_t m_uOutputFileSize = 0ull;`
+  - `uint64_t m_uOutputContainerXXHash64 = 0ull;`
+  - `std::vector<SCookDependencyRecord> m_vctDependencies;`
+- `cooker` `struct SCookUpToDateQuery`
+  - `std::string_view m_svOutputKey;`
+  - `std::string_view m_svSourcePhysicalPath;`
+  - `std::string_view m_svOutputPhysicalPath;`
+  - `assets::EPlatformTag m_ePlatformTag = assets::EPlatformTag::Generic;`
+  - `assets::BinaryAssetTypeId m_uBinaryTypeId = assets::kInvalidBinaryAssetTypeId;`
+  - `uint32_t m_uCurrentSchemaVersion = 1u;`
+  - `uint32_t m_uCookerToolVersion = kCookerToolVersion;`
+  - `uint64_t m_uTargetOptionsHash = 0ull;`
+  - `bool m_bFastTimestampCheck = true;`
+- `cooker` `class CCookCacheManifest`
+  - `CCookCacheManifest() = default;`
+  - `~CCookCacheManifest() noexcept = default;`
+  - `CCookCacheManifest(const CCookCacheManifest&) = default;`
+  - `CCookCacheManifest& operator=(const CCookCacheManifest&) = default;`
+  - `CCookCacheManifest(CCookCacheManifest&&) noexcept = default;`
+  - `CCookCacheManifest& operator=(CCookCacheManifest&&) noexcept = default;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] uint32_t EntryCount() const noexcept;`
+  - `[[nodiscard]] static std::string MakeOutputCacheKey(std::string_view _svDomainOrTargetId, std::string_view _svNormalizedOutputVirtualPath);`
+  - `[[nodiscard]] static bool HashPhysicalFile(std::string_view _svPhysicalPath, uint64_t& _ruOutContentHash, uint64_t* _puOutFileSize = nullptr, uint64_t* _puOutLastWriteTicks = nullptr) noexcept;`
+  - `[[nodiscard]] bool IsEntryUpToDate(const SCookUpToDateQuery& _roQuery, const std::unordered_map<std::string, std::string>* _pVirtualToPhysicalLookup = nullptr) const;`
+  - `void UpsertRecord(SCookCacheRecord _oRecord);`
+  - `bool RemoveRecord(std::string_view _svOutputKey) noexcept;`
+  - `[[nodiscard]] const SCookCacheRecord* FindRecord(std::string_view _svOutputKey) const noexcept;`
+  - `uint32_t InvalidateMismatchedSchema(assets::BinaryAssetTypeId _uBinaryTypeId, uint32_t _uExpectedSchemaVersion) noexcept;`
+  - `[[nodiscard]] bool LoadFromFile(std::string_view _svCacheFilePath, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool SaveToFile(std::string_view _svCacheFilePath, std::string* _pOutError = nullptr) const;`
+
+## `include/cooker/CookerPipeline.h`
+- `cooker` `class IPakPackagerHook`
+  - `virtual ~IPakPackagerHook() noexcept = default;`
+  - `[[nodiscard]] virtual bool BuildTargetPak(std::string_view _svGenericCookedDir, std::string_view _svTargetCookedDir, std::string_view _svOutputPakFilePath, assets::EPlatformTag _ePlatformTag, std::string_view _svCompressionCodec, uint64_t* _puOutPakBytes = nullptr, std::string* _pOutError = nullptr) const = 0;`
+- `cooker` `class CCookerRegistry`
+  - `CCookerRegistry() = default;`
+  - `~CCookerRegistry() noexcept = default;`
+  - `CCookerRegistry(const CCookerRegistry&) = delete;`
+  - `CCookerRegistry& operator=(const CCookerRegistry&) = delete;`
+  - `CCookerRegistry(CCookerRegistry&&) noexcept = default;`
+  - `CCookerRegistry& operator=(CCookerRegistry&&) noexcept = default;`
+  - `bool RegisterGenericCooker(std::unique_ptr<IGenericAssetCooker> _pCooker);`
+  - `bool RegisterPlatformTarget(std::unique_ptr<IPlatformCookerTarget> _pTarget);`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] const IGenericAssetCooker* FindGenericCooker(std::string_view _svNormalizedVirtualPath, std::string_view _svNormalizedExtension) const noexcept;`
+  - `[[nodiscard]] const IPlatformCookerTarget* FindPlatformTarget(std::string_view _svTargetId) const noexcept;`
+  - `[[nodiscard]] const std::vector<std::unique_ptr<IGenericAssetCooker>>& GetGenericCookers() const noexcept;`
+  - `[[nodiscard]] const std::vector<std::unique_ptr<IPlatformCookerTarget>>& GetPlatformTargets() const noexcept;`
+- `cooker` `[[nodiscard]] bool RegisterBuiltInGenericCookers(CCookerRegistry& _rCookerRegistry, assets::CAssetCodecRegistry& _rCodecRegistry);`
+- `cooker` `[[nodiscard]] bool VerifyCookedContainerBytes(const uint8_t* _pData, size_t _uSizeBytes, assets::BinaryAssetTypeId _uExpectedTypeId, assets::EPlatformTag _eExpectedPlatformTag, uint32_t _uExpectedSchemaVersion, std::string* _pOutError = nullptr) noexcept;`
+- `cooker` `class CCookerPipeline`
+  - `CCookerPipeline() = default;`
+  - `~CCookerPipeline() noexcept = default;`
+  - `CCookerPipeline(const CCookerPipeline&) = delete;`
+  - `CCookerPipeline& operator=(const CCookerPipeline&) = delete;`
+  - `void SetPakPackagerHook(const IPakPackagerHook* _pPakHook) noexcept;`
+  - `[[nodiscard]] CCookerRegistry& GetRegistry() noexcept;`
+  - `[[nodiscard]] const CCookerRegistry& GetRegistry() const noexcept;`
+  - `[[nodiscard]] assets::CAssetCodecRegistry& GetCodecRegistry() noexcept;`
+  - `[[nodiscard]] const assets::CAssetCodecRegistry& GetCodecRegistry() const noexcept;`
+  - `[[nodiscard]] static bool ResolveSourceRoots(const SCookerCliOptions& _roOptions, std::vector<SCookSourceRoot>& _rvctOutRoots, std::string* _pOutGameId = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool ExecuteSession(const SCookerCliOptions& _roOptions, SCookSessionStats* _pOutStats = nullptr, std::vector<SCookDiagnostic>* _pvctOutDiagnostics = nullptr);`
+
+## `include/cooker/CookerTypes.h`
+- `cooker` `inline constexpr uint32_t kCookerToolVersion = 0x00080001u;`
+- `cooker` `inline constexpr std::string_view kDefaultCookedRootDirName = "cooked";`
+- `cooker` `inline constexpr std::string_view kGenericCookedSubdirName = "generic";`
+- `cooker` `inline constexpr std::string_view kDefaultCacheFileName = "cook_cache.bin";`
+- `cooker` `inline constexpr std::string_view kTargetIdPcVulkan = "pc-vulkan";`
+- `cooker` `inline constexpr std::string_view kTargetIdAndroidVulkan = "android-vulkan";`
+- `cooker` `inline constexpr std::string_view kTargetIdQuestVulkan = "quest-vulkan";`
+- `cooker` `inline constexpr std::string_view kTargetIdIosMetal = "ios-metal";`
+- `cooker` `enum class ECookDomain : uint8_t`
+  - `Generic, PlatformTarget`
+- `cooker` `enum class ECookItemStatus : uint8_t`
+  - `Cooked, UpToDateSkipped, Failed, SkippedUnsupported`
+- `cooker` `enum class ECookSeverity : uint8_t`
+  - `Info, Warning, Error`
+- `cooker` `struct SCookDiagnostic`
+  - `ECookSeverity m_eSeverity = ECookSeverity::Info;`
+  - `std::string m_sSourceVirtualPath;`
+  - `std::string m_sTargetId;`
+  - `std::string m_sMessage;`
+- `cooker` `struct SCookSourceRoot`
+  - `std::string m_sPhysicalRootPath;`
+  - `std::string m_sVirtualPrefix;`
+  - `bool m_bIsGameProjectRoot = false;`
+- `cooker` `struct SCookerCliOptions`
+  - `std::string m_sEngineRootPath;`
+  - `std::string m_sGameProjectPath;`
+  - `std::string m_sOutputCookedRoot = "cooked";`
+  - `std::vector<std::string> m_vctTargetIds;`
+  - `std::vector<std::string> m_vctPackTargetIds;`
+  - `std::string m_sPakCompression = "lz4";`
+  - `uint32_t m_uWorkerThreads = 0u;`
+  - `bool m_bCookGeneric = true;`
+  - `bool m_bForceRebuild = false;`
+  - `bool m_bOptimizeMeshVertexCache = true;`
+  - `bool m_bValidateOutputs = true;`
+  - `bool m_bVerbose = false;`
+  - `bool m_bShowHelp = false;`
+- `cooker` `[[nodiscard]] bool ParseCookerCliArgs(int _iArgc, const char* const* _ppArgv, SCookerCliOptions& _rOutOptions, std::string* _pOutError = nullptr);`
+- `cooker` `[[nodiscard]] std::string BuildCookerCliUsageText();`
+- `cooker` `struct SCookSessionStats`
+  - `uint32_t m_uDiscoveredSourceFiles = 0u;`
+  - `uint32_t m_uGenericCookedCount = 0u;`
+  - `uint32_t m_uGenericSkippedUpToDateCount = 0u;`
+  - `uint32_t m_uPlatformCookedCount = 0u;`
+  - `uint32_t m_uPlatformSkippedUpToDateCount = 0u;`
+  - `uint32_t m_uFailedCount = 0u;`
+  - `uint32_t m_uValidatedArtifactCount = 0u;`
+  - `uint32_t m_uBuiltPakCount = 0u;`
+  - `uint64_t m_uTotalOutputBytes = 0ull;`
+  - `double m_dElapsedSeconds = 0.0;`
+  - `void Reset() noexcept;`
+- `cooker` `struct SMeshVertexCacheStats`
+  - `float m_fAcMrBefore = 0.0f;`
+  - `float m_fAcMrAfter = 0.0f;`
+- `cooker` `void OptimizeMeshVertexCache(assets::MeshAsset& _rInOutMesh, SMeshVertexCacheStats* _pOutStats = nullptr);`
+
+## `include/cooker/IAssetCooker.h`
+- `cooker` `struct SCookOutputArtifact`
+  - `std::string m_sOutputVirtualPath;`
+  - `assets::BinaryAssetTypeId m_uBinaryTypeId = assets::kInvalidBinaryAssetTypeId;`
+  - `uint32_t m_uSchemaVersion = 1u;`
+  - `assets::EPlatformTag m_ePlatformTag = assets::EPlatformTag::Generic;`
+  - `std::vector<uint8_t> m_vctContainerBytes;`
+- `cooker` `struct SCookJobContext`
+  - `std::string_view m_svSourcePhysicalPath;`
+  - `std::string_view m_svSourceVirtualPath;`
+  - `std::string_view m_svSourceExtension;`
+  - `assets::AssetID m_uSourceAssetId = assets::kInvalidAssetID;`
+  - `const assets::CAssetCodecRegistry* m_pCodecRegistry = nullptr;`
+  - `bool m_bOptimizeMeshVertexCache = true;`
+  - `using ResolveDependencyFn = bool (*)(void* _pUserData, std::string_view _svDependencyVirtualPath, std::string& _rsOutPhysicalPath);`
+  - `ResolveDependencyFn m_pfncResolveDependency = nullptr;`
+  - `void* m_pDependencyUserData = nullptr;`
+  - `[[nodiscard]] bool ResolveAndTrackDependency(std::string_view _svDependencyVirtualPath, std::string& _rsOutPhysicalPath) const;`
+- `cooker` `class IGenericAssetCooker`
+  - `virtual ~IGenericAssetCooker() noexcept = default;`
+  - `IGenericAssetCooker(const IGenericAssetCooker&) = delete;`
+  - `IGenericAssetCooker& operator=(const IGenericAssetCooker&) = delete;`
+  - `[[nodiscard]] virtual std::string_view GetCookerName() const noexcept = 0;`
+  - `[[nodiscard]] virtual bool SupportsSourceAsset(std::string_view _svNormalizedVirtualPath, std::string_view _svNormalizedExtension) const noexcept = 0;`
+  - `struct SPlannedGenericOutput { ... };`
+  - `virtual void PlanOutputs(std::string_view _svNormalizedSourceVirtualPath, std::string_view _svNormalizedExtension, std::vector<SPlannedGenericOutput>& _rvctOutPlanned) const = 0;`
+  - `[[nodiscard]] virtual bool CookGenericAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const = 0;`
+- `cooker` `class IPlatformCookerTarget`
+  - `virtual ~IPlatformCookerTarget() noexcept = default;`
+  - `IPlatformCookerTarget(const IPlatformCookerTarget&) = delete;`
+  - `IPlatformCookerTarget& operator=(const IPlatformCookerTarget&) = delete;`
+  - `[[nodiscard]] virtual std::string_view GetTargetId() const noexcept = 0;`
+  - `[[nodiscard]] virtual assets::EPlatformTag GetPlatformTag() const noexcept = 0;`
+  - `[[nodiscard]] virtual uint64_t GetTargetOptionsHash() const noexcept;`
+  - `[[nodiscard]] virtual bool SupportsPlatformAsset(std::string_view _svNormalizedVirtualPath, std::string_view _svNormalizedExtension) const noexcept = 0;`
+  - `struct SPlannedPlatformOutput { ... };`
+  - `virtual void PlanPlatformOutputs(std::string_view _svNormalizedSourceVirtualPath, std::string_view _svNormalizedExtension, std::vector<SPlannedPlatformOutput>& _rvctOutPlanned) const = 0;`
+  - `[[nodiscard]] virtual bool CookPlatformAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const = 0;`
+
+## `include/cooker/targets/OpenPlatformTargets.h`
+- `cooker` `enum class ETextureCompressionQuality : uint8_t`
+  - `Fast, Balanced, Production`
+- `cooker` `struct SPlatformTextureCookConfig`
+  - `assets::ETexturePixelFormat m_eCompressedColorFormat = assets::ETexturePixelFormat::BC7;`
+  - `assets::ETexturePixelFormat m_eCompressedNormalFormat = assets::ETexturePixelFormat::BC7;`
+  - `assets::ETexturePixelFormat m_eCompressedSdfAtlasFormat = assets::ETexturePixelFormat::BC7;`
+  - `ETextureCompressionQuality m_eQuality = ETextureCompressionQuality::Balanced;`
+  - `uint32_t m_uMaxTextureDimension = 4096u;`
+  - `bool m_bGenerateMipmaps = true;`
+  - `bool m_bGenerateMipsForSdfAtlases = true;`
+- `cooker` `struct SPlatformShaderCookConfig`
+  - `bool m_bOptimizeBytecode = true;`
+  - `bool m_bStripDebugInfo = true;`
+  - `bool m_bAllowMslSourceFallbackOnNonAppleHost = true;`
+  - `bool m_bForceMslSourceFallback = false;`
+- `cooker` `[[nodiscard]] bool CompressTextureAssetForPlatform(const assets::TextureAsset& _roSourceRgbaTexture, assets::ETexturePixelFormat _eTargetFormat, ETextureCompressionQuality _eQuality, bool _bGenerateMipmaps, assets::TextureAsset& _rOutCompressedTexture, std::string* _pOutError = nullptr);`
+- `cooker` `[[nodiscard]] bool CompileVulkanGlslStageToSpirV(std::string_view _svGlslSource, std::string_view _svSourceDebugName, assets::EShaderBinaryStage _eStage, const SPlatformShaderCookConfig& _roConfig, std::vector<uint8_t>& _rvctOutSpirvBytes, std::string* _pOutError = nullptr);`
+- `cooker` `[[nodiscard]] bool CompileMetalMslToStageBlob(std::string_view _svMslSource, std::string_view _svSourceDebugName, std::string_view _svEntryPoint, assets::EShaderBinaryStage _eStage, const SPlatformShaderCookConfig& _roConfig, assets::SShaderStageBlob& _rOutStageBlob, std::string* _pOutError = nullptr);`
+- `cooker` `class COpenPlatformCookerTargetBase : public IPlatformCookerTarget`
+  - `COpenPlatformCookerTargetBase(std::string _sTargetId, assets::EPlatformTag _ePlatformTag, SPlatformTextureCookConfig _oTexConfig, SPlatformShaderCookConfig _oShaderConfig);`
+  - `~COpenPlatformCookerTargetBase() noexcept override = default;`
+  - `[[nodiscard]] std::string_view GetTargetId() const noexcept final;`
+  - `[[nodiscard]] assets::EPlatformTag GetPlatformTag() const noexcept final;`
+  - `[[nodiscard]] uint64_t GetTargetOptionsHash() const noexcept override;`
+  - `[[nodiscard]] bool SupportsPlatformAsset(std::string_view _svNormalizedVirtualPath, std::string_view _svNormalizedExtension) const noexcept override;`
+  - `void PlanPlatformOutputs(std::string_view _svNormalizedSourceVirtualPath, std::string_view _svNormalizedExtension, std::vector<SPlannedPlatformOutput>& _rvctOutPlanned) const override;`
+  - `[[nodiscard]] const SPlatformTextureCookConfig& GetTextureConfig() const noexcept;`
+  - `[[nodiscard]] const SPlatformShaderCookConfig& GetShaderConfig() const noexcept;`
+  - `void SetShaderConfig(const SPlatformShaderCookConfig& _roConfig) noexcept;`
+- `cooker` `class CPcVulkanCookerTarget final : public COpenPlatformCookerTargetBase`
+  - `explicit CPcVulkanCookerTarget(ETextureCompressionQuality _eQuality = ETextureCompressionQuality::Balanced);`
+  - `~CPcVulkanCookerTarget() noexcept override = default;`
+  - `[[nodiscard]] bool CookPlatformAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const override;`
+- `cooker` `class CAndroidVulkanCookerTarget final : public COpenPlatformCookerTargetBase`
+  - `explicit CAndroidVulkanCookerTarget(assets::ETexturePixelFormat _eAstcBlockFormat = assets::ETexturePixelFormat::ASTC_6x6, ETextureCompressionQuality _eQuality = ETextureCompressionQuality::Balanced);`
+  - `~CAndroidVulkanCookerTarget() noexcept override = default;`
+  - `[[nodiscard]] bool CookPlatformAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const override;`
+- `cooker` `class CQuestVulkanCookerTarget final : public COpenPlatformCookerTargetBase`
+  - `explicit CQuestVulkanCookerTarget(assets::ETexturePixelFormat _eAstcBlockFormat = assets::ETexturePixelFormat::ASTC_4x4, ETextureCompressionQuality _eQuality = ETextureCompressionQuality::Balanced);`
+  - `~CQuestVulkanCookerTarget() noexcept override = default;`
+  - `[[nodiscard]] bool CookPlatformAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const override;`
+- `cooker` `class CIosMetalCookerTarget final : public COpenPlatformCookerTargetBase`
+  - `explicit CIosMetalCookerTarget(assets::ETexturePixelFormat _eAstcBlockFormat = assets::ETexturePixelFormat::ASTC_6x6, ETextureCompressionQuality _eQuality = ETextureCompressionQuality::Balanced, bool _bForceMslFallback = false);`
+  - `~CIosMetalCookerTarget() noexcept override = default;`
+  - `[[nodiscard]] bool CookPlatformAsset(const SCookJobContext& _roCtx, std::vector<SCookOutputArtifact>& _rvctOutArtifacts, std::string* _pOutError = nullptr) const override;`
+- `cooker` `[[nodiscard]] bool RegisterOpenPlatformCookerTargets(CCookerRegistry& _rCookerRegistry, assets::CAssetCodecRegistry& _rCodecRegistry, ETextureCompressionQuality _eQuality = ETextureCompressionQuality::Balanced);`

@@ -1,0 +1,253 @@
+# API del módulo `vfs` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/vfs/IVfsMountBackend.h`
+- `vfs` `enum class EVfsSeekOrigin : uint8_t`
+  - `Begin, Current, End`
+- `vfs` `enum class EVfsMountKind : uint8_t`
+  - `LooseFilesystem, PakArchive, IosBundle, AndroidAssetManager, MemoryOverlay, Custom`
+- `vfs` `struct SVfsFileInfo`
+  - `assets::AssetID m_uPathHash64 = assets::kInvalidAssetID;`
+  - `uint64_t m_uUncompressedSize = 0ull;`
+  - `uint64_t m_uCompressedSize = 0ull;`
+  - `uint64_t m_uModTimeTicks = 0ull;`
+  - `uint32_t m_uAlignment = 1u;`
+  - `EVfsMountKind m_eMountKind = EVfsMountKind::LooseFilesystem;`
+  - `bool m_bIsCompressed = false;`
+  - `bool m_bSupportsHotReload = false;`
+- `vfs` `class IVfsReadStream`
+  - `virtual ~IVfsReadStream() noexcept = default;`
+  - `IVfsReadStream(const IVfsReadStream&) = delete;`
+  - `IVfsReadStream& operator=(const IVfsReadStream&) = delete;`
+  - `[[nodiscard]] virtual bool Read(void* _pDst, size_t _uBytesToRead, size_t& _ruOutBytesRead) noexcept = 0;`
+  - `[[nodiscard]] virtual bool Seek(int64_t _iByteOffset, EVfsSeekOrigin _eOrigin) noexcept = 0;`
+  - `[[nodiscard]] virtual bool Tell(uint64_t& _ruOutCursor) const noexcept = 0;`
+  - `[[nodiscard]] virtual bool GetSize(uint64_t& _ruOutTotalBytes) const noexcept = 0;`
+  - `[[nodiscard]] virtual std::unique_ptr<IVfsReadStream> Clone() const noexcept = 0;`
+- `vfs` `class CVfsSubRangeStream final : public IVfsReadStream`
+  - `CVfsSubRangeStream(std::unique_ptr<IVfsReadStream> _pInnerStream, uint64_t _uBaseOffset, uint64_t _uSubSize) noexcept;`
+  - `~CVfsSubRangeStream() noexcept override = default;`
+  - `[[nodiscard]] bool Read(void* _pDst, size_t _uBytesToRead, size_t& _ruOutBytesRead) noexcept override;`
+  - `[[nodiscard]] bool Seek(int64_t _iByteOffset, EVfsSeekOrigin _eOrigin) noexcept override;`
+  - `[[nodiscard]] bool Tell(uint64_t& _ruOutCursor) const noexcept override;`
+  - `[[nodiscard]] bool GetSize(uint64_t& _ruOutTotalBytes) const noexcept override;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> Clone() const noexcept override;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `vfs` `class IVfsMountBackend`
+  - `virtual ~IVfsMountBackend() noexcept = default;`
+  - `IVfsMountBackend(const IVfsMountBackend&) = delete;`
+  - `IVfsMountBackend& operator=(const IVfsMountBackend&) = delete;`
+  - `[[nodiscard]] virtual EVfsMountKind GetMountKind() const noexcept = 0;`
+  - `[[nodiscard]] virtual std::string_view GetMountDebugName() const noexcept = 0;`
+  - `[[nodiscard]] virtual bool SupportsHotReload() const noexcept;`
+  - `[[nodiscard]] virtual bool Exists(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath) const noexcept = 0;`
+  - `[[nodiscard]] virtual bool QueryFileInfo(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, SVfsFileInfo& _rOutInfo) const noexcept = 0;`
+  - `[[nodiscard]] virtual std::string ResolvePhysicalPath(std::string_view _svNormalizedPath) const;`
+  - `[[nodiscard]] virtual bool ReadAllBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::vector<uint8_t>& _rvctOutBytes, std::string* _pOutError = nullptr) const = 0;`
+  - `[[nodiscard]] virtual bool ReadAlignedBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, assets::CAlignedByteBuffer& _rOutBuffer, size_t _uRequiredAlignment = assets::kSimdBinaryPayloadAlignment, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] virtual std::unique_ptr<IVfsReadStream> OpenReadStream(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::string* _pOutError = nullptr) const = 0;`
+- `vfs` `class CStdFilesystemMountBackend final : public IVfsMountBackend`
+  - `explicit CStdFilesystemMountBackend(std::string _sRootDirectoryPath, bool _bEnableHotReloadTimestamps = true);`
+  - `~CStdFilesystemMountBackend() noexcept override = default;`
+  - `[[nodiscard]] EVfsMountKind GetMountKind() const noexcept override;`
+  - `[[nodiscard]] std::string_view GetMountDebugName() const noexcept override;`
+  - `[[nodiscard]] bool SupportsHotReload() const noexcept override;`
+  - `[[nodiscard]] const std::string& GetRootDirectory() const noexcept;`
+  - `[[nodiscard]] bool Exists(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath) const noexcept override;`
+  - `[[nodiscard]] bool QueryFileInfo(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, SVfsFileInfo& _rOutInfo) const noexcept override;`
+  - `[[nodiscard]] std::string ResolvePhysicalPath(std::string_view _svNormalizedPath) const override;`
+  - `[[nodiscard]] bool ReadAllBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::vector<uint8_t>& _rvctOutBytes, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> OpenReadStream(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::string* _pOutError = nullptr) const override;`
+- `vfs` `class CIosBundleMountBackend final : public IVfsMountBackend`
+  - `explicit CIosBundleMountBackend(std::string _sExplicitBundleResourceDir =;`
+  - `);`
+  - `~CIosBundleMountBackend() noexcept override = default;`
+  - `[[nodiscard]] EVfsMountKind GetMountKind() const noexcept override;`
+  - `[[nodiscard]] std::string_view GetMountDebugName() const noexcept override;`
+  - `[[nodiscard]] bool Exists(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath) const noexcept override;`
+  - `[[nodiscard]] bool QueryFileInfo(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, SVfsFileInfo& _rOutInfo) const noexcept override;`
+  - `[[nodiscard]] std::string ResolvePhysicalPath(std::string_view _svNormalizedPath) const override;`
+  - `[[nodiscard]] bool ReadAllBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::vector<uint8_t>& _rvctOutBytes, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> OpenReadStream(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::string* _pOutError = nullptr) const override;`
+- `vfs` `class CAndroidAssetMountBackend final : public IVfsMountBackend`
+  - `explicit CAndroidAssetMountBackend(void* _pNativeAAssetManager, std::string _sAssetSubdirectoryPrefix =;`
+  - `, std::string _sOptionalObbDirectoryPath;`
+  - `);`
+  - `~CAndroidAssetMountBackend() noexcept override = default;`
+  - `[[nodiscard]] EVfsMountKind GetMountKind() const noexcept override;`
+  - `[[nodiscard]] std::string_view GetMountDebugName() const noexcept override;`
+  - `[[nodiscard]] void* GetNativeAAssetManager() const noexcept;`
+  - `[[nodiscard]] bool Exists(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath) const noexcept override;`
+  - `[[nodiscard]] bool QueryFileInfo(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, SVfsFileInfo& _rOutInfo) const noexcept override;`
+  - `[[nodiscard]] bool ReadAllBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::vector<uint8_t>& _rvctOutBytes, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> OpenReadStream(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::string* _pOutError = nullptr) const override;`
+- `vfs` `class CPakMountBackend final : public IVfsMountBackend`
+  - `explicit CPakMountBackend(std::shared_ptr<const CPakArchiveReader> _pPakReader);`
+  - `~CPakMountBackend() noexcept override;`
+  - `[[nodiscard]] EVfsMountKind GetMountKind() const noexcept override;`
+  - `[[nodiscard]] std::string_view GetMountDebugName() const noexcept override;`
+  - `[[nodiscard]] const CPakArchiveReader* GetPakReader() const noexcept;`
+  - `[[nodiscard]] bool Exists(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath) const noexcept override;`
+  - `[[nodiscard]] bool QueryFileInfo(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, SVfsFileInfo& _rOutInfo) const noexcept override;`
+  - `[[nodiscard]] bool ReadAllBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::vector<uint8_t>& _rvctOutBytes, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] bool ReadAlignedBytes(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, assets::CAlignedByteBuffer& _rOutBuffer, size_t _uRequiredAlignment = assets::kSimdBinaryPayloadAlignment, std::string* _pOutError = nullptr) const override;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> OpenReadStream(assets::AssetID _uPathHash64, std::string_view _svNormalizedPath, std::string* _pOutError = nullptr) const override;`
+
+## `include/vfs/MiniaudioVfsBridge.h`
+- `vfs` `class CVfsAudioDataSource final : public audio::IAudioDataSource`
+  - `explicit CVfsAudioDataSource(std::unique_ptr<IVfsReadStream> _pStream) noexcept;`
+  - `~CVfsAudioDataSource() noexcept override = default;`
+  - `[[nodiscard]] bool Read(void* _pDst, size_t _uBytesToRead, size_t& _ruOutBytesRead) noexcept override;`
+  - `[[nodiscard]] bool Seek(int64_t _iByteOffset, audio::EAudioSeekOrigin _eOrigin) noexcept override;`
+  - `[[nodiscard]] bool Tell(uint64_t& _ruOutCursor) const noexcept override;`
+  - `[[nodiscard]] bool GetSize(uint64_t& _ruOutTotalBytes) const noexcept override;`
+  - `[[nodiscard]] std::unique_ptr<audio::IAudioDataSource> Clone() const noexcept override;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `vfs` `class CVfsAudioStreamResolver final : public audio::IAudioStreamResolver`
+  - `explicit CVfsAudioStreamResolver(const CVirtualFileSystem* _pVfs = nullptr) noexcept;`
+  - `~CVfsAudioStreamResolver() noexcept override = default;`
+  - `void SetVirtualFileSystem(const CVirtualFileSystem* _pVfs) noexcept;`
+  - `[[nodiscard]] const CVirtualFileSystem* GetVirtualFileSystem() const noexcept;`
+  - `[[nodiscard]] std::unique_ptr<audio::IAudioDataSource> OpenAudioStream(std::string_view _svVirtualPath, std::string_view _svResolvedPath) const noexcept override;`
+- `vfs` `class CMiniaudioVfsAdapter`
+  - `explicit CMiniaudioVfsAdapter(const CVirtualFileSystem* _pVfs = nullptr);`
+  - `~CMiniaudioVfsAdapter() noexcept;`
+  - `CMiniaudioVfsAdapter(const CMiniaudioVfsAdapter&) = delete;`
+  - `CMiniaudioVfsAdapter& operator=(const CMiniaudioVfsAdapter&) = delete;`
+  - `CMiniaudioVfsAdapter(CMiniaudioVfsAdapter&& _roOther) noexcept;`
+  - `CMiniaudioVfsAdapter& operator=(CMiniaudioVfsAdapter&& _roOther) noexcept;`
+  - `void SetVirtualFileSystem(const CVirtualFileSystem* _pVfs) noexcept;`
+  - `[[nodiscard]] const CVirtualFileSystem* GetVirtualFileSystem() const noexcept;`
+  - `[[nodiscard]] void* GetNativeMaVfs() noexcept;`
+  - `[[nodiscard]] const void* GetNativeMaVfs() const noexcept;`
+
+## `include/vfs/PakFormat.h`
+- `vfs` `inline constexpr uint32_t kPakMagic = assets::MakeFourCC('E', 'P', 'A', 'K');`
+- `vfs` `inline constexpr uint16_t kPakFormatVersion = 1u;`
+- `vfs` `inline constexpr uint32_t kDefaultPakBlockSizeBytes = 64u * 1024u;`
+- `vfs` `inline constexpr uint32_t kDefaultPakEntryAlignment = 64u;`
+- `vfs` `inline constexpr uint32_t kInvalidPakBlockIndex = 0xFFFFFFFFu;`
+- `vfs` `enum class EPakCompression : uint8_t`
+  - `None, LZ4, Zstd`
+- `vfs` `[[nodiscard]] std::string_view PakCompressionToString(EPakCompression _eCompression) noexcept;`
+- `vfs` `[[nodiscard]] bool TryParsePakCompression(std::string_view _svText, EPakCompression& _reOutCompression) noexcept;`
+- `vfs` `enum class EPakHeaderFlags : uint32_t`
+  - `None, HasPathStringTable`
+- `vfs` `[[nodiscard]] constexpr uint32_t ToPakHeaderFlagsMask(EPakHeaderFlags _eFlag) noexcept;`
+- `vfs` `struct alignas(16) PakHeader`
+  - `uint32_t m_uMagic = kPakMagic;`
+  - `uint16_t m_uVersion = kPakFormatVersion;`
+  - `assets::EPlatformTag m_ePlatformTag = assets::EPlatformTag::Generic;`
+  - `uint32_t m_uFlags = 0u;`
+  - `uint32_t m_uBlockSize = kDefaultPakBlockSizeBytes;`
+  - `uint32_t m_uEntryCount = 0u;`
+  - `uint32_t m_uTotalBlockCount = 0u;`
+  - `uint64_t m_uTocOffset = 0ull;`
+  - `uint64_t m_uBlockTableOffset = 0ull;`
+  - `uint64_t m_uStringTableOffset = 0ull;`
+  - `uint64_t m_uStringTableSize = 0ull;`
+  - `uint64_t m_uIndexXXHash64 = 0ull;`
+- `vfs` `struct alignas(8) PakTocEntry`
+  - `assets::AssetID m_uPathHash64 = assets::kInvalidAssetID;`
+  - `uint64_t m_uDataOffset = 0ull;`
+  - `uint64_t m_uUncompressedSize = 0ull;`
+  - `uint64_t m_uStoredSize = 0ull;`
+  - `uint64_t m_uUncompressedXXHash64 = 0ull;`
+  - `uint32_t m_uFirstBlockIndex = kInvalidPakBlockIndex;`
+  - `uint16_t m_uBlockCount = 0u;`
+  - `EPakCompression m_eCompression = EPakCompression::None;`
+  - `uint8_t m_uAlignmentLog2 = 6u;`
+  - `[[nodiscard]] constexpr uint32_t RequiredAlignment() const noexcept;`
+- `vfs` `struct alignas(8) PakBlockEntry`
+  - `uint64_t m_uRelativeOffset = 0ull;`
+  - `uint32_t m_uCompressedSize = 0u;`
+  - `uint32_t m_uUncompressedSize = 0u;`
+- `vfs` `[[nodiscard]] bool CompressPakBlock(EPakCompression _eCodec, const uint8_t* _pSrc, uint32_t _uSrcSize, std::vector<uint8_t>& _rvctOutCompressed) noexcept;`
+- `vfs` `[[nodiscard]] bool DecompressPakBlock(EPakCompression _eCodec, const uint8_t* _pCompressedSrc, uint32_t _uCompressedSize, uint8_t* _pUncompressedDst, uint32_t _uExpectedUncompressedSize) noexcept;`
+- `vfs` `struct SPakBuildOptions`
+  - `assets::EPlatformTag m_ePlatformTag = assets::EPlatformTag::Generic;`
+  - `EPakCompression m_eDefaultCompression = EPakCompression::LZ4;`
+  - `uint32_t m_uBlockSizeBytes = kDefaultPakBlockSizeBytes;`
+  - `uint32_t m_uDefaultAlignment = kDefaultPakEntryAlignment;`
+  - `bool m_bStoreUncompressedAudioStreams = true;`
+  - `bool m_bIncludeDebugPathStringTable = true;`
+- `vfs` `struct SPakBuildStats`
+  - `uint32_t m_uGenericEntryCount = 0u;`
+  - `uint32_t m_uPlatformEntryCount = 0u;`
+  - `uint32_t m_uTotalEntryCount = 0u;`
+  - `uint32_t m_uCompressedEntryCount = 0u;`
+  - `uint32_t m_uUncompressedEntryCount = 0u;`
+  - `uint64_t m_uTotalUncompressedBytes = 0ull;`
+  - `uint64_t m_uTotalPakFileBytes = 0ull;`
+- `vfs` `class CPakArchiveBuilder`
+  - `CPakArchiveBuilder() = default;`
+  - `~CPakArchiveBuilder() noexcept = default;`
+  - `CPakArchiveBuilder(const CPakArchiveBuilder&) = delete;`
+  - `CPakArchiveBuilder& operator=(const CPakArchiveBuilder&) = delete;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] bool AddMemoryEntry(std::string_view _svVirtualPath, const uint8_t* _pData, size_t _uSizeBytes, bool _bAllowOverrideExistingSamePath = true, uint32_t _uAlignmentOverride = 0u, bool _bForceUncompressed = false, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool AddDiskFileEntry(std::string_view _svVirtualPath, std::string_view _svPhysicalFilePath, bool _bAllowOverrideExistingSamePath = true, uint32_t _uAlignmentOverride = 0u, bool _bForceUncompressed = false, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool AddDirectoryTree(std::string_view _svRootDirectoryPath, bool _bAllowOverrideExistingSamePath = true, uint32_t* _puOutAddedCount = nullptr, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] bool FinalizeToMemory(const SPakBuildOptions& _roOptions, std::vector<uint8_t>& _rvctOutPakBytes, SPakBuildStats* _pOutStats = nullptr, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool FinalizeToFile(std::string_view _svOutputPakFilePath, const SPakBuildOptions& _roOptions, SPakBuildStats* _pOutStats = nullptr, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] static bool PackCookedDirectoriesToFile(std::string_view _svGenericCookedDir, std::string_view _svTargetCookedDir, std::string_view _svOutputPakFilePath, const SPakBuildOptions& _roOptions, SPakBuildStats* _pOutStats = nullptr, std::string* _pOutError = nullptr);`
+- `vfs` `class CPakArchiveReader : public std::enable_shared_from_this<CPakArchiveReader>`
+  - `CPakArchiveReader() = default;`
+  - `~CPakArchiveReader() noexcept = default;`
+  - `CPakArchiveReader(const CPakArchiveReader&) = delete;`
+  - `CPakArchiveReader& operator=(const CPakArchiveReader&) = delete;`
+  - `[[nodiscard]] static std::shared_ptr<CPakArchiveReader> OpenFromFile(std::string_view _svPakFilePath, bool _bVerifyIndexChecksum = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static std::shared_ptr<CPakArchiveReader> OpenFromStream(std::unique_ptr<IVfsReadStream> _pBackingStream, std::string_view _svDebugName = "stream.pak", bool _bVerifyIndexChecksum = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static std::shared_ptr<CPakArchiveReader> OpenFromMemory(std::vector<uint8_t> _vctPakBytes, std::string_view _svDebugName = "memory.pak", bool _bVerifyIndexChecksum = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] const PakHeader& GetHeader() const noexcept;`
+  - `[[nodiscard]] std::string_view GetDebugName() const noexcept;`
+  - `[[nodiscard]] uint32_t EntryCount() const noexcept;`
+  - `[[nodiscard]] const PakTocEntry* FindEntryByHash(assets::AssetID _uPathHash64) const noexcept;`
+  - `[[nodiscard]] const PakTocEntry* FindEntry(std::string_view _svVirtualPath) const;`
+  - `[[nodiscard]] bool ReadEntryBytes(const PakTocEntry& _roEntry, std::vector<uint8_t>& _rvctOutBytes, bool _bVerifyChecksum = true, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool ReadEntryAlignedBytes(const PakTocEntry& _roEntry, assets::CAlignedByteBuffer& _rOutBuffer, size_t _uMinAlignment = assets::kSimdBinaryPayloadAlignment, bool _bVerifyChecksum = true, std::string* _pOutError = nullptr) const;`
+  - `[[nodiscard]] bool ReadEntrySlice(const PakTocEntry& _roEntry, uint64_t _uUncompressedOffset, void* _pDst, size_t _uBytesToRead, size_t& _ruOutBytesRead) const noexcept;`
+  - `[[nodiscard]] std::unique_ptr<IVfsReadStream> OpenEntryStream(const PakTocEntry& _roEntry) const noexcept;`
+  - `[[nodiscard]] std::string_view TryGetDebugPathForEntryIndex(uint32_t _uTocIndex) const noexcept;`
+
+## `include/vfs/VirtualFileSystem.h`
+- `vfs` `using VfsMountId = uint32_t;`
+- `vfs` `inline constexpr VfsMountId kInvalidVfsMountId = 0u;`
+- `vfs` `inline constexpr int32_t kVfsPriorityBasePak = 100;`
+- `vfs` `inline constexpr int32_t kVfsPriorityPatchPak = 200;`
+- `vfs` `inline constexpr int32_t kVfsPriorityCookedGenericDir = 300;`
+- `vfs` `inline constexpr int32_t kVfsPriorityCookedTargetDir = 400;`
+- `vfs` `inline constexpr int32_t kVfsPriorityLooseEngineDev = 500;`
+- `vfs` `inline constexpr int32_t kVfsPriorityLooseGameDev = 600;`
+- `vfs` `struct SVfsMountRecord`
+  - `VfsMountId m_uMountId = kInvalidVfsMountId;`
+  - `int32_t m_iPriority = 0;`
+  - `std::string m_sAlias;`
+  - `std::shared_ptr<IVfsMountBackend> m_pBackend;`
+- `vfs` `class CVirtualFileSystem`
+  - `CVirtualFileSystem() = default;`
+  - `~CVirtualFileSystem() noexcept = default;`
+  - `CVirtualFileSystem(const CVirtualFileSystem&) = delete;`
+  - `CVirtualFileSystem& operator=(const CVirtualFileSystem&) = delete;`
+  - `VfsMountId MountBackend(std::shared_ptr<IVfsMountBackend> _pBackend, int32_t _iPriority = kVfsPriorityBasePak, std::string_view _svAlias =;`
+  - `);`
+  - `VfsMountId MountLooseDirectory(std::string_view _svDirectoryPath, int32_t _iPriority = kVfsPriorityLooseGameDev, bool _bEnableHotReloadTimestamps = true, std::string_view _svAlias =;`
+  - `);`
+  - `VfsMountId MountPakFile(std::string_view _svPakFilePath, int32_t _iPriority = kVfsPriorityBasePak, bool _bVerifyIndexChecksum = true, std::string* _pOutError = nullptr);`
+  - `VfsMountId MountPakStream(std::unique_ptr<IVfsReadStream> _pPakStream, std::string_view _svDebugName = "embedded.pak", int32_t _iPriority = kVfsPriorityBasePak, bool _bVerifyIndexChecksum = true, std::string* _pOutError = nullptr);`
+  - `VfsMountId MountIosBundle(std::string_view _svExplicitBundleResourceDir =;`
+  - `, int32_t _iPriority = kVfsPriorityBasePak);`
+  - `VfsMountId MountAndroidAssets(void* _pNativeAAssetManager, std::string_view _svAssetSubdirectoryPrefix =;`
+  - `, std::string_view _svOptionalObbDirectoryPath;`
+  - `, int32_t _iPriority = kVfsPriorityBasePak);`
+  - `bool Unmount(VfsMountId _uMountId) noexcept;`
+  - `void UnmountAll() noexcept;`
+  - `[[nodiscard]] uint32_t GetMountCount() const noexcept;`
+  - `void SetActivePlatformTag(assets::EPlatformTag _ePlatformTag) noexcept;`
+  - `[[nodiscard]] assets::EPlatformTag GetActivePlatformTag() const noexcept;`
+  - `[[nodiscard]] bool Exists(std::string_view _svVirtualPath) const;`
+  - `[[nodiscard]] bool ExistsByHash(assets::AssetID _uPathHash64) const noexcept;`
+  - `[[nodiscard]] bool QueryFileInfo(std::string_view _svVirtualPath, SVfsFileInfo& _rOutInfo) const;`
+  - `[[nodiscard]] bool QueryFileInfoByHash(assets::AssetID _uPathHash64, SVfsFileInfo& _rOutInfo) const noexcept;`
+  - `// ... (+7 miembros públicos más)`

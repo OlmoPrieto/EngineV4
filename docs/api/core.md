@@ -2,6 +2,17 @@
 
 > **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
 
+## `include/core/config/ShippingConfig.h`
+- `core::config` `inline constexpr bool kIsShippingBuild = (ENGINE_SHIPPING_BUILD != 0);`
+- `core::config` `inline constexpr bool kEnableEditor = (ENGINE_ENABLE_EDITOR != 0);`
+- `core::config` `inline constexpr bool kEnableImGui = (ENGINE_ENABLE_IMGUI != 0);`
+- `core::config` `inline constexpr bool kEnablePie = (ENGINE_ENABLE_PIE != 0);`
+- `core::config` `inline constexpr bool kEnableHotReload = (ENGINE_ENABLE_HOT_RELOAD != 0);`
+- `core::config` `inline constexpr bool kEnableDebugRenderer = (ENGINE_ENABLE_DEBUG_RENDERER != 0);`
+- `core::config` `inline constexpr bool kEnableSourceAssetImporters = (ENGINE_ENABLE_SOURCE_ASSET_IMPORTERS != 0);`
+- `core::config` `inline constexpr bool kEnablePakOnlyBoot = (ENGINE_ENABLE_PAK_ONLY_BOOT != 0);`
+- `core::config` `inline constexpr bool kEnableUserSettingsJson = (ENGINE_ENABLE_USER_SETTINGS_JSON != 0);`
+
 ## `include/core/containers/EventQueue.h`
 - `core::containers` `template <typename TEvent> class CEventQueue`
   - `using EventType = TEvent;`
