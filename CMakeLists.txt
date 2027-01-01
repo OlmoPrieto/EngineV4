@@ -193,6 +193,8 @@ add_library(engine_core STATIC
   src/editor/ReflectionInspector.cpp
   src/editor/TransformGizmoContext.cpp
   src/editor/ViewportPicking.cpp
+  src/input/InputSystem.cpp
+  src/input/UserSettingsStorage.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AnimationClip.cpp
   src/assets/AssetManager.cpp
@@ -444,6 +446,9 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)
   engine_add_test(test_skeletal_animation F5_01a_SkeletalAnimation_tests tests/assets/test_skeletal_animation.cpp)
+
+  # Input & User Settings tests
+  engine_add_test(test_input_system     F7_01_InputSystem_tests      tests/input/test_input_system.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
