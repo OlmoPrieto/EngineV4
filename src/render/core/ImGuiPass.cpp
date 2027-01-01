@@ -48,6 +48,9 @@ namespace render
 
     ImGui::SetCurrentContext(m_pContext);
     ImGuiIO &oIo = ImGui::GetIO();
+#ifdef __APPLE__
+    oIo.ConfigMacOSXBehaviors = true;
+#endif
     if (oConfig.m_bEnableDocking)
       oIo.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     if (oConfig.m_bEnableKeyboardNav)
