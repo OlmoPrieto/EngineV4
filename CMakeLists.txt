@@ -197,6 +197,7 @@ add_library(engine_core STATIC
   src/game/GameManifest.cpp
   src/game/GameStateMachine.cpp
   src/game/IGameApp.cpp
+  src/game/SceneManager.cpp
   src/input/InputSystem.cpp
   src/input/UserSettingsStorage.cpp
   src/audio/AudioEcsSystem.cpp
@@ -311,6 +312,10 @@ endif()
 
 if(ENGINE_LEGACY_CPP17)
   target_compile_definitions(engine_core PRIVATE ENGINE_FASTGLTF_LEGACY_V08=1)
+endif()
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/game/GameStateMachine.cpp")
+  target_compile_definitions(engine_core PRIVATE ENGINE_SCENEMANAGER_NO_STATEMACHINE_IMPL=1)
 endif()
 
 target_compile_features(engine_core PUBLIC ${ENGINE_CXX_STD_FEATURE})
@@ -485,6 +490,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_ui_navigation    F7_04b_UiNavigation_tests    tests/ui/test_ui_navigation.cpp)
   # GameApp, game.json & StateMachine tests (F7-05a)
   engine_add_test(test_game_app         F7_05a_GameApp_tests         tests/game/test_game_app.cpp)
+  # Scene Manager tests (F7-05b)
+  engine_add_test(test_scene_manager    F7_05b_SceneManager_tests    tests/game/test_scene_manager.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
