@@ -13,6 +13,12 @@ namespace render
   class IRenderDevice;
 } // namespace render
 
+namespace psy
+{
+  class CParticleSystemEcsSystem;
+  class CPsyRenderPass;
+} // namespace psy
+
 namespace editor
 {
 
@@ -23,6 +29,30 @@ struct SPassMetric
 
   char m_acName[kMaxNameLength]{};
   float m_fCpuTimeMs = 0.0f;
+};
+
+// Per-ParticleSet live telemetry entry displayed in CMetricsPanel (F6-04b).
+struct SPsySetMetric
+{
+  static constexpr std::uint32_t kMaxNameLength = 48u;
+
+  char m_acName[kMaxNameLength]{};
+  std::uint32_t m_uAliveParticles = 0u;
+  std::uint32_t m_uOccupiedParticles = 0u;
+  std::uint32_t m_uCapacity = 0u;
+};
+
+// Aggregate PSY particle system live telemetry snapshot (F6-04b).
+struct SPsyFrameMetrics
+{
+  std::uint32_t m_uActiveSystems = 0u;
+  std::uint32_t m_uTotalAliveParticles = 0u;
+  std::uint32_t m_uTotalOccupiedParticles = 0u;
+  std::uint32_t m_uTotalCapacity = 0u;
+  std::uint32_t m_uDrawCalls = 0u;
+  std::uint32_t m_uGpuBytesUploaded = 0u;
+  float m_fCpuSimulationTimeMs = 0.0f;
+  std::vector<SPsySetMetric> m_vctSetMetrics;
 };
 
 // Complete per-frame engine telemetry snapshot consumed by CMetricsPanel (F5-03c).
@@ -43,6 +73,7 @@ struct SFrameMetrics
 
   std::vector<SPassMetric> m_vctPassTimings;
   core::jobs::SJobSystemMetrics m_oJobMetrics;
+  SPsyFrameMetrics m_oPsyMetrics;
 
   // Percentage of submitted draw calls eliminated by frustum culling in [0, 100].
   [[nodiscard]] float GetCullingReductionPercent() const noexcept;
@@ -56,6 +87,8 @@ struct SMetricsCollectorSources
   const render::CShadowDepthPass* m_pShadowPass = nullptr;
   core::jobs::CJobSystem* m_pJobSystem = nullptr;
   const render::IRenderDevice* m_pDevice = nullptr;
+  const psy::CParticleSystemEcsSystem* m_pPsySystem = nullptr;
+  const psy::CPsyRenderPass* m_pPsyRenderPass = nullptr;
   std::uint32_t m_uExtraDrawCalls = 0u;
   std::uint64_t m_uExtraTriangles = 0u;
   float m_fDeltaSeconds = 0.0f;

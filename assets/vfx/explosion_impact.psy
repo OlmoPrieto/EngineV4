@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "name": "ExplosionImpact",
+  "system": {
+    "duration": 0.85,
+    "loop": false,
+    "simulationSpace": "World",
+    "stopPolicy": "Complete",
+    "baseSeed": 4242,
+    "deterministicSeed": true,
+    "boundsMode": "Dynamic",
+    "dynamicBoundsPadding": 0.35,
+    "cullPolicy": "SkipRenderOnly",
+    "maxSubEmitterDepth": 4,
+    "clock": {
+      "timeMode": "Scaled",
+      "useFixedStep": true,
+      "fixedDeltaTime": 0.01666666,
+      "maxDeltaTime": 0.1,
+      "maxFixedSteps": 4
+    }
+  },
+  "sets": [
+    {
+      "name": "Shrapnel",
+      "maxParticles": 128,
+      "eventBufferCapacity": 128,
+      "compactionMode": "OverwriteAndPop",
+      "overflowPolicy": "DropNew",
+      "duration": 0.25,
+      "loop": false,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Dynamic",
+      "boundsPadding": 0.25,
+      "emitDeathEvents": true,
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.SizeY",
+        "Particle.Color"
+      ],
+      "modules": [
+        {
+          "stage": "Emitter",
+          "type": "Emitter",
+          "params": {
+            "spawnRate": 0.0,
+            "burst": [0.0, 48.0, 1.0, 0.0],
+            "shapeType": 1,
+            "radius": 0.2,
+            "surfaceRatio": 1.0,
+            "shapeSpeed": 8.5
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.3,
+            "max": 0.55
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitColor",
+          "params": {
+            "color": [3.6, 1.5, 0.35, 1.0]
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Gravity",
+          "params": {
+            "gravity": [0.0, -9.81, 0.0]
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Drag",
+          "params": {
+            "drag": 1.4
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Expression",
+          "targetChannel": "Particle.SizeX",
+          "expression": "lerp(0.08, 0.45, clamp(length(Particle.Vel) / 10.0, 0.0, 1.0))"
+        },
+        {
+          "stage": "Updater",
+          "type": "Expression",
+          "targetChannel": "Particle.SizeY",
+          "expression": "lerp(0.12, 0.85, clamp(length(Particle.Vel) / 10.0, 0.0, 1.0))"
+        },
+        {
+          "stage": "Render",
+          "type": "Sprite",
+          "params": {
+            "blendMode": "Additive",
+            "billboardMode": "VelocityAligned",
+            "velocityStretch": 0.18,
+            "proceduralShape": "Spark4Point"
+          }
+        }
+      ]
+    },
+    {
+      "name": "SecondarySparks",
+      "maxParticles": 160,
+      "eventBufferCapacity": 32,
+      "compactionMode": "OverwriteAndPop",
+      "overflowPolicy": "DropNew",
+      "duration": 0.85,
+      "loop": false,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Dynamic",
+      "boundsPadding": 0.15,
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.SizeY",
+        "Particle.Color"
+      ],
+      "eventHandlers": [
+        {
+          "sourceSet": "Shrapnel",
+          "eventType": "Death",
+          "spawnCountMin": 1,
+          "spawnCountMax": 2,
+          "spawnProbability": 0.55,
+          "inheritPosition": true,
+          "inheritVelocityFactor": 0.25
+        }
+      ],
+      "modules": [
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.15,
+            "max": 0.28
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitSize",
+          "params": {
+            "min": [0.04, 0.04, 0.04],
+            "max": [0.09, 0.09, 0.09],
+            "uniform": 1
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitColor",
+          "params": {
+            "color": [2.8, 0.95, 0.2, 0.9]
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Gravity",
+          "params": {
+            "gravity": [0.0, -6.0, 0.0]
+          }
+        },
+        {
+          "stage": "Render",
+          "type": "Sprite",
+          "params": {
+            "blendMode": "Additive",
+            "billboardMode": "VelocityAligned",
+            "velocityStretch": 0.12,
+            "proceduralShape": "SoftCircle"
+          }
+        }
+      ]
+    }
+  ]
+}

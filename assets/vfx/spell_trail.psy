@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "name": "SpellTrail",
+  "system": {
+    "duration": 6.0,
+    "loop": true,
+    "simulationSpace": "World",
+    "stopPolicy": "Complete",
+    "baseSeed": 9001,
+    "deterministicSeed": true,
+    "boundsMode": "Fixed",
+    "bounds": {
+      "min": [-3.0, -3.0, -3.0],
+      "max": [3.0, 3.0, 3.0]
+    },
+    "cullPolicy": "SkipRenderOnly",
+    "maxSubEmitterDepth": 4,
+    "clock": {
+      "timeMode": "Scaled",
+      "useFixedStep": true,
+      "fixedDeltaTime": 0.01666666,
+      "maxDeltaTime": 0.1,
+      "maxFixedSteps": 4
+    }
+  },
+  "sets": [
+    {
+      "name": "ArcaneRibbon",
+      "maxParticles": 128,
+      "eventBufferCapacity": 32,
+      "compactionMode": "RingBufferFIFO",
+      "overflowPolicy": "RecycleOldest",
+      "duration": 6.0,
+      "loop": true,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Fixed",
+      "bounds": {
+        "min": [-2.5, -2.5, -2.5],
+        "max": [2.5, 2.5, 2.5]
+      },
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.Color"
+      ],
+      "modules": [
+        {
+          "stage": "Emitter",
+          "type": "Emitter",
+          "params": {
+            "spawnRate": 40.0,
+            "shapeType": 4,
+            "radius": 0.65,
+            "innerRadius": 0.45,
+            "shapeSpeed": 0.55,
+            "subStepping": 1
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.7,
+            "max": 0.7
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "BlackboardParam",
+          "targetChannel": "Particle.SizeX",
+          "params": {
+            "paramName": "TrailWidth",
+            "fallback": 0.22
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "BlackboardParam",
+          "targetChannel": "Particle.Color",
+          "params": {
+            "paramName": "SpellColor",
+            "fallback": [0.35, 1.4, 3.5, 0.95]
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Vortex",
+          "params": {
+            "strength": 2.0,
+            "pullStrength": 0.35
+          }
+        },
+        {
+          "stage": "Render",
+          "type": "Ribbon",
+          "params": {
+            "blendMode": "Additive",
+            "widthScale": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "name": "ArcaneShards",
+      "maxParticles": 64,
+      "eventBufferCapacity": 32,
+      "compactionMode": "OverwriteAndPop",
+      "overflowPolicy": "DropNew",
+      "duration": 6.0,
+      "loop": true,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Fixed",
+      "bounds": {
+        "min": [-2.5, -2.5, -2.5],
+        "max": [2.5, 2.5, 2.5]
+      },
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.SizeY",
+        "Particle.SizeZ",
+        "Particle.Color",
+        "Particle.Rot",
+        "Particle.AngVel"
+      ],
+      "modules": [
+        {
+          "stage": "Emitter",
+          "type": "Emitter",
+          "params": {
+            "spawnRate": 16.0,
+            "shapeType": 2,
+            "boxHalfExtents": [0.4, 0.2, 0.4],
+            "shapeSpeed": 1.2
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.5,
+            "max": 1.0
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "BlackboardParam",
+          "targetChannel": "Particle.SizeX",
+          "params": {
+            "paramName": "ShardScale",
+            "fallback": 0.14
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "BlackboardParam",
+          "targetChannel": "Particle.Color",
+          "params": {
+            "paramName": "SpellColor",
+            "fallback": [0.35, 1.4, 3.5, 1.0]
+          }
+        },
+        {
+          "stage": "Render",
+          "type": "Mesh",
+          "params": {
+            "blendMode": "Opaque",
+            "doubleSided": 0
+          }
+        }
+      ]
+    }
+  ]
+}

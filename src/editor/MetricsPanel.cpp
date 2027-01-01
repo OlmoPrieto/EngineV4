@@ -1,5 +1,7 @@
 #include "editor/MetricsPanel.h"
 
+#include "psy/ParticleSystemComponent.h"
+#include "psy/PsyRenderPass.h"
 #include "render/PbrPass.h"
 #include "render/RenderDevice.h"
 #include "render/RenderGraph.h"
@@ -78,6 +80,49 @@ void CollectFrameMetrics(const SMetricsCollectorSources& _rSources, SFrameMetric
     uDrawCalls += uShadowDraws;
     uSubmittedDraws += uShadowDraws;
     uTriangles += _rSources.m_pShadowPass->GetLastFrameTriangleCount();
+  }
+
+  // PSY Particle System live telemetry (F6-04b).
+  _rOutMetrics.m_oPsyMetrics.m_uActiveSystems = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_uTotalAliveParticles = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_uTotalOccupiedParticles = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_uTotalCapacity = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_uDrawCalls = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_uGpuBytesUploaded = 0u;
+  _rOutMetrics.m_oPsyMetrics.m_fCpuSimulationTimeMs = 0.0f;
+  _rOutMetrics.m_oPsyMetrics.m_vctSetMetrics.clear();
+
+  if (_rSources.m_pPsySystem != nullptr)
+  {
+    const psy::SPsyEcsTickMetrics& rPsy = _rSources.m_pPsySystem->GetLastMetrics();
+    _rOutMetrics.m_oPsyMetrics.m_uActiveSystems = rPsy.m_uTickedInstances;
+    _rOutMetrics.m_oPsyMetrics.m_uTotalAliveParticles = rPsy.m_uTotalAliveParticles;
+    _rOutMetrics.m_oPsyMetrics.m_uTotalOccupiedParticles = rPsy.m_uTotalOccupiedParticles;
+    _rOutMetrics.m_oPsyMetrics.m_uTotalCapacity = rPsy.m_uTotalCapacity;
+    _rOutMetrics.m_oPsyMetrics.m_fCpuSimulationTimeMs = rPsy.m_fCpuSimulationTimeMs;
+    _rOutMetrics.m_oPsyMetrics.m_vctSetMetrics.resize(rPsy.m_vctSetMetrics.size());
+    for (std::size_t uIdx = 0u; uIdx < rPsy.m_vctSetMetrics.size(); ++uIdx)
+    {
+      CopyFixedName(_rOutMetrics.m_oPsyMetrics.m_vctSetMetrics[uIdx].m_acName,
+                    SPsySetMetric::kMaxNameLength,
+                    rPsy.m_vctSetMetrics[uIdx].m_acName);
+      _rOutMetrics.m_oPsyMetrics.m_vctSetMetrics[uIdx].m_uAliveParticles =
+          rPsy.m_vctSetMetrics[uIdx].m_uAliveParticles;
+      _rOutMetrics.m_oPsyMetrics.m_vctSetMetrics[uIdx].m_uOccupiedParticles =
+          rPsy.m_vctSetMetrics[uIdx].m_uOccupiedParticles;
+      _rOutMetrics.m_oPsyMetrics.m_vctSetMetrics[uIdx].m_uCapacity =
+          rPsy.m_vctSetMetrics[uIdx].m_uCapacity;
+    }
+  }
+
+  if (_rSources.m_pPsyRenderPass != nullptr)
+  {
+    const psy::SPsyRenderStats& rPsyRender = _rSources.m_pPsyRenderPass->GetLastFrameStats();
+    const std::uint32_t uPsyDraws = rPsyRender.m_uOpaqueBatchCount + rPsyRender.m_uTransparentBatchCount;
+    _rOutMetrics.m_oPsyMetrics.m_uDrawCalls = uPsyDraws;
+    _rOutMetrics.m_oPsyMetrics.m_uGpuBytesUploaded = rPsyRender.m_uRingBytesUploaded;
+    uDrawCalls += uPsyDraws;
+    uSubmittedDraws += uPsyDraws;
   }
 
   _rOutMetrics.m_uDrawCalls = uDrawCalls;
@@ -348,6 +393,62 @@ void CMetricsPanel::Draw(const char* _szWindowTitle)
     if (oJobs.m_uWorkerCount == 0u)
     {
       ImGui::TextDisabled("Running in single-threaded mode (0 workers).");
+    }
+  }
+
+  // ---- 5. Particle Systems (PSY) ----
+  const ImGuiTreeNodeFlags ePsyHeaderFlags =
+      (m_oLastMetrics.m_oPsyMetrics.m_uActiveSystems > 0u) ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
+  if (ImGui::CollapsingHeader("Particles (PSY)", ePsyHeaderFlags))
+  {
+    const SPsyFrameMetrics& rPsy = m_oLastMetrics.m_oPsyMetrics;
+    ImGui::Text("Systems: %u | Particles: %u alive / %u occupied / %u cap",
+                rPsy.m_uActiveSystems,
+                rPsy.m_uTotalAliveParticles,
+                rPsy.m_uTotalOccupiedParticles,
+                rPsy.m_uTotalCapacity);
+    ImGui::Text("PSY Draw Calls: %u | Sim CPU: %.3f ms | GPU Upload: %u B (%.2f KB)",
+                rPsy.m_uDrawCalls,
+                rPsy.m_fCpuSimulationTimeMs,
+                rPsy.m_uGpuBytesUploaded,
+                static_cast<float>(rPsy.m_uGpuBytesUploaded) / 1024.0f);
+
+    if (!rPsy.m_vctSetMetrics.empty() &&
+        ImGui::BeginTable("##PsySetMetricsTable",
+                          3,
+                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+    {
+      ImGui::TableSetupColumn("ParticleSet", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+      ImGui::TableSetupColumn("Alive / Cap", ImGuiTableColumnFlags_WidthFixed, 96.0f);
+      ImGui::TableSetupColumn("Usage", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+      ImGui::TableHeadersRow();
+
+      for (const SPsySetMetric& rSet : rPsy.m_vctSetMetrics)
+      {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(rSet.m_acName);
+
+        ImGui::TableSetColumnIndex(1);
+        ImGui::Text("%u / %u", rSet.m_uAliveParticles, rSet.m_uCapacity);
+
+        ImGui::TableSetColumnIndex(2);
+        const float fFill = (rSet.m_uCapacity > 0u)
+                                ? std::clamp(static_cast<float>(rSet.m_uOccupiedParticles) /
+                                                 static_cast<float>(rSet.m_uCapacity),
+                                             0.0f,
+                                             1.0f)
+                                : 0.0f;
+        char acOverlay[32]{};
+        std::snprintf(acOverlay, sizeof(acOverlay), "%.0f%%", fFill * 100.0f);
+        ImGui::ProgressBar(fFill, ImVec2(-1.0f, 0.0f), acOverlay);
+      }
+
+      ImGui::EndTable();
+    }
+    else if (rPsy.m_vctSetMetrics.empty())
+    {
+      ImGui::TextDisabled("No active PSY particle sets.");
     }
   }
 

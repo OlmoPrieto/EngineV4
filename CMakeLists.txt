@@ -224,12 +224,14 @@ add_library(engine_core STATIC
   src/psy/EventRingBuffer.cpp
   src/psy/ParticleStorage.cpp
   src/psy/ParticleSystemAsset.cpp
+  src/psy/ParticleSystemComponent.cpp
   src/psy/ParticleSystemInstance.cpp
   src/psy/ParticleSystemPool.cpp
   src/psy/Pcg32.cpp
   src/psy/PsyClock.cpp
   src/psy/PsyCulling.cpp
   src/psy/PsyCutout.cpp
+  src/psy/PsyDebugDraw.cpp
   src/psy/PsyEmitter.cpp
   src/psy/PsyExpression.cpp
   src/psy/PsyExpressionCompiler.cpp
@@ -385,6 +387,7 @@ if(ENGINE_BUILD_TESTS)
     src/editor/InspectorPanel.cpp
     src/editor/MaterialEditorPanel.cpp
     src/editor/MetricsPanel.cpp
+    src/editor/ParticleInspectorPanel.cpp
     src/editor/TransformGizmo.cpp
     src/psy/PsyRenderPass.cpp
     src/render/core/RenderGraph.cpp
@@ -458,6 +461,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_psy_expression   F6_02c_PsyExpression_tests   tests/psy/PsyExpressionTests.cpp)
   engine_add_test(test_psy_render       F6_03a_PsyRender_tests       tests/psy/PsyRenderTests.cpp)
   engine_add_test(test_psy_subemitter_culling F6_04a_PsySubEmitterCulling_tests tests/psy/PsySubEmitterCullingTests.cpp)
+  engine_add_test(test_psy_ecs_editor   F6_04b_PsyEcsEditor_tests    tests/psy/PsyEcsEditorTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)
@@ -501,6 +505,7 @@ if(ENGINE_BUILD_TESTS)
     test_metrics_panel
     test_debug_draw_and_capsule
     test_psy_render
+    test_psy_ecs_editor
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)
   endforeach()

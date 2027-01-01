@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "name": "FireTorch",
+  "system": {
+    "duration": 4.0,
+    "loop": true,
+    "simulationSpace": "World",
+    "stopPolicy": "Complete",
+    "baseSeed": 1337,
+    "deterministicSeed": true,
+    "boundsMode": "Dynamic",
+    "dynamicBoundsPadding": 0.25,
+    "cullPolicy": "SkipRenderOnly",
+    "maxSubEmitterDepth": 4,
+    "warmupTime": 1.0,
+    "warmupStep": 0.01666666,
+    "clock": {
+      "timeMode": "Scaled",
+      "useFixedStep": true,
+      "fixedDeltaTime": 0.01666666,
+      "maxDeltaTime": 0.1,
+      "maxFixedSteps": 4,
+      "warmupTime": 1.0,
+      "warmupStepDeltaTime": 0.01666666,
+      "maxWarmupSteps": 128
+    }
+  },
+  "curves": [
+    {
+      "name": "FlameSizeOverLife",
+      "sampleCount": 64,
+      "keyframes": [
+        { "time": 0.0, "value": 0.22, "interp": "Linear" },
+        { "time": 0.35, "value": 0.62, "interp": "SmoothStep" },
+        { "time": 1.0, "value": 0.08, "interp": "Linear" }
+      ]
+    }
+  ],
+  "gradients": [
+    {
+      "name": "FlameHdrGradient",
+      "sampleCount": 64,
+      "keyframes": [
+        { "time": 0.0, "color": [4.5, 2.4, 0.55, 0.95], "interp": "Linear" },
+        { "time": 0.45, "color": [2.8, 0.75, 0.12, 0.85], "interp": "Linear" },
+        { "time": 0.85, "color": [0.5, 0.12, 0.04, 0.35], "interp": "Linear" },
+        { "time": 1.0, "color": [0.1, 0.05, 0.04, 0.0], "interp": "Linear" }
+      ]
+    },
+    {
+      "name": "EmberHdrGradient",
+      "sampleCount": 64,
+      "keyframes": [
+        { "time": 0.0, "color": [5.0, 2.1, 0.4, 1.0], "interp": "Linear" },
+        { "time": 1.0, "color": [0.6, 0.1, 0.02, 0.0], "interp": "Linear" }
+      ]
+    }
+  ],
+  "sets": [
+    {
+      "name": "Flames",
+      "maxParticles": 192,
+      "eventBufferCapacity": 128,
+      "compactionMode": "OverwriteAndPop",
+      "overflowPolicy": "DropNew",
+      "duration": 4.0,
+      "loop": true,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Dynamic",
+      "boundsPadding": 0.3,
+      "emitDeathEvents": true,
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.SizeY",
+        "Particle.Color"
+      ],
+      "modules": [
+        {
+          "stage": "Emitter",
+          "type": "Emitter",
+          "params": {
+            "spawnRate": 45.0,
+            "shapeType": 3,
+            "radius": 0.12,
+            "coneAngleRad": 0.35,
+            "coneLength": 0.25,
+            "shapeSpeed": 1.35
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.55,
+            "max": 1.05
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitVelocity",
+          "params": {
+            "min": [-0.2, 1.1, -0.2],
+            "max": [0.2, 2.1, 0.2],
+            "additive": 1
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "CurveLUT",
+          "targetChannel": "Particle.SizeX",
+          "lutName": "FlameSizeOverLife"
+        },
+        {
+          "stage": "Updater",
+          "type": "CurveLUT",
+          "targetChannel": "Particle.SizeY",
+          "lutName": "FlameSizeOverLife"
+        },
+        {
+          "stage": "Updater",
+          "type": "ColorGradientLUT",
+          "targetChannel": "Particle.Color",
+          "lutName": "FlameHdrGradient"
+        },
+        {
+          "stage": "Updater",
+          "type": "CurlNoise3D",
+          "params": {
+            "frequency": 1.6,
+            "strength": 2.1
+          }
+        },
+        {
+          "stage": "Render",
+          "type": "Sprite",
+          "params": {
+            "blendMode": "Additive",
+            "billboardMode": "CameraFacing",
+            "proceduralShape": "SoftCircle",
+            "softParticles": 1,
+            "softFadeDistance": 0.45
+          }
+        }
+      ]
+    },
+    {
+      "name": "Embers",
+      "maxParticles": 128,
+      "eventBufferCapacity": 32,
+      "compactionMode": "OverwriteAndPop",
+      "overflowPolicy": "DropNew",
+      "duration": 4.0,
+      "loop": true,
+      "simulationSpace": "World",
+      "stopPolicy": "Complete",
+      "boundsMode": "Dynamic",
+      "boundsPadding": 0.15,
+      "channels": [
+        "Particle.Age",
+        "Particle.Lifetime",
+        "Particle.Pos",
+        "Particle.Vel",
+        "Particle.Acc",
+        "Particle.SizeX",
+        "Particle.SizeY",
+        "Particle.Color"
+      ],
+      "eventHandlers": [
+        {
+          "sourceSet": "Flames",
+          "eventType": "Death",
+          "spawnCountMin": 1,
+          "spawnCountMax": 2,
+          "spawnProbability": 0.65,
+          "inheritPosition": true,
+          "inheritVelocityFactor": 0.4
+        }
+      ],
+      "modules": [
+        {
+          "stage": "Initializer",
+          "type": "InitLifetime",
+          "params": {
+            "min": 0.35,
+            "max": 0.75
+          }
+        },
+        {
+          "stage": "Initializer",
+          "type": "InitSize",
+          "params": {
+            "min": [0.05, 0.05, 0.05],
+            "max": [0.11, 0.11, 0.11],
+            "uniform": 1
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "Gravity",
+          "params": {
+            "gravity": [0.0, 0.75, 0.0]
+          }
+        },
+        {
+          "stage": "Updater",
+          "type": "ColorGradientLUT",
+          "targetChannel": "Particle.Color",
+          "lutName": "EmberHdrGradient"
+        },
+        {
+          "stage": "Render",
+          "type": "Sprite",
+          "params": {
+            "blendMode": "Additive",
+            "billboardMode": "CameraFacing",
+            "proceduralShape": "Spark4Point",
+            "softParticles": 1,
+            "softFadeDistance": 0.25
+          }
+        }
+      ]
+    }
+  ]
+}
