@@ -941,7 +941,14 @@ namespace render
         ImGui::Unindent(4.0f);
 
         const ImVec2 v2Avail = ImGui::GetContentRegionAvail();
-        m_oViewport.RequestResize(static_cast<int>(v2Avail.x), static_cast<int>(v2Avail.y));
+        const ImGuiIO &rViewportIo = ImGui::GetIO();
+        const float fFbScaleX =
+            (rViewportIo.DisplayFramebufferScale.x > 0.0f) ? rViewportIo.DisplayFramebufferScale.x : 1.0f;
+        const float fFbScaleY =
+            (rViewportIo.DisplayFramebufferScale.y > 0.0f) ? rViewportIo.DisplayFramebufferScale.y : 1.0f;
+        m_oViewport.RequestResize(
+            static_cast<int>(std::lround(v2Avail.x * fFbScaleX)),
+            static_cast<int>(std::lround(v2Avail.y * fFbScaleY)));
         const UiTextureId uTexture = m_oViewport.GetUiTextureId(oDevice);
         if (v2Avail.x >= 1.0f && v2Avail.y >= 1.0f)
         {

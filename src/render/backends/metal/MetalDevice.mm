@@ -122,7 +122,9 @@
     fScale = 1.0;
   pLayer.contentsScale = fScale;
   const CGSize oBounds = self.bounds.size;
-  pLayer.drawableSize = CGSizeMake(oBounds.width * fScale, oBounds.height * fScale);
+  pLayer.drawableSize = CGSizeMake(
+      std::floor(oBounds.width * fScale + 0.5),
+      std::floor(oBounds.height * fScale + 0.5));
 }
 
 - (void)setFrameSize:(NSSize)oNewSize
@@ -175,6 +177,12 @@
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)pNotification
+{
+  (void)pNotification;
+  [m_pMetalView updateDrawableSize];
+}
+
+- (void)windowDidChangeScreen:(NSNotification *)pNotification
 {
   (void)pNotification;
   [m_pMetalView updateDrawableSize];
@@ -2525,6 +2533,32 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           if (m_bImGuiOsxInitialized && m_pMetalView)
             ImGui_ImplOSX_NewFrame(m_pMetalView);
 #endif
+          if (m_pMetalView)
+          {
+            ImGuiIO &rIo = ImGui::GetIO();
+            const CGSize oBounds = m_pMetalView.bounds.size;
+            if (oBounds.width > 0.0 && oBounds.height > 0.0)
+            {
+              rIo.DisplaySize = ImVec2((float)oBounds.width, (float)oBounds.height);
+              if (m_uTargetWidth > 0 && m_uTargetHeight > 0)
+              {
+                rIo.DisplayFramebufferScale = ImVec2(
+                    (float)m_uTargetWidth / rIo.DisplaySize.x,
+                    (float)m_uTargetHeight / rIo.DisplaySize.y);
+              }
+              else
+              {
+#if !TARGET_OS_IPHONE
+                CGFloat fScale = m_pMetalView.window ? m_pMetalView.window.backingScaleFactor : 1.0;
+#else
+                CGFloat fScale = m_pMetalView.contentScaleFactor;
+#endif
+                if (fScale <= 0.0)
+                  fScale = 1.0;
+                rIo.DisplayFramebufferScale = ImVec2((float)fScale, (float)fScale);
+              }
+            }
+          }
         }
 #endif
       }
