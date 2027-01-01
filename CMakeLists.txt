@@ -351,6 +351,38 @@ else()
 endif()
 
 # ------------------------------------------------------------------------------
+# engine_cooker_lib + engine_cooker CLI (F8-02a)
+# ------------------------------------------------------------------------------
+add_library(engine_cooker_lib STATIC
+  src/cooker/CookerTypes.cpp
+  src/cooker/CookCacheManifest.cpp
+  src/cooker/CookerPipeline.cpp
+  src/cooker/GenericAssetCookers.cpp
+)
+target_link_libraries(engine_cooker_lib PUBLIC engine_core)
+target_compile_features(engine_cooker_lib PUBLIC ${ENGINE_CXX_STD_FEATURE})
+set_target_properties(engine_cooker_lib PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+  target_compile_options(engine_cooker_lib PRIVATE /W4 /permissive- /EHs-c- /GR-)
+  target_compile_definitions(engine_cooker_lib PRIVATE _HAS_EXCEPTIONS=0)
+else()
+  target_compile_options(engine_cooker_lib PRIVATE -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti)
+endif()
+
+add_executable(engine_cooker
+  src/cooker/CookerMain.cpp
+)
+target_link_libraries(engine_cooker PRIVATE engine_cooker_lib)
+target_compile_features(engine_cooker PRIVATE ${ENGINE_CXX_STD_FEATURE})
+set_target_properties(engine_cooker PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+  target_compile_options(engine_cooker PRIVATE /W4 /permissive- /EHs-c- /GR-)
+  target_compile_definitions(engine_cooker PRIVATE _HAS_EXCEPTIONS=0)
+else()
+  target_compile_options(engine_cooker PRIVATE -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti)
+endif()
+
+# ------------------------------------------------------------------------------
 # Game Projects (isolated targets linking against engine_core)
 # ------------------------------------------------------------------------------
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/games/template_game/CMakeLists.txt")
@@ -488,6 +520,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_scene_serializer scene_serializer_tests       tests/scene/test_scene_serializer.cpp)
   engine_add_test(test_assets           assets_tests                 tests/assets/test_assets.cpp)
   engine_add_test(test_binary_container F8_01a_BinaryContainer_tests tests/assets/test_binary_container.cpp)
+  engine_add_test(test_cooker_core      F8_02a_Cooker_tests          tests/cooker/test_cooker_core.cpp)
+  target_link_libraries(test_cooker_core PRIVATE engine_cooker_lib)
   engine_add_test(test_mesh_asset       mesh_asset_tests             tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)
