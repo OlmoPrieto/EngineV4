@@ -20,6 +20,7 @@ namespace render
     WindowDesc oDesc{iWidth, iHeight, pTitle, true, false, true};
     InitializeSelected(oDesc);
   }
+  void WaitIdle();
   void Shutdown();
   inline void CloseWindow()
   {

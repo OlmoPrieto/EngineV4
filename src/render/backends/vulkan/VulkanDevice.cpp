@@ -283,6 +283,12 @@ namespace render
         }
       }
 
+      void WaitIdle() override
+      {
+        if (m_device)
+          vkDeviceWaitIdle(m_device);
+      }
+
       void Shutdown() override
       {
         // Wait before releasing objects that may still be referenced by an in-flight command buffer.
@@ -301,8 +307,7 @@ namespace render
         m_vertices.clear();
         m_scissors.clear();
         m_charQueue.clear();
-        if (m_device)
-          vkDeviceWaitIdle(m_device);
+        WaitIdle();
         ShutdownImGuiBackend();
         if (m_device)
         {
@@ -2271,8 +2276,7 @@ namespace render
       {
         if (!m_bImGuiInitialized)
           return;
-        if (m_device)
-          vkDeviceWaitIdle(m_device);
+        WaitIdle();
         // Descriptor sets from ImGui_ImplVulkan_AddTexture die with the ImGui pool; just forget them.
         for (auto &oPair : m_textures)
           oPair.second.uiDescriptor = VK_NULL_HANDLE;

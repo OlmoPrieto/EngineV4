@@ -16,6 +16,9 @@ namespace render
     virtual ~IRenderDevice() = default;
     // Initialize acquires backend resources; Shutdown must safely release partial or complete initialization.
     virtual bool Initialize(const WindowDesc &oWindowDesc) = 0;
+    virtual void WaitIdle()
+    {
+    }
     virtual void Shutdown() = 0;
     // BeginFrame returns false when no drawable frame is available; draw calls are valid only after true.
     virtual bool BeginFrame(Color oClear) = 0;

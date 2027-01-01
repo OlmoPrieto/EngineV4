@@ -93,6 +93,7 @@ namespace render
       m_bFrameActive = false;
     }
 
+    oDevice.WaitIdle();
     oDevice.ShutdownImGuiBackend();
     ImGui::DestroyContext(m_pContext);
 

@@ -167,7 +167,7 @@
 - `include/render/PbrSphereDemo.h` — CPbrSphereDemo
 - `include/render/PbrTypes.h` — inline constexpr std::uint32_t kPbrI, inline constexpr std::uint32_t kPbrM, inline constexpr std::uint32_t kPbrL, inline constexpr std::uint32_t kPbrS, inline constexpr std::uint32_t kPbrR, inline constexpr float kPbrMinRoughn, inline constexpr std::uint32_t kGpuL, inline constexpr std::uint32_t kGpuD, SPbrPushConstants, SGpuDirectionalLight, ... (+18)
 - `include/render/PsyParticleDemo.h` — CPsyParticleDemo
-- `include/render/RenderAPI.h` — Initialize(), SelectBackend(), GetSelectedBackend(), InitializeSelected(), InitWindow(), Shutdown(), CloseWindow(), LoadTexture(), CreateTexture(), GenImageColor(), ... (+75)
+- `include/render/RenderAPI.h` — Initialize(), SelectBackend(), GetSelectedBackend(), InitializeSelected(), InitWindow(), WaitIdle(), Shutdown(), CloseWindow(), LoadTexture(), CreateTexture(), ... (+76)
 - `include/render/RenderDevice.h` — IRenderDevice, CreateVulkanDevice(), CreateRaylibDevice(), CreateMetalDevice(), CreateHeadlessDevice(), Device(), SetDevice()
 - `include/render/RenderGraph.h` — inline constexpr std::uint32_t kInva, RGResourceHandle, RGPassHandle, ERGResourceKind, RGTextureDesc, RGResourceUsage, RGCompiledBarrier, SRGPassTiming, CRGPassContext, CRGPassBuilder, ... (+2)
 - `include/render/Rhi3D.h` — DepthFormat, CompareOp, inline constexpr float kReverseZClea, DepthState, CullMode, RasterState, BufferUsage, IndexType, inline constexpr std::uint32_t kMaxF, inline constexpr std::uint32_t kRing, ... (+28)

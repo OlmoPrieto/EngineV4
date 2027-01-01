@@ -554,6 +554,7 @@
 - `render` `Backend GetSelectedBackend();`
 - `render` `bool InitializeSelected(const WindowDesc &oWindowDesc);`
 - `render` `inline void InitWindow(int iWidth, int iHeight, const char *pTitle);`
+- `render` `void WaitIdle();`
 - `render` `void Shutdown();`
 - `render` `inline void CloseWindow();`
 - `render` `Texture LoadTexture(const std::string &sPath);`
@@ -648,6 +649,7 @@
 - `render` `class IRenderDevice`
   - `virtual ~IRenderDevice() = default;`
   - `virtual bool Initialize(const WindowDesc &oWindowDesc) = 0;`
+  - `virtual void WaitIdle();`
   - `virtual void Shutdown() = 0;`
   - `virtual bool BeginFrame(Color oClear) = 0;`
   - `virtual void EndFrame() = 0;`
@@ -669,8 +671,7 @@
   - `virtual bool IsMouseButtonPressed(MouseButton) const;`
   - `virtual bool IsMouseButtonDown(MouseButton) const;`
   - `virtual bool IsMouseButtonReleased(MouseButton) const;`
-  - `virtual std::size_t GetTouchCount() const;`
-  - `// ... (+64 miembros públicos más)`
+  - `// ... (+65 miembros públicos más)`
 - `render` `std::unique_ptr<IRenderDevice> CreateVulkanDevice();`
 - `render` `std::unique_ptr<IRenderDevice> CreateRaylibDevice();`
 - `render` `std::unique_ptr<IRenderDevice> CreateMetalDevice();`

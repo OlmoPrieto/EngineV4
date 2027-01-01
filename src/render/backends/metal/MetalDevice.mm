@@ -481,7 +481,6 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             ENGINEV4_RELEASE(m_pActiveEncoder);
             m_pActiveEncoder = nil;
           }
-          ShutdownImGuiBackend();
           if (m_pActiveCommandBuffer)
           {
             ENGINEV4_RELEASE(m_pActiveCommandBuffer);
@@ -504,29 +503,13 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_bRtSemaphoreHeld = false;
           }
 
-          if (m_pCommandQueue)
-          {
-            // Drain all previously committed work and wait for every completion handler before releasing semaphores.
-            id<MTLCommandBuffer> pBarrier = [m_pCommandQueue commandBuffer];
-            if (pBarrier)
-            {
-              [pBarrier commit];
-              [pBarrier waitUntilCompleted];
-            }
-          }
-          if (m_pFrameSemaphore)
-          {
-            for (uint32_t uIndex = 0; uIndex < kFrames; ++uIndex)
-              dispatch_semaphore_wait(m_pFrameSemaphore, DISPATCH_TIME_FOREVER);
-            for (uint32_t uIndex = 0; uIndex < kFrames; ++uIndex)
-              dispatch_semaphore_signal(m_pFrameSemaphore);
-          }
-          if (m_pRenderTargetSemaphore)
-          {
-            dispatch_semaphore_wait(m_pRenderTargetSemaphore, DISPATCH_TIME_FOREVER);
-            dispatch_semaphore_signal(m_pRenderTargetSemaphore);
-          }
+          // 1. Drain GPU command queue and completion handlers before releasing ImGui or engine resources.
+          WaitIdle();
 
+          // 2. Shut down ImGui backend after GPU is idle.
+          ShutdownImGuiBackend();
+
+          // 3. Release RHI/scene resources.
           FlushAllDeferredDeletes();
           Destroy3DResources();
 
@@ -578,6 +561,14 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_pTrianglePipeline = nil;
           }
 
+          // 4. Detach swapchain/surface layer before releasing RHI device and queue.
+          if (m_pMetalLayer)
+          {
+            m_pMetalLayer.device = nil;
+            m_pMetalLayer = nil;
+          }
+
+          // 5. Release RHI command queue, device, and synchronization semaphores.
           if (m_pCommandQueue)
           {
             ENGINEV4_RELEASE(m_pCommandQueue);
@@ -600,7 +591,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_pRenderTargetSemaphore = nil;
           }
 
-          m_pMetalLayer = nil;
+          // 6. Close and release window/view last.
 #if TARGET_OS_IPHONE
           if (m_pMetalView)
           {
@@ -2466,11 +2457,40 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 #endif
       }
 
+      void WaitIdle() override
+      {
+        @autoreleasepool
+        {
+          if (m_pCommandQueue)
+          {
+            id<MTLCommandBuffer> pBarrier = [m_pCommandQueue commandBuffer];
+            if (pBarrier)
+            {
+              [pBarrier commit];
+              [pBarrier waitUntilCompleted];
+            }
+          }
+          if (!m_bFrameSemaphoreHeld && m_pFrameSemaphore)
+          {
+            for (uint32_t uIndex = 0; uIndex < kFrames; ++uIndex)
+              dispatch_semaphore_wait(m_pFrameSemaphore, DISPATCH_TIME_FOREVER);
+            for (uint32_t uIndex = 0; uIndex < kFrames; ++uIndex)
+              dispatch_semaphore_signal(m_pFrameSemaphore);
+          }
+          if (!m_bRtSemaphoreHeld && m_pRenderTargetSemaphore)
+          {
+            dispatch_semaphore_wait(m_pRenderTargetSemaphore, DISPATCH_TIME_FOREVER);
+            dispatch_semaphore_signal(m_pRenderTargetSemaphore);
+          }
+        }
+      }
+
       void ShutdownImGuiBackend() override
       {
 #if ENGINEV4_ENABLE_IMGUI
         if (!m_bImGuiInitialized)
           return;
+        WaitIdle();
         @autoreleasepool
         {
 #if !TARGET_OS_IPHONE

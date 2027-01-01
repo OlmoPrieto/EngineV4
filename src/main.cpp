@@ -117,12 +117,14 @@ namespace
   {
     if (!s_bIOSRunAnimationDemo)
     {
+      render::WaitIdle();
       CGameManager &oGameManager = CGameManager::GetInstance();
       oGameManager.Destroy();
       render::Shutdown();
       return;
     }
 
+    render::WaitIdle();
     if (s_oIOSAnimationDemo.IsInitialized())
       s_oIOSAnimationDemo.Shutdown(render::Device());
     render::Shutdown();
@@ -172,6 +174,7 @@ namespace
 
   void ShutdownIOSGame()
   {
+    render::WaitIdle();
     if (s_oIOSPbrDemo.IsInitialized())
       s_oIOSPbrDemo.Shutdown(render::Device());
     render::Shutdown();
@@ -197,6 +200,7 @@ namespace
 
   void ShutdownIOSGame()
   {
+    render::WaitIdle();
     CGameManager &oGameManager = CGameManager::GetInstance();
     oGameManager.Destroy();
     render::Shutdown();
@@ -217,6 +221,7 @@ namespace
       render::PollEvents();
       oGameManager.Loop();
     }
+    render::WaitIdle();
     oGameManager.Destroy();
     render::Shutdown();
     return 0;
@@ -287,6 +292,7 @@ namespace
       }
     }
 
+    oDevice.WaitIdle();
     if (bEnableImGui)
       oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
@@ -350,6 +356,7 @@ namespace
       }
     }
 
+    oDevice.WaitIdle();
     if (bEnableImGui)
       oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
@@ -410,6 +417,7 @@ namespace
       }
     }
 
+    oDevice.WaitIdle();
     if (bEnableImGui)
       oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
@@ -471,6 +479,7 @@ namespace
       }
     }
 
+    oDevice.WaitIdle();
     if (bEnableImGui)
       oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);
@@ -535,6 +544,7 @@ namespace
       }
     }
 
+    oDevice.WaitIdle();
     if (bEnableImGui)
       oImGuiPass.Shutdown(oDevice);
     oDemo.Shutdown(oDevice);

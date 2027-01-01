@@ -67,10 +67,19 @@ namespace render
     return true;
   }
 
+  void WaitIdle()
+  {
+    if (s_bInitialized)
+      Device().WaitIdle();
+  }
+
   void Shutdown()
   {
     if (s_bInitialized)
+    {
+      Device().WaitIdle();
       Device().Shutdown();
+    }
     SetDevice(nullptr);
     s_bInitialized = false;
     s_bFrameOpen = false;
