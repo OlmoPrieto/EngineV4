@@ -20,6 +20,44 @@
         "ENGINE_BUILD_TESTS": "ON",
         "ENABLE_ASAN": "ON"
       }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (-O3 -DNDEBUG)",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENGINE_BUILD_TESTS": "ON",
+        "ENABLE_ASAN": "OFF"
+      }
+    },
+    {
+      "name": "debug-ubsan",
+      "displayName": "Debug con UBSan",
+      "binaryDir": "${sourceDir}/build/debug-ubsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENGINE_BUILD_TESTS": "ON",
+        "ENABLE_ASAN": "OFF",
+        "CMAKE_C_FLAGS": "-fsanitize=undefined -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=undefined"
+      }
+    },
+    {
+      "name": "debug-tsan",
+      "displayName": "Debug con TSan",
+      "binaryDir": "${sourceDir}/build/debug-tsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENGINE_BUILD_TESTS": "ON",
+        "ENABLE_ASAN": "OFF",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
+      }
     }
   ],
   "buildPresets": [
@@ -31,6 +69,21 @@
     {
       "name": "debug-asan",
       "configurePreset": "debug-asan",
+      "jobs": 0
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "jobs": 0
+    },
+    {
+      "name": "debug-ubsan",
+      "configurePreset": "debug-ubsan",
+      "jobs": 0
+    },
+    {
+      "name": "debug-tsan",
+      "configurePreset": "debug-tsan",
       "jobs": 0
     }
   ],
@@ -49,6 +102,39 @@
     {
       "name": "debug-asan",
       "configurePreset": "debug-asan",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true
+      },
+      "execution": {
+        "jobs": 0
+      }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true
+      },
+      "execution": {
+        "jobs": 0
+      }
+    },
+    {
+      "name": "debug-ubsan",
+      "configurePreset": "debug-ubsan",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true
+      },
+      "execution": {
+        "jobs": 0
+      }
+    },
+    {
+      "name": "debug-tsan",
+      "configurePreset": "debug-tsan",
       "output": {
         "outputOnFailure": true,
         "shortProgress": true

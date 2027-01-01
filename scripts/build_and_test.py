@@ -22,8 +22,8 @@ THIRD_PARTY_NOISE_RE = re.compile(
     re.IGNORECASE,
 )
 ASAN_START_RE = re.compile(
-    r"(==\d+==ERROR:|ERROR:\s*(AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|"
-    r"SUMMARY:\s*(AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer)|"
+    r"(==\d+==ERROR:|(?:ERROR|WARNING):\s*(AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|ThreadSanitizer)|"
+    r"SUMMARY:\s*(AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|ThreadSanitizer)|"
     r"runtime error:)",
     re.IGNORECASE,
 )
@@ -177,7 +177,7 @@ def run_preset_cycle(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build + CTest silencioso para EngineV4.")
-    parser.add_argument("-p", "--preset", default="debug", help="Preset CMake (debug, debug-asan, release, shipping).")
+    parser.add_argument("-p", "--preset", default="debug", help="Preset CMake (debug, debug-asan, release, debug-ubsan, debug-tsan).")
     parser.add_argument("--target", default=None, help="Target específico a compilar.")
     parser.add_argument("-t", "--test", default=None, help="Patrón regex para ctest -R.")
     parser.add_argument("--all-tests", action="store_true", help="Ejecuta toda la suite de ctest del preset.")
