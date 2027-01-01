@@ -174,7 +174,12 @@ struct SPsyLoadResult
 //     "baseSeed": 12345,
 //     "deterministicSeed": true,
 //     "boundsMode": "Dynamic",
-//     "fixedBounds": { "min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0] },
+//     "bounds": { "min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0] }, // alias: "fixedBounds"
+//     "dynamicBoundsPadding": 0.0,
+//     "cullPolicy": "SkipRenderOnly", // "SkipRenderOnly" | "PauseSimulation" | "AlwaysSimulateAndRender"
+//     "maxSubEmitterDepth": 4,
+//     "warmupTime": 0.0,              // optional system-level alias for clock.warmupTime
+//     "warmupStep": 0.0166667,        // optional system-level alias for clock.warmupStepDeltaTime
 //     "clock": {
 //       "timeMode": "Scaled",
 //       "useFixedStep": false,
@@ -182,7 +187,7 @@ struct SPsyLoadResult
 //       "maxDeltaTime": 0.1,
 //       "maxFixedSteps": 4,
 //       "warmupTime": 0.0,
-//       "warmupStepDeltaTime": 0.0333333,
+//       "warmupStepDeltaTime": 0.0166667, // alias: "warmupStep"
 //       "maxWarmupSteps": 256
 //     }
 //   },
@@ -223,13 +228,33 @@ struct SPsyLoadResult
 //       "simulationSpace": "World",
 //       "stopPolicy": "Complete",
 //       "boundsMode": "Dynamic",
+//       "bounds": { "min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0] }, // alias: "fixedBounds"
 //       "boundsPadding": 0.5,
+//       "emitBirthEvents": false,
 //       "emitDeathEvents": false,
+//       "emitLocationEvents": false,
+//       "locationEventInterval": 0.0,
+//       "maxLocationEventsPerStep": 64,
 //       "constantSpawnRate": 40.0,
 //       "initialBurstCount": 8,
 //       "simChunkSize": 128,
 //       "streamSalt": 0,
 //       "channels": ["Particle.Age", "Particle.Lifetime", "Particle.Pos", "Particle.Vel", "Particle.Color"],
+//       "eventHandlers": [ // alias: "subEmitters"
+//         {
+//           "sourceSet": "Flames",
+//           "eventType": "Death", // "Birth" | "Death" | "Location" | "Collision" | "Custom"
+//           "spawnCountMin": 4,
+//           "spawnCountMax": 8,
+//           "spawnProbability": 1.0,
+//           "inheritPosition": true,
+//           "inheritVelocityFactor": 0.5,
+//           "inheritColor": false,
+//           "inheritRibbonId": false,
+//           "maxEventsPerStep": 64,
+//           "maxSpawnsPerStep": 256
+//         }
+//       ],
 //       "modules": [
 //         {
 //           "stage": "Updater",

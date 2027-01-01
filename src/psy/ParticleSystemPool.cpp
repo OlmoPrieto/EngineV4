@@ -239,7 +239,8 @@ void CParticleSystemPool::ClearActive() noexcept
 
 SPoolTickStats CParticleSystemPool::TickAll(
     const SPsyFrameTime& _roFrameTime,
-    const IDataProvider* _pDataProvider) noexcept
+    const IDataProvider* _pDataProvider,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
 {
   SPoolTickStats oPoolStats{};
   m_vctPendingAutoDestroy.clear();
@@ -251,9 +252,16 @@ SPoolTickStats CParticleSystemPool::TickAll(
   for (uint32_t uIdx = 0u; uIdx < uActive; ++uIdx)
   {
     CParticleSystemInstance& roInst = m_vctBackingInstances[pSlots[uIdx]];
-    const SParticleTickStats oInstStats = roInst.Tick(_roFrameTime, _pDataProvider);
+    const SParticleTickStats oInstStats = roInst.Tick(_roFrameTime, _pDataProvider, _pJobSystem);
 
-    ++oPoolStats.m_uInstancesTicked;
+    if (oInstStats.m_bSkippedByFrustumCull)
+    {
+      ++oPoolStats.m_uInstancesSkippedByCull;
+    }
+    else
+    {
+      ++oPoolStats.m_uInstancesTicked;
+    }
     oPoolStats.m_uTotalStepsExecuted += oInstStats.m_uStepsExecuted;
 
     if (roInst.ShouldAutoDestroy())

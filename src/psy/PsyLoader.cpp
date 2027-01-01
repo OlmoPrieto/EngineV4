@@ -4,6 +4,7 @@
 #include "assets/TextureAsset.h"
 #include "psy/PsyCutout.h"
 #include "psy/PsyEmitter.h"
+#include "psy/PsySubEmitter.h"
 
 #include <nlohmann/json.hpp>
 
@@ -420,6 +421,11 @@ void AddDiagnostic(
 
 [[nodiscard]] bool ParseEventType(std::string_view _svVal, EParticleEventType& _reOut) noexcept
 {
+  if (_svVal == "Birth")
+  {
+    _reOut = EParticleEventType::Birth;
+    return true;
+  }
   if (_svVal == "Death")
   {
     _reOut = EParticleEventType::Death;
@@ -438,6 +444,26 @@ void AddDiagnostic(
   if (_svVal == "Custom")
   {
     _reOut = EParticleEventType::Custom;
+    return true;
+  }
+  return false;
+}
+
+[[nodiscard]] bool ParseCullPolicy(std::string_view _svVal, ECullPolicy& _reOut) noexcept
+{
+  if (_svVal == "SkipRenderOnly")
+  {
+    _reOut = ECullPolicy::SkipRenderOnly;
+    return true;
+  }
+  if (_svVal == "PauseSimulation")
+  {
+    _reOut = ECullPolicy::PauseSimulation;
+    return true;
+  }
+  if (_svVal == "AlwaysSimulateAndRender")
+  {
+    _reOut = ECullPolicy::AlwaysSimulateAndRender;
     return true;
   }
   return false;
@@ -525,9 +551,27 @@ void AddDiagnostic(
       !ReadOptionalBool(_roSysObj, "loop", "system", _roOutCfg.m_bLoop, _roResult) ||
       !ReadOptionalUInt64(_roSysObj, "baseSeed", "system", _roOutCfg.m_uBaseSeed, _roResult) ||
       !ReadOptionalBool(_roSysObj, "deterministicSeed", "system", _roOutCfg.m_bDeterministicSeed, _roResult) ||
-      !ReadOptionalBounds(_roSysObj, "fixedBounds", "system", _roOutCfg.m_oFixedLocalBounds, _roResult))
+      !ReadOptionalBounds(_roSysObj, "bounds", "system", _roOutCfg.m_oFixedLocalBounds, _roResult) ||
+      !ReadOptionalBounds(_roSysObj, "fixedBounds", "system", _roOutCfg.m_oFixedLocalBounds, _roResult) ||
+      !ReadOptionalFloat(_roSysObj, "dynamicBoundsPadding", "system", 0.0f, 0.0f, true, false, false, _roOutCfg.m_fDynamicBoundsPadding, _roResult) ||
+      !ReadOptionalUInt32(_roSysObj, "maxSubEmitterDepth", "system", 1u, kMaxSubEmitterDepth, _roOutCfg.m_uMaxSubEmitterDepth, _roResult) ||
+      !ReadOptionalFloat(_roSysObj, "warmupTime", "system", 0.0f, 0.0f, true, false, false, _roOutCfg.m_oClockConfig.m_fWarmupTime, _roResult) ||
+      !ReadOptionalFloat(_roSysObj, "warmupStep", "system", 0.0f, 0.0f, true, false, true, _roOutCfg.m_oClockConfig.m_fWarmupStepDeltaTime, _roResult))
   {
     return false;
+  }
+
+  if (const auto itCullPolicy = _roSysObj.find("cullPolicy"); itCullPolicy != _roSysObj.end())
+  {
+    if (!itCullPolicy->is_string() ||
+        !ParseCullPolicy(itCullPolicy->get_ref<const std::string&>(), _roOutCfg.m_eCullPolicy))
+    {
+      AddDiagnostic(
+          _roResult,
+          "system.cullPolicy",
+          "Expected 'SkipRenderOnly', 'PauseSimulation', or 'AlwaysSimulateAndRender'.");
+      return false;
+    }
   }
 
   if (const auto itSimSpace = _roSysObj.find("simulationSpace"); itSimSpace != _roSysObj.end())
@@ -584,6 +628,7 @@ void AddDiagnostic(
         !ReadOptionalFloat(*itClock, "maxDeltaTime", "system.clock", 0.0f, 0.0f, true, false, false, roClock.m_fMaxDeltaTime, _roResult) ||
         !ReadOptionalUInt32(*itClock, "maxFixedSteps", "system.clock", 1u, 1024u, roClock.m_uMaxFixedSteps, _roResult) ||
         !ReadOptionalFloat(*itClock, "warmupTime", "system.clock", 0.0f, 0.0f, true, false, false, roClock.m_fWarmupTime, _roResult) ||
+        !ReadOptionalFloat(*itClock, "warmupStep", "system.clock", 0.0f, 0.0f, true, false, true, roClock.m_fWarmupStepDeltaTime, _roResult) ||
         !ReadOptionalFloat(*itClock, "warmupStepDeltaTime", "system.clock", 0.0f, 0.0f, true, false, true, roClock.m_fWarmupStepDeltaTime, _roResult) ||
         !ReadOptionalUInt32(*itClock, "maxWarmupSteps", "system.clock", 1u, 4096u, roClock.m_uMaxWarmupSteps, _roResult))
     {
@@ -1290,9 +1335,14 @@ void AddDiagnostic(
         !ReadOptionalFloat(roSetObj, "duration", sSetPath, 0.0f, 0.0f, true, false, false, oSetDesc.m_fDuration, _roResult) ||
         !ReadOptionalFloat(roSetObj, "startDelay", sSetPath, 0.0f, 0.0f, true, false, false, oSetDesc.m_fStartDelay, _roResult) ||
         !ReadOptionalBool(roSetObj, "loop", sSetPath, oSetDesc.m_bLoop, _roResult) ||
+        !ReadOptionalBounds(roSetObj, "bounds", sSetPath, oSetDesc.m_oFixedLocalBounds, _roResult) ||
         !ReadOptionalBounds(roSetObj, "fixedBounds", sSetPath, oSetDesc.m_oFixedLocalBounds, _roResult) ||
         !ReadOptionalFloat(roSetObj, "boundsPadding", sSetPath, 0.0f, 0.0f, true, false, false, oSetDesc.m_fBoundsPadding, _roResult) ||
+        !ReadOptionalBool(roSetObj, "emitBirthEvents", sSetPath, oSetDesc.m_bEmitBirthEvents, _roResult) ||
         !ReadOptionalBool(roSetObj, "emitDeathEvents", sSetPath, oSetDesc.m_bEmitDeathEvents, _roResult) ||
+        !ReadOptionalBool(roSetObj, "emitLocationEvents", sSetPath, oSetDesc.m_bEmitLocationEvents, _roResult) ||
+        !ReadOptionalFloat(roSetObj, "locationEventInterval", sSetPath, 0.0f, 0.0f, true, false, false, oSetDesc.m_fLocationEventInterval, _roResult) ||
+        !ReadOptionalUInt32(roSetObj, "maxLocationEventsPerStep", sSetPath, 0u, 1000000u, oSetDesc.m_uMaxLocationEventsPerStep, _roResult) ||
         !ReadOptionalFloat(roSetObj, "constantSpawnRate", sSetPath, 0.0f, 0.0f, true, false, false, oSetDesc.m_fConstantSpawnRate, _roResult) ||
         !ReadOptionalUInt32(roSetObj, "initialBurstCount", sSetPath, 0u, 1000000u, oSetDesc.m_uInitialBurstCount, _roResult) ||
         !ReadOptionalUInt64(roSetObj, "streamSalt", sSetPath, oSetDesc.m_uStreamSalt, _roResult))
@@ -1424,7 +1474,7 @@ void AddDiagnostic(
         AddDiagnostic(
             _roResult,
             MakeFieldPath(sSetPath, "triggerEventType"),
-            "Expected 'Death', 'Location', 'Collision', or 'Custom'.");
+            "Expected 'Birth', 'Death', 'Location', 'Collision', or 'Custom'.");
         return false;
       }
     }
@@ -1621,6 +1671,159 @@ void AddDiagnostic(
       }
     }
 
+    auto ParseEventHandlersArray = [&](const char* _pFieldKey) -> bool
+    {
+      const auto itHandlers = roSetObj.find(_pFieldKey);
+      if (itHandlers == roSetObj.end())
+      {
+        return true;
+      }
+
+      const std::string sHandlersPath = MakeFieldPath(sSetPath, _pFieldKey);
+      if (!itHandlers->is_array())
+      {
+        AddDiagnostic(_roResult, sHandlersPath, "Event handlers field must be an array.");
+        return false;
+      }
+
+      for (size_t uHIdx = 0u; uHIdx < itHandlers->size(); ++uHIdx)
+      {
+        const std::string sHandlerPath = MakeIndexPath(sHandlersPath, uHIdx);
+        const Json& roHObj = (*itHandlers)[uHIdx];
+        if (!roHObj.is_object())
+        {
+          AddDiagnostic(_roResult, sHandlerPath, "Event handler entry must be a JSON object.");
+          return false;
+        }
+
+        SPsyEventHandlerAuthoringDesc oHandler{};
+        bool bHasSource = false;
+
+        if (const auto itSrcName = roHObj.find("sourceSet"); itSrcName != roHObj.end())
+        {
+          const std::string sSrcPath = MakeFieldPath(sHandlerPath, "sourceSet");
+          if (itSrcName->is_string() && !itSrcName->get_ref<const std::string&>().empty())
+          {
+            oHandler.m_sSourceSetName = itSrcName->get_ref<const std::string&>();
+            bHasSource = true;
+          }
+          else if (itSrcName->is_number_integer() && !itSrcName->is_boolean())
+          {
+            uint64_t uVal = 0ULL;
+            if (!ReadUInt64Value(*itSrcName, sSrcPath, 0ULL, kMaxParticleSetsPerSystem - 1u, uVal, _roResult))
+            {
+              return false;
+            }
+            oHandler.m_uSourceSetIndex = static_cast<uint16_t>(uVal);
+            bHasSource = true;
+          }
+          else
+          {
+            AddDiagnostic(_roResult, sSrcPath, "Field 'sourceSet' must be a non-empty set name or valid set index.");
+            return false;
+          }
+        }
+
+        if (const auto itSrcIdx = roHObj.find("sourceSetIndex"); itSrcIdx != roHObj.end())
+        {
+          const std::string sSrcIdxPath = MakeFieldPath(sHandlerPath, "sourceSetIndex");
+          uint64_t uVal = 0ULL;
+          if (!ReadUInt64Value(*itSrcIdx, sSrcIdxPath, 0ULL, kMaxParticleSetsPerSystem - 1u, uVal, _roResult))
+          {
+            return false;
+          }
+          oHandler.m_uSourceSetIndex = static_cast<uint16_t>(uVal);
+          bHasSource = true;
+        }
+
+        if (!bHasSource)
+        {
+          AddDiagnostic(_roResult, sHandlerPath, "Event handler requires 'sourceSet' or 'sourceSetIndex'.");
+          return false;
+        }
+
+        if (const auto itEvType = roHObj.find("eventType"); itEvType != roHObj.end())
+        {
+          if (!itEvType->is_string() ||
+              !ParseEventType(itEvType->get_ref<const std::string&>(), oHandler.m_eEventType))
+          {
+            AddDiagnostic(
+                _roResult,
+                MakeFieldPath(sHandlerPath, "eventType"),
+                "Expected 'Birth', 'Death', 'Location', 'Collision', or 'Custom'.");
+            return false;
+          }
+        }
+
+        uint32_t uCustomId = 0u;
+        if (!ReadOptionalUInt32(roHObj, "customEventId", sHandlerPath, 0u, 255u, uCustomId, _roResult))
+        {
+          return false;
+        }
+        oHandler.m_uCustomEventId = static_cast<uint8_t>(uCustomId);
+
+        if (const auto itSpawnCount = roHObj.find("spawnCount"); itSpawnCount != roHObj.end())
+        {
+          uint32_t uExact = 1u;
+          if (!ReadOptionalUInt32(roHObj, "spawnCount", sHandlerPath, 0u, 100000u, uExact, _roResult))
+          {
+            return false;
+          }
+          oHandler.m_uSpawnCountMin = uExact;
+          oHandler.m_uSpawnCountMax = uExact;
+        }
+
+        if (!ReadOptionalBool(roHObj, "matchAnyCustomId", sHandlerPath, oHandler.m_bMatchAnyCustomId, _roResult) ||
+            !ReadOptionalUInt32(roHObj, "spawnCountMin", sHandlerPath, 0u, 100000u, oHandler.m_uSpawnCountMin, _roResult) ||
+            !ReadOptionalUInt32(roHObj, "spawnCountMax", sHandlerPath, 0u, 100000u, oHandler.m_uSpawnCountMax, _roResult) ||
+            !ReadOptionalFloat(roHObj, "spawnProbability", sHandlerPath, 0.0f, 1.0f, true, true, false, oHandler.m_fSpawnProbability, _roResult) ||
+            !ReadOptionalBool(roHObj, "inheritPosition", sHandlerPath, oHandler.m_bInheritPosition, _roResult) ||
+            !ReadOptionalFloat(roHObj, "inheritVelocityFactor", sHandlerPath, 0.0f, 0.0f, false, false, false, oHandler.m_fInheritVelocityFactor, _roResult) ||
+            !ReadOptionalBool(roHObj, "inheritColor", sHandlerPath, oHandler.m_bInheritColor, _roResult) ||
+            !ReadOptionalBool(roHObj, "inheritRibbonId", sHandlerPath, oHandler.m_bInheritRibbonId, _roResult) ||
+            !ReadOptionalBool(roHObj, "alignVelocityToNormal", sHandlerPath, oHandler.m_bAlignVelocityToNormal, _roResult) ||
+            !ReadOptionalFloat(roHObj, "normalSpeed", sHandlerPath, 0.0f, 0.0f, false, false, false, oHandler.m_fNormalSpeed, _roResult) ||
+            !ReadOptionalUInt32(roHObj, "maxEventsPerStep", sHandlerPath, 0u, 1000000u, oHandler.m_uMaxEventsPerStep, _roResult) ||
+            !ReadOptionalUInt32(roHObj, "maxSpawnsPerStep", sHandlerPath, 0u, 1000000u, oHandler.m_uMaxSpawnsPerStep, _roResult))
+        {
+          return false;
+        }
+
+        if (oHandler.m_uSpawnCountMin > oHandler.m_uSpawnCountMax)
+        {
+          if (roHObj.find("spawnCountMax") == roHObj.end())
+          {
+            oHandler.m_uSpawnCountMax = oHandler.m_uSpawnCountMin;
+          }
+          else
+          {
+            AddDiagnostic(
+                _roResult,
+                MakeFieldPath(sHandlerPath, "spawnCountMin"),
+                "Field 'spawnCountMin' cannot exceed 'spawnCountMax'.");
+            return false;
+          }
+        }
+
+        if (const auto itOffset = roHObj.find("positionOffset"); itOffset != roHObj.end())
+        {
+          if (!ReadVec3(*itOffset, MakeFieldPath(sHandlerPath, "positionOffset"), oHandler.m_v3PositionOffset, _roResult))
+          {
+            return false;
+          }
+        }
+
+        oSetDesc.m_vctEventHandlers.push_back(std::move(oHandler));
+      }
+
+      return true;
+    };
+
+    if (!ParseEventHandlersArray("eventHandlers") || !ParseEventHandlersArray("subEmitters"))
+    {
+      return false;
+    }
+
     if (_roAsset.AddSet(std::move(oSetDesc)) == kInvalidSetIndex)
     {
       AddDiagnostic(_roResult, sSetPath, "Failed to add particle set to asset.");
@@ -1628,19 +1831,81 @@ void AddDiagnostic(
     }
   }
 
-  // Validate cross-set eventSourceSetIndex references now that total set count is known.
+  // Resolve cross-set event handlers and validate eventSourceSetIndex references now that total set count is known.
   const uint32_t uTotalSets = _roAsset.GetSetCount();
   for (uint32_t uSetIdx = 0u; uSetIdx < uTotalSets; ++uSetIdx)
   {
-    const SParticleSetAssetDesc* pSet = _roAsset.GetSet(uSetIdx);
-    if ((pSet != nullptr) &&
-        (pSet->m_uEventSourceSetIndex != kInvalidSetIndex) &&
+    SParticleSetAssetDesc* pSet = _roAsset.GetMutableSet(uSetIdx);
+    if (pSet == nullptr)
+    {
+      continue;
+    }
+
+    if ((pSet->m_uEventSourceSetIndex != kInvalidSetIndex) &&
         (pSet->m_uEventSourceSetIndex >= uTotalSets))
     {
       const std::string sEvPath = MakeFieldPath(MakeIndexPath("sets", uSetIdx), "eventSourceSetIndex");
       AddDiagnostic(_roResult, sEvPath, "Referenced 'eventSourceSetIndex' is out of bounds.");
       return false;
     }
+
+    for (size_t uHIdx = 0u; uHIdx < pSet->m_vctEventHandlers.size(); ++uHIdx)
+    {
+      SPsyEventHandlerAuthoringDesc& roHandler = pSet->m_vctEventHandlers[uHIdx];
+      const std::string sHPath =
+          MakeIndexPath(MakeFieldPath(MakeIndexPath("sets", uSetIdx), "eventHandlers"), uHIdx);
+
+      if (!roHandler.m_sSourceSetName.empty() && (roHandler.m_uSourceSetIndex == kInvalidSetIndex))
+      {
+        uint16_t uMatched = kInvalidSetIndex;
+        for (uint32_t uSearchIdx = 0u; uSearchIdx < uTotalSets; ++uSearchIdx)
+        {
+          const SParticleSetAssetDesc* pCandidate = _roAsset.GetSet(uSearchIdx);
+          if ((pCandidate != nullptr) && (pCandidate->m_sName == roHandler.m_sSourceSetName))
+          {
+            uMatched = static_cast<uint16_t>(uSearchIdx);
+            break;
+          }
+        }
+
+        if (uMatched == kInvalidSetIndex)
+        {
+          AddDiagnostic(_roResult, MakeFieldPath(sHPath, "sourceSet"), "Referenced source set name was not found.");
+          return false;
+        }
+        roHandler.m_uSourceSetIndex = uMatched;
+      }
+
+      if ((roHandler.m_uSourceSetIndex == kInvalidSetIndex) ||
+          (roHandler.m_uSourceSetIndex >= uTotalSets))
+      {
+        AddDiagnostic(_roResult, MakeFieldPath(sHPath, "sourceSetIndex"), "Referenced source set index is out of bounds.");
+        return false;
+      }
+    }
+  }
+
+  const SSubEmitterGraphValidation oGraphVal =
+      ValidateSubEmitterGraph(_roAsset, _roAsset.GetConfig().m_uMaxSubEmitterDepth);
+  if (!oGraphVal.m_bValid)
+  {
+    const std::string sOffendingPath =
+        (oGraphVal.m_uOffendingSetIndex != kInvalidSetIndex)
+            ? MakeIndexPath("sets", oGraphVal.m_uOffendingSetIndex)
+            : std::string("sets");
+    if (oGraphVal.m_bHasCycle)
+    {
+      AddDiagnostic(_roResult, sOffendingPath, "Cyclic sub-emitter event dependency detected.");
+    }
+    else if (oGraphVal.m_bDepthExceeded)
+    {
+      AddDiagnostic(_roResult, sOffendingPath, "Sub-emitter chain depth exceeds configured maxSubEmitterDepth.");
+    }
+    else
+    {
+      AddDiagnostic(_roResult, sOffendingPath, "Invalid sub-emitter source set reference.");
+    }
+    return false;
   }
 
   return true;

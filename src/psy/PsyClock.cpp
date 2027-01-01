@@ -132,21 +132,42 @@ SClockAdvanceResult CPsyClock::AdvanceFrame(const SPsyFrameTime& _roFrameTime) n
 
 SWarmupPlan CPsyClock::ComputeWarmupPlan() const noexcept
 {
+  return ComputeWarmupPlanForDuration(
+      m_oConfig.m_fWarmupTime,
+      m_oConfig.m_fWarmupStepDeltaTime,
+      m_oConfig.m_uMaxWarmupSteps);
+}
+
+SWarmupPlan CPsyClock::ComputeWarmupPlanForDuration(
+    float _fDurationSeconds,
+    float _fStepDeltaTime,
+    uint32_t _uMaxSteps) const noexcept
+{
   SWarmupPlan oPlan{};
 
-  if (!std::isfinite(m_oConfig.m_fWarmupTime) || !(m_oConfig.m_fWarmupTime > 0.0f))
+  if (!std::isfinite(_fDurationSeconds) || !(_fDurationSeconds > 0.0f))
   {
     return oPlan;
   }
 
-  const float fStepDt =
-      (std::isfinite(m_oConfig.m_fWarmupStepDeltaTime) && (m_oConfig.m_fWarmupStepDeltaTime > 0.0f))
-          ? m_oConfig.m_fWarmupStepDeltaTime
-          : kDefaultWarmupStepDeltaTime;
+  float fStepDt = kDefaultWarmupStepDeltaTime;
+  if (std::isfinite(_fStepDeltaTime) && (_fStepDeltaTime > 0.0f))
+  {
+    fStepDt = _fStepDeltaTime;
+  }
+  else if (std::isfinite(m_oConfig.m_fWarmupStepDeltaTime) && (m_oConfig.m_fWarmupStepDeltaTime > 0.0f))
+  {
+    fStepDt = m_oConfig.m_fWarmupStepDeltaTime;
+  }
+
+  const uint32_t uMaxSteps =
+      (_uMaxSteps > 0u)
+          ? _uMaxSteps
+          : ((m_oConfig.m_uMaxWarmupSteps > 0u) ? m_oConfig.m_uMaxWarmupSteps : kDefaultMaxWarmupSteps);
 
   oPlan.m_fStepDt = fStepDt;
 
-  const double dWarmup = static_cast<double>(m_oConfig.m_fWarmupTime);
+  const double dWarmup = static_cast<double>(_fDurationSeconds);
   const double dStep = static_cast<double>(fStepDt);
   const uint64_t uFullSteps = static_cast<uint64_t>(std::floor(dWarmup / dStep));
   double dRem = dWarmup - static_cast<double>(uFullSteps) * dStep;
@@ -155,13 +176,13 @@ SWarmupPlan CPsyClock::ComputeWarmupPlan() const noexcept
     dRem = 0.0;
   }
 
-  if (uFullSteps > static_cast<uint64_t>(m_oConfig.m_uMaxWarmupSteps))
+  if (uFullSteps > static_cast<uint64_t>(uMaxSteps))
   {
-    oPlan.m_uFullSteps = m_oConfig.m_uMaxWarmupSteps;
+    oPlan.m_uFullSteps = uMaxSteps;
     oPlan.m_fRemainderDt = 0.0f;
     oPlan.m_bClamped = true;
   }
-  else if ((uFullSteps == static_cast<uint64_t>(m_oConfig.m_uMaxWarmupSteps)) && (dRem > 0.0))
+  else if ((uFullSteps == static_cast<uint64_t>(uMaxSteps)) && (dRem > 0.0))
   {
     oPlan.m_uFullSteps = static_cast<uint32_t>(uFullSteps);
     oPlan.m_fRemainderDt = 0.0f;

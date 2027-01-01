@@ -10,7 +10,7 @@ namespace psy
 inline constexpr float kMinSafeParticleLifetime = 1.0e-6f;
 inline constexpr float kDefaultFixedDeltaTime = 1.0f / 60.0f;
 inline constexpr float kDefaultMaxDeltaTime = 0.1f;
-inline constexpr float kDefaultWarmupStepDeltaTime = 1.0f / 30.0f;
+inline constexpr float kDefaultWarmupStepDeltaTime = 1.0f / 60.0f;
 inline constexpr uint32_t kDefaultMaxFixedSteps = 4u;
 inline constexpr uint32_t kDefaultMaxWarmupSteps = 256u;
 
@@ -140,6 +140,13 @@ public:
 
   // Computes a deterministic fixed-step warmup plan from the active configuration.
   [[nodiscard]] SWarmupPlan ComputeWarmupPlan() const noexcept;
+
+  // Computes a deterministic fixed-step warmup/scrub plan for an arbitrary duration _fDurationSeconds.
+  // Passing _fStepDeltaTime <= 0.0f uses m_oConfig.m_fWarmupStepDeltaTime; _uMaxSteps == 0u uses m_oConfig.m_uMaxWarmupSteps.
+  [[nodiscard]] SWarmupPlan ComputeWarmupPlanForDuration(
+      float _fDurationSeconds,
+      float _fStepDeltaTime = 0.0f,
+      uint32_t _uMaxSteps = 0u) const noexcept;
 
   [[nodiscard]] const SPsyClockConfig& GetConfig() const noexcept
   {

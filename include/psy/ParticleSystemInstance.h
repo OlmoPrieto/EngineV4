@@ -44,6 +44,7 @@ struct SParticleSetRuntimeState
   float m_fSetAge = 0.0f;
   float m_fDelayElapsed = 0.0f;
   float m_fSpawnAccumulator = 0.0f;
+  float m_fLocationEventAccumulator = 0.0f;
 
   uint32_t m_uSetLoopCount = 0u;
   uint32_t m_uPendingManualBurstCount = 0u;
@@ -55,6 +56,7 @@ struct SParticleSetRuntimeState
   bool m_bEmitting = false;
   bool m_bDurationExpired = false;
   bool m_bInitialBurstFired = false;
+  bool m_bHasActiveBounds = false;
 };
 
 static_assert(std::is_nothrow_move_constructible_v<SParticleSetRuntimeState>,
@@ -69,12 +71,17 @@ struct SParticleTickStats
   uint32_t m_uWarmupStepsExecuted = 0u;
   uint32_t m_uTotalSpawned = 0u;
   uint32_t m_uTotalExpired = 0u;
+  uint32_t m_uBirthEventsWritten = 0u;
   uint32_t m_uDeathEventsWritten = 0u;
+  uint32_t m_uLocationEventsWritten = 0u;
+  uint32_t m_uEventsConsumed = 0u;
+  uint32_t m_uEventSpawns = 0u;
   uint32_t m_uTotalAlive = 0u;
   uint32_t m_uTotalOccupied = 0u;
   uint32_t m_uDroppedFixedSteps = 0u;
   bool m_bDtClamped = false;
   bool m_bFixedStepsClamped = false;
+  bool m_bSkippedByFrustumCull = false;
 };
 
 static_assert(std::is_trivially_copyable_v<SParticleTickStats>, "SParticleTickStats must be trivially copyable.");
@@ -189,10 +196,30 @@ public:
   void SwapEventBuffers() noexcept;
 
   // Executes a single deterministic simulation step of _fStepDt seconds (exposed for Warmup / Scrubbing / CJobSystem).
+  // When _bRunRenderPack is false, Step 7 updates bounds but skips ParticleRenderPackFn (used by Warmup / Scrubbing).
   void ExecuteSingleStep(
       float _fStepDt,
       const IDataProvider& _roDataProvider,
       SParticleTickStats* _pOutAccumStats = nullptr,
+      core::jobs::CJobSystem* _pJobSystem = nullptr,
+      bool _bRunRenderPack = true) noexcept;
+
+  // Deterministic fixed-step warmup (F6-04a): advances the simulation by _fDurationSeconds using
+  // fixed steps (_fStepDt, or the asset's configured warmupStepDeltaTime when <= 0.0f) without
+  // generating intermediate render packets, leaving particles active and bounds updated for frame 0.
+  SParticleTickStats ExecuteWarmup(
+      float _fDurationSeconds,
+      float _fStepDt = 0.0f,
+      const IDataProvider* _pDataProvider = nullptr,
+      core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
+
+  // Deterministic scrubbing entry point (prepared for F6-04b): resets playback & PRNGs to
+  // m_uInstanceSeed via Restart(true) and deterministically advances from t = 0 to
+  // _fTargetTimeSeconds in fixed steps without generating intermediate render packets.
+  SParticleTickStats ScrubToTime(
+      float _fTargetTimeSeconds,
+      float _fStepDt = 0.0f,
+      const IDataProvider* _pDataProvider = nullptr,
       core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
 
   // Enqueues an extra manual burst of _uCount particles on _uSetIndex to fire on the next Step 2 emission pass.
@@ -226,6 +253,39 @@ public:
   [[nodiscard]] const core::math::AABB& GetWorldBounds() const noexcept
   {
     return m_oWorldBounds;
+  }
+
+  // True when bounds represent FixedBounds or DynamicBounds with >= 1 active visible particle.
+  // Even when false (activeCount == 0 in DynamicBounds), GetWorldBounds() remains finite (no FLT_MAX/NaN).
+  [[nodiscard]] bool HasActiveBounds() const noexcept
+  {
+    return m_bHasActiveBounds;
+  }
+
+  // Frustum culling state & policy queries (updated by CPsyFrustumCuller in PsyCulling.h).
+  [[nodiscard]] bool IsFrustumCulled() const noexcept
+  {
+    return m_bFrustumCulled;
+  }
+
+  void SetFrustumCulled(bool _bCulled) noexcept
+  {
+    m_bFrustumCulled = _bCulled;
+  }
+
+  [[nodiscard]] ECullPolicy GetEffectiveCullPolicy() const noexcept
+  {
+    return (m_pAsset != nullptr) ? m_pAsset->GetConfig().m_eCullPolicy : ECullPolicy::SkipRenderOnly;
+  }
+
+  [[nodiscard]] bool ShouldSimulate() const noexcept
+  {
+    return !(m_bFrustumCulled && (GetEffectiveCullPolicy() == ECullPolicy::PauseSimulation));
+  }
+
+  [[nodiscard]] bool ShouldRender() const noexcept
+  {
+    return !(m_bFrustumCulled && (GetEffectiveCullPolicy() != ECullPolicy::AlwaysSimulateAndRender));
   }
 
   // Lifecycle & state queries.
@@ -339,12 +399,21 @@ private:
       uint32_t _uSetIndex,
       float _fStepDt,
       const IDataProvider& _roDataProvider,
-      SParticleTickStats& _roStats) noexcept;
+      SParticleTickStats& _roStats,
+      bool _bRunRenderPack = true) noexcept;
   void RunSetInitializers(
       uint32_t _uSetIndex,
       const SActiveSpans& _roNewbornSpans,
       float _fStepDt,
       const IDataProvider& _roDataProvider) noexcept;
+  void EmitSetBirthEvents(
+      uint32_t _uSetIndex,
+      const SActiveSpans& _roNewbornSpans,
+      SParticleTickStats& _roStats) noexcept;
+  void EmitSetLocationEvents(
+      uint32_t _uSetIndex,
+      float _fStepDt,
+      SParticleTickStats& _roStats) noexcept;
   void RunSetAgingAndDeathPass(
       uint32_t _uSetIndex,
       uint32_t _uFirstNewbornParticleId,
@@ -355,7 +424,7 @@ private:
       float _fStepDt,
       const IDataProvider& _roDataProvider) noexcept;
   void RunSetSemiImplicitEuler(uint32_t _uSetIndex, float _fStepDt) noexcept;
-  void RunSetBoundsAndRenderPack(uint32_t _uSetIndex) noexcept;
+  void RunSetBoundsAndRenderPack(uint32_t _uSetIndex, bool _bRunRenderPack = true) noexcept;
   void RecomputeSystemWorldBounds() noexcept;
   void SyncBuiltInUniformChannels(uint32_t _uSetIndex, float _fStepDt) noexcept;
 
@@ -384,6 +453,8 @@ private:
   bool m_bAutoDestroy = false;
   bool m_bWarmupPending = false;
   bool m_bHasPrevTransform = false;
+  bool m_bHasActiveBounds = false;
+  bool m_bFrustumCulled = false;
 };
 
 using ParticleSystemInstance = CParticleSystemInstance;

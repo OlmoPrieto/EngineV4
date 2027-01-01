@@ -16,8 +16,9 @@ enum class EParticleEventType : uint8_t
 {
   Death = 0u,     // Emitted in Tick Step 4 when a live particle expires.
   Location = 1u,  // Emitted periodically / by distance for trail & follower sub-emitters.
-  Collision = 2u, // Emitted upon ray/BVH contact (F6-05a).
-  Custom = 3u     // User / bytecode triggered event tagged with m_uCustomEventId.
+  Collision = 2u, // Emitted upon ray/BVH contact (F6-05a) or external collision injection.
+  Custom = 3u,    // User / bytecode triggered event tagged with m_uCustomEventId.
+  Birth = 4u      // Emitted in Tick Step 3 after Initializers complete on newborn particles.
 };
 
 // Behaviour when a single frame pushes more events than the preallocated per-buffer capacity.

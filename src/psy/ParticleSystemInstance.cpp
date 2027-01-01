@@ -4,6 +4,7 @@
 
 #include "core/math/Quat.h"
 #include "core/math/Vec4.h"
+#include "psy/PsyCulling.h"
 #include "psy/PsyModules.h"
 
 #include <cmath>
@@ -53,6 +54,8 @@ CParticleSystemInstance::CParticleSystemInstance(CParticleSystemInstance&& _roOt
   , m_bAutoDestroy(_roOther.m_bAutoDestroy)
   , m_bWarmupPending(_roOther.m_bWarmupPending)
   , m_bHasPrevTransform(_roOther.m_bHasPrevTransform)
+  , m_bHasActiveBounds(_roOther.m_bHasActiveBounds)
+  , m_bFrustumCulled(_roOther.m_bFrustumCulled)
 {
   const size_t uSetCount = m_vctSets.size();
   if (m_vctEventBufferPtrs.size() == uSetCount)
@@ -71,6 +74,8 @@ CParticleSystemInstance::CParticleSystemInstance(CParticleSystemInstance&& _roOt
   _roOther.m_bAutoDestroy = false;
   _roOther.m_bWarmupPending = false;
   _roOther.m_bHasPrevTransform = false;
+  _roOther.m_bHasActiveBounds = false;
+  _roOther.m_bFrustumCulled = false;
   _roOther.m_fSystemAge = 0.0f;
   _roOther.m_uSystemLoopCount = 0u;
   _roOther.m_uCompletedSteps = 0ULL;
@@ -107,6 +112,8 @@ CParticleSystemInstance& CParticleSystemInstance::operator=(CParticleSystemInsta
   m_bAutoDestroy = _roOther.m_bAutoDestroy;
   m_bWarmupPending = _roOther.m_bWarmupPending;
   m_bHasPrevTransform = _roOther.m_bHasPrevTransform;
+  m_bHasActiveBounds = _roOther.m_bHasActiveBounds;
+  m_bFrustumCulled = _roOther.m_bFrustumCulled;
 
   const size_t uSetCount = m_vctSets.size();
   if (m_vctEventBufferPtrs.size() == uSetCount)
@@ -125,6 +132,8 @@ CParticleSystemInstance& CParticleSystemInstance::operator=(CParticleSystemInsta
   _roOther.m_bAutoDestroy = false;
   _roOther.m_bWarmupPending = false;
   _roOther.m_bHasPrevTransform = false;
+  _roOther.m_bHasActiveBounds = false;
+  _roOther.m_bFrustumCulled = false;
   _roOther.m_fSystemAge = 0.0f;
   _roOther.m_uSystemLoopCount = 0u;
   _roOther.m_uCompletedSteps = 0ULL;
@@ -196,6 +205,7 @@ bool CParticleSystemInstance::Initialize(
     m_v3WorldVelocity = core::math::Vec3::Zero();
     m_bHasPrevTransform = false;
     m_bAutoDestroy = false;
+    m_bFrustumCulled = false;
     ResetRuntimeState(true);
     m_eState = EPlaybackState::Stopped;
     return true;
@@ -249,6 +259,7 @@ bool CParticleSystemInstance::Initialize(
   m_v3WorldVelocity = core::math::Vec3::Zero();
   m_bHasPrevTransform = false;
   m_bAutoDestroy = false;
+  m_bFrustumCulled = false;
   ResetRuntimeState(true);
   m_eState = EPlaybackState::Stopped;
   return true;
@@ -287,6 +298,8 @@ void CParticleSystemInstance::Shutdown() noexcept
   m_bAutoDestroy = false;
   m_bWarmupPending = false;
   m_bHasPrevTransform = false;
+  m_bHasActiveBounds = false;
+  m_bFrustumCulled = false;
 }
 
 bool CParticleSystemInstance::SyncWithAsset(
@@ -336,11 +349,13 @@ bool CParticleSystemInstance::SyncWithAsset(
     {
       roSet.m_oLocalBounds = pDesc->m_oFixedLocalBounds;
       roSet.m_oWorldBounds = pDesc->m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
+      roSet.m_bHasActiveBounds = true;
     }
     else
     {
       roSet.m_oLocalBounds = MakeOriginFallbackBounds(core::math::Vec3::Zero(), fPad);
       roSet.m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, fPad);
+      roSet.m_bHasActiveBounds = false;
     }
   }
   RecomputeSystemWorldBounds();
@@ -376,6 +391,7 @@ void CParticleSystemInstance::ResetForReuse(uint64_t _uNewSeed, bool _bAutoDestr
   m_m4CurrWorldTransform = core::math::Mat4::Identity();
   m_v3WorldVelocity = core::math::Vec3::Zero();
   m_bHasPrevTransform = false;
+  m_bFrustumCulled = false;
   m_oClock.Configure(m_pAsset->GetConfig().m_oClockConfig);
   ResetRuntimeState(true);
   m_eState = EPlaybackState::Stopped;
@@ -395,6 +411,7 @@ void CParticleSystemInstance::ResetForPool() noexcept
   m_m4CurrWorldTransform = core::math::Mat4::Identity();
   m_v3WorldVelocity = core::math::Vec3::Zero();
   m_bHasPrevTransform = false;
+  m_bFrustumCulled = false;
   ResetRuntimeState(false);
   m_eState = EPlaybackState::Stopped;
 }
@@ -431,6 +448,7 @@ void CParticleSystemInstance::ResetRuntimeState(bool _bResetRngToInitialSeed) no
     roSet.m_fSetAge = 0.0f;
     roSet.m_fDelayElapsed = 0.0f;
     roSet.m_fSpawnAccumulator = 0.0f;
+    roSet.m_fLocationEventAccumulator = 0.0f;
     roSet.m_uSetLoopCount = 0u;
     roSet.m_uPendingManualBurstCount = 0u;
     roSet.m_uLastPackedRenderCount = 0u;
@@ -443,11 +461,13 @@ void CParticleSystemInstance::ResetRuntimeState(bool _bResetRngToInitialSeed) no
     {
       roSet.m_oLocalBounds = pDesc->m_oFixedLocalBounds;
       roSet.m_oWorldBounds = pDesc->m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
+      roSet.m_bHasActiveBounds = true;
     }
     else
     {
       roSet.m_oLocalBounds = MakeOriginFallbackBounds(core::math::Vec3::Zero(), fPad);
       roSet.m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, fPad);
+      roSet.m_bHasActiveBounds = false;
     }
   }
 
@@ -487,6 +507,7 @@ void CParticleSystemInstance::Play() noexcept
       roSet.m_fSetAge = 0.0f;
       roSet.m_fDelayElapsed = 0.0f;
       roSet.m_fSpawnAccumulator = 0.0f;
+      roSet.m_fLocationEventAccumulator = 0.0f;
       roSet.m_uSetLoopCount = 0u;
       roSet.m_bDurationExpired = false;
       roSet.m_bInitialBurstFired = false;
@@ -599,6 +620,8 @@ void CParticleSystemInstance::KillSetImmediate(SParticleSetRuntimeState& _roSetS
   _roSetState.m_bEmitting = false;
   _roSetState.m_uPendingManualBurstCount = 0u;
   _roSetState.m_fSpawnAccumulator = 0.0f;
+  _roSetState.m_fLocationEventAccumulator = 0.0f;
+  _roSetState.m_bHasActiveBounds = false;
 }
 
 void CParticleSystemInstance::Restart(bool _bResetRngToInitialSeed) noexcept
@@ -643,15 +666,91 @@ void CParticleSystemInstance::ExecuteWarmupIfPending(
     {
       return;
     }
-    ExecuteSingleStep(oPlan.m_fStepDt, _roDataProvider, &_roStats, _pJobSystem);
+    ExecuteSingleStep(oPlan.m_fStepDt, _roDataProvider, &_roStats, _pJobSystem, false);
     ++_roStats.m_uWarmupStepsExecuted;
   }
 
   if ((oPlan.m_fRemainderDt > 0.0f) && (m_eState != EPlaybackState::Stopped))
   {
-    ExecuteSingleStep(oPlan.m_fRemainderDt, _roDataProvider, &_roStats, _pJobSystem);
+    ExecuteSingleStep(oPlan.m_fRemainderDt, _roDataProvider, &_roStats, _pJobSystem, false);
     ++_roStats.m_uWarmupStepsExecuted;
   }
+}
+
+SParticleTickStats CParticleSystemInstance::ExecuteWarmup(
+    float _fDurationSeconds,
+    float _fStepDt,
+    const IDataProvider* _pDataProvider,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
+{
+  SParticleTickStats oStats{};
+  if (m_pAsset == nullptr)
+  {
+    return oStats;
+  }
+
+  if (m_eState == EPlaybackState::Stopped)
+  {
+    Play();
+  }
+
+  m_bWarmupPending = false;
+
+  if ((m_eState != EPlaybackState::Playing) && (m_eState != EPlaybackState::Stopping))
+  {
+    oStats.m_uTotalAlive = GetTotalAliveParticles();
+    oStats.m_uTotalOccupied = GetTotalOccupiedParticles();
+    return oStats;
+  }
+
+  const IDataProvider& roProvider =
+      (_pDataProvider != nullptr) ? *_pDataProvider : CNullDataProvider::GetDefault();
+  const SWarmupPlan oPlan = m_oClock.ComputeWarmupPlanForDuration(_fDurationSeconds, _fStepDt, 0u);
+
+  for (uint32_t uStep = 0u; uStep < oPlan.m_uFullSteps; ++uStep)
+  {
+    if (m_eState == EPlaybackState::Stopped)
+    {
+      break;
+    }
+    ExecuteSingleStep(oPlan.m_fStepDt, roProvider, &oStats, _pJobSystem, false);
+    ++oStats.m_uWarmupStepsExecuted;
+  }
+
+  if ((oPlan.m_fRemainderDt > 0.0f) && (m_eState != EPlaybackState::Stopped))
+  {
+    ExecuteSingleStep(oPlan.m_fRemainderDt, roProvider, &oStats, _pJobSystem, false);
+    ++oStats.m_uWarmupStepsExecuted;
+  }
+
+  oStats.m_uTotalAlive = GetTotalAliveParticles();
+  oStats.m_uTotalOccupied = GetTotalOccupiedParticles();
+  return oStats;
+}
+
+SParticleTickStats CParticleSystemInstance::ScrubToTime(
+    float _fTargetTimeSeconds,
+    float _fStepDt,
+    const IDataProvider* _pDataProvider,
+    core::jobs::CJobSystem* _pJobSystem) noexcept
+{
+  SParticleTickStats oStats{};
+  if (m_pAsset == nullptr)
+  {
+    return oStats;
+  }
+
+  Restart(true);
+  m_bWarmupPending = false;
+
+  if (!std::isfinite(_fTargetTimeSeconds) || !(_fTargetTimeSeconds > 0.0f))
+  {
+    oStats.m_uTotalAlive = GetTotalAliveParticles();
+    oStats.m_uTotalOccupied = GetTotalOccupiedParticles();
+    return oStats;
+  }
+
+  return ExecuteWarmup(_fTargetTimeSeconds, _fStepDt, _pDataProvider, _pJobSystem);
 }
 
 SParticleTickStats CParticleSystemInstance::Tick(
@@ -665,6 +764,14 @@ SParticleTickStats CParticleSystemInstance::Tick(
       (m_eState == EPlaybackState::Stopped) ||
       (m_eState == EPlaybackState::Paused))
   {
+    oStats.m_uTotalAlive = GetTotalAliveParticles();
+    oStats.m_uTotalOccupied = GetTotalOccupiedParticles();
+    return oStats;
+  }
+
+  if (!ShouldSimulate())
+  {
+    oStats.m_bSkippedByFrustumCull = true;
     oStats.m_uTotalAlive = GetTotalAliveParticles();
     oStats.m_uTotalOccupied = GetTotalOccupiedParticles();
     return oStats;
@@ -710,7 +817,8 @@ void CParticleSystemInstance::ExecuteSingleStep(
     float _fStepDt,
     const IDataProvider& _roDataProvider,
     SParticleTickStats* _pOutAccumStats,
-    core::jobs::CJobSystem* _pJobSystem) noexcept
+    core::jobs::CJobSystem* _pJobSystem,
+    bool _bRunRenderPack) noexcept
 {
   if ((m_pAsset == nullptr) ||
       (m_eState == EPlaybackState::Stopped) ||
@@ -783,11 +891,11 @@ void CParticleSystemInstance::ExecuteSingleStep(
     _pJobSystem->ParallelFor(
         uClampedSets,
         1u,
-        [this, _fStepDt, &_roDataProvider, &aoSetStats](uint32_t _uBegin, uint32_t _uEnd) noexcept
+        [this, _fStepDt, &_roDataProvider, &aoSetStats, _bRunRenderPack](uint32_t _uBegin, uint32_t _uEnd) noexcept
         {
           for (uint32_t uSetIdx = _uBegin; uSetIdx < _uEnd; ++uSetIdx)
           {
-            TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, aoSetStats[uSetIdx]);
+            TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, aoSetStats[uSetIdx], _bRunRenderPack);
           }
         });
 
@@ -795,14 +903,18 @@ void CParticleSystemInstance::ExecuteSingleStep(
     {
       roStats.m_uTotalSpawned += aoSetStats[uSetIdx].m_uTotalSpawned;
       roStats.m_uTotalExpired += aoSetStats[uSetIdx].m_uTotalExpired;
+      roStats.m_uBirthEventsWritten += aoSetStats[uSetIdx].m_uBirthEventsWritten;
       roStats.m_uDeathEventsWritten += aoSetStats[uSetIdx].m_uDeathEventsWritten;
+      roStats.m_uLocationEventsWritten += aoSetStats[uSetIdx].m_uLocationEventsWritten;
+      roStats.m_uEventsConsumed += aoSetStats[uSetIdx].m_uEventsConsumed;
+      roStats.m_uEventSpawns += aoSetStats[uSetIdx].m_uEventSpawns;
     }
   }
   else
   {
     for (uint32_t uSetIdx = 0u; uSetIdx < uSetCount; ++uSetIdx)
     {
-      TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, roStats);
+      TickSetSingleStep(uSetIdx, _fStepDt, _roDataProvider, roStats, _bRunRenderPack);
     }
   }
 
@@ -839,7 +951,8 @@ void CParticleSystemInstance::TickSetSingleStep(
     uint32_t _uSetIndex,
     float _fStepDt,
     const IDataProvider& _roDataProvider,
-    SParticleTickStats& _roStats) noexcept
+    SParticleTickStats& _roStats,
+    bool _bRunRenderPack) noexcept
 {
   SParticleSetRuntimeState& roSet = m_vctSets[_uSetIndex];
   const SParticleSetAssetDesc& roDesc = *m_pAsset->GetSet(_uSetIndex);
@@ -925,6 +1038,10 @@ void CParticleSystemInstance::TickSetSingleStep(
           oRes.m_oSpawnedSpans,
           pState->m_fStepDt,
           *pState->m_pProvider);
+      pState->m_pInstance->EmitSetBirthEvents(
+          pState->m_uSetIndex,
+          oRes.m_oSpawnedSpans,
+          *pState->m_pStats);
     }
     return oRes;
   };
@@ -948,7 +1065,10 @@ void CParticleSystemInstance::TickSetSingleStep(
       EmitBatchNow,
       &oImmediateState,
       &roSet.m_oBurstState,
-      roSet.m_uSetLoopCount};
+      roSet.m_uSetLoopCount,
+      m_pAsset,
+      0u,
+      0u};
 
   const bool bCanEmit =
       (m_eState == EPlaybackState::Playing) && roSet.m_bEmitting && !roSet.m_bDurationExpired && !bDelayActive;
@@ -1000,7 +1120,11 @@ void CParticleSystemInstance::TickSetSingleStep(
         }
         if (uMatchingEvents > 0u)
         {
-          oEmitCtx.RequestSpawn(uMatchingEvents * static_cast<uint32_t>(roDesc.m_uSpawnPerReadEvent));
+          const uint32_t uLegacySpawns =
+              uMatchingEvents * static_cast<uint32_t>(roDesc.m_uSpawnPerReadEvent);
+          oEmitCtx.m_uEventsConsumed += uMatchingEvents;
+          oEmitCtx.m_uEventSpawns += uLegacySpawns;
+          oEmitCtx.RequestSpawn(uLegacySpawns);
         }
       }
     }
@@ -1027,8 +1151,12 @@ void CParticleSystemInstance::TickSetSingleStep(
     if (oSpawnRes.m_uSpawnedCount > 0u)
     {
       RunSetInitializers(_uSetIndex, oSpawnRes.m_oSpawnedSpans, _fStepDt, _roDataProvider);
+      EmitSetBirthEvents(_uSetIndex, oSpawnRes.m_oSpawnedSpans, _roStats);
     }
   }
+
+  _roStats.m_uEventsConsumed += oEmitCtx.m_uEventsConsumed;
+  _roStats.m_uEventSpawns += oEmitCtx.m_uEventSpawns;
 
   // Step 4: Aging & Death Pass (with Death Event emission before slot overwrite).
   RunSetAgingAndDeathPass(_uSetIndex, uFirstNewbornParticleId, _fStepDt, _roStats);
@@ -1039,8 +1167,11 @@ void CParticleSystemInstance::TickSetSingleStep(
   // Step 6: Semi-implicit Euler integration.
   RunSetSemiImplicitEuler(_uSetIndex, _fStepDt);
 
+  // Periodic Location Event generation (writes exclusively to this set's writeBuffer).
+  EmitSetLocationEvents(_uSetIndex, _fStepDt, _roStats);
+
   // Step 7: Bounds update & RHI-decoupled render packing.
-  RunSetBoundsAndRenderPack(_uSetIndex);
+  RunSetBoundsAndRenderPack(_uSetIndex, _bRunRenderPack);
 }
 
 void CParticleSystemInstance::RunSetInitializers(
@@ -1075,12 +1206,176 @@ void CParticleSystemInstance::RunSetInitializers(
       _uSetIndex,
       roDesc.m_uSimChunkSize,
       m_pAsset->ResolveSetSimulationSpace(_uSetIndex),
-      m_pAsset};
+      m_pAsset,
+      &roSet.m_oEvents};
 
   (void)ExecuteModulePipeline(
       roDesc.m_vctInitializers.data(),
       static_cast<uint32_t>(roDesc.m_vctInitializers.size()),
       oCtx);
+}
+
+void CParticleSystemInstance::EmitSetBirthEvents(
+    uint32_t _uSetIndex,
+    const SActiveSpans& _roNewbornSpans,
+    SParticleTickStats& _roStats) noexcept
+{
+  const SParticleSetAssetDesc& roDesc = *m_pAsset->GetSet(_uSetIndex);
+  if (!roDesc.m_bEmitBirthEvents || _roNewbornSpans.IsEmpty())
+  {
+    return;
+  }
+
+  SParticleSetRuntimeState& roSet = m_vctSets[_uSetIndex];
+  if (roSet.m_oEvents.GetCapacity() == 0u)
+  {
+    return;
+  }
+
+  const CChannelStore& roStore = roSet.m_oStorage.GetStore();
+  const uint32_t* pParticleId = roStore.GetUInt(EBuiltInChannel::ParticleId);
+  const uint32_t* pRibbonId = roStore.GetUInt(EBuiltInChannel::RibbonId);
+  const uint32_t* pFlags = roStore.GetUInt(EBuiltInChannel::Flags);
+  const float* pPosX = roStore.GetFloat(EBuiltInChannel::PosX);
+  const float* pPosY = roStore.GetFloat(EBuiltInChannel::PosY);
+  const float* pPosZ = roStore.GetFloat(EBuiltInChannel::PosZ);
+  const float* pVelX = roStore.GetFloat(EBuiltInChannel::VelX);
+  const float* pVelY = roStore.GetFloat(EBuiltInChannel::VelY);
+  const float* pVelZ = roStore.GetFloat(EBuiltInChannel::VelZ);
+  const float* pColorR = roStore.GetFloat(EBuiltInChannel::ColorR);
+  const float* pColorG = roStore.GetFloat(EBuiltInChannel::ColorG);
+  const float* pColorB = roStore.GetFloat(EBuiltInChannel::ColorB);
+  const float* pColorA = roStore.GetFloat(EBuiltInChannel::ColorA);
+
+  for (uint32_t uSpan = 0u; uSpan < _roNewbornSpans.m_uSpanCount; ++uSpan)
+  {
+    const SSpanRange& roSpan = _roNewbornSpans.m_aoSpans[uSpan];
+    for (uint32_t uLocal = 0u; uLocal < roSpan.m_uCount; ++uLocal)
+    {
+      const uint32_t uSlot = roSpan.m_uOffset + uLocal;
+      if ((pFlags != nullptr) && ((pFlags[uSlot] & kParticleFlagHiddenDead) != 0u))
+      {
+        continue;
+      }
+
+      SParticleEvent oEv{};
+      oEv.m_uParticleId = (pParticleId != nullptr) ? pParticleId[uSlot] : kInvalidParticleId;
+      oEv.m_uRibbonId = (pRibbonId != nullptr) ? pRibbonId[uSlot] : kDefaultRibbonId;
+      oEv.m_uSourceSetIndex = static_cast<uint16_t>(_uSetIndex);
+      oEv.m_eType = EParticleEventType::Birth;
+      oEv.m_uCustomEventId = 0u;
+      oEv.m_v3Position = core::math::Vec3(
+          (pPosX != nullptr) ? pPosX[uSlot] : 0.0f,
+          (pPosY != nullptr) ? pPosY[uSlot] : 0.0f,
+          (pPosZ != nullptr) ? pPosZ[uSlot] : 0.0f);
+      oEv.m_v3Velocity = core::math::Vec3(
+          (pVelX != nullptr) ? pVelX[uSlot] : 0.0f,
+          (pVelY != nullptr) ? pVelY[uSlot] : 0.0f,
+          (pVelZ != nullptr) ? pVelZ[uSlot] : 0.0f);
+      oEv.m_v3Normal = core::math::Vec3::Up();
+      oEv.m_v4Color = core::math::Vec4(
+          (pColorR != nullptr) ? pColorR[uSlot] : 1.0f,
+          (pColorG != nullptr) ? pColorG[uSlot] : 1.0f,
+          (pColorB != nullptr) ? pColorB[uSlot] : 1.0f,
+          (pColorA != nullptr) ? pColorA[uSlot] : 1.0f);
+
+      if (roSet.m_oEvents.Push(oEv))
+      {
+        ++_roStats.m_uBirthEventsWritten;
+      }
+    }
+  }
+}
+
+void CParticleSystemInstance::EmitSetLocationEvents(
+    uint32_t _uSetIndex,
+    float _fStepDt,
+    SParticleTickStats& _roStats) noexcept
+{
+  const SParticleSetAssetDesc& roDesc = *m_pAsset->GetSet(_uSetIndex);
+  if (!roDesc.m_bEmitLocationEvents || (roDesc.m_uMaxLocationEventsPerStep == 0u))
+  {
+    return;
+  }
+
+  SParticleSetRuntimeState& roSet = m_vctSets[_uSetIndex];
+  if ((roSet.m_oStorage.AliveCount() == 0u) || (roSet.m_oEvents.GetCapacity() == 0u))
+  {
+    return;
+  }
+
+  if (std::isfinite(roDesc.m_fLocationEventInterval) && (roDesc.m_fLocationEventInterval > 0.0f))
+  {
+    roSet.m_fLocationEventAccumulator += _fStepDt;
+    if (roSet.m_fLocationEventAccumulator < roDesc.m_fLocationEventInterval)
+    {
+      return;
+    }
+    roSet.m_fLocationEventAccumulator =
+        std::fmod(roSet.m_fLocationEventAccumulator, roDesc.m_fLocationEventInterval);
+  }
+
+  const CChannelStore& roStore = roSet.m_oStorage.GetStore();
+  const uint32_t* pParticleId = roStore.GetUInt(EBuiltInChannel::ParticleId);
+  const uint32_t* pRibbonId = roStore.GetUInt(EBuiltInChannel::RibbonId);
+  const uint32_t* pFlags = roStore.GetUInt(EBuiltInChannel::Flags);
+  const float* pPosX = roStore.GetFloat(EBuiltInChannel::PosX);
+  const float* pPosY = roStore.GetFloat(EBuiltInChannel::PosY);
+  const float* pPosZ = roStore.GetFloat(EBuiltInChannel::PosZ);
+  const float* pVelX = roStore.GetFloat(EBuiltInChannel::VelX);
+  const float* pVelY = roStore.GetFloat(EBuiltInChannel::VelY);
+  const float* pVelZ = roStore.GetFloat(EBuiltInChannel::VelZ);
+  const float* pColorR = roStore.GetFloat(EBuiltInChannel::ColorR);
+  const float* pColorG = roStore.GetFloat(EBuiltInChannel::ColorG);
+  const float* pColorB = roStore.GetFloat(EBuiltInChannel::ColorB);
+  const float* pColorA = roStore.GetFloat(EBuiltInChannel::ColorA);
+
+  uint32_t uEmitted = 0u;
+  const SActiveSpans oSpans = roSet.m_oStorage.GetActiveSpans();
+  for (uint32_t uSpan = 0u; uSpan < oSpans.m_uSpanCount; ++uSpan)
+  {
+    const SSpanRange& roSpan = oSpans.m_aoSpans[uSpan];
+    for (uint32_t uLocal = 0u; uLocal < roSpan.m_uCount; ++uLocal)
+    {
+      if (uEmitted >= roDesc.m_uMaxLocationEventsPerStep)
+      {
+        return;
+      }
+
+      const uint32_t uSlot = roSpan.m_uOffset + uLocal;
+      if ((pFlags != nullptr) && ((pFlags[uSlot] & kParticleFlagHiddenDead) != 0u))
+      {
+        continue;
+      }
+
+      SParticleEvent oEv{};
+      oEv.m_uParticleId = (pParticleId != nullptr) ? pParticleId[uSlot] : kInvalidParticleId;
+      oEv.m_uRibbonId = (pRibbonId != nullptr) ? pRibbonId[uSlot] : kDefaultRibbonId;
+      oEv.m_uSourceSetIndex = static_cast<uint16_t>(_uSetIndex);
+      oEv.m_eType = EParticleEventType::Location;
+      oEv.m_uCustomEventId = 0u;
+      oEv.m_v3Position = core::math::Vec3(
+          (pPosX != nullptr) ? pPosX[uSlot] : 0.0f,
+          (pPosY != nullptr) ? pPosY[uSlot] : 0.0f,
+          (pPosZ != nullptr) ? pPosZ[uSlot] : 0.0f);
+      oEv.m_v3Velocity = core::math::Vec3(
+          (pVelX != nullptr) ? pVelX[uSlot] : 0.0f,
+          (pVelY != nullptr) ? pVelY[uSlot] : 0.0f,
+          (pVelZ != nullptr) ? pVelZ[uSlot] : 0.0f);
+      oEv.m_v3Normal = core::math::Vec3::Up();
+      oEv.m_v4Color = core::math::Vec4(
+          (pColorR != nullptr) ? pColorR[uSlot] : 1.0f,
+          (pColorG != nullptr) ? pColorG[uSlot] : 1.0f,
+          (pColorB != nullptr) ? pColorB[uSlot] : 1.0f,
+          (pColorA != nullptr) ? pColorA[uSlot] : 1.0f);
+
+      if (roSet.m_oEvents.Push(oEv))
+      {
+        ++uEmitted;
+        ++_roStats.m_uLocationEventsWritten;
+      }
+    }
+  }
 }
 
 void CParticleSystemInstance::RunSetAgingAndDeathPass(
@@ -1300,7 +1595,8 @@ void CParticleSystemInstance::RunSetUpdaters(
       _uSetIndex,
       roDesc.m_uSimChunkSize,
       m_pAsset->ResolveSetSimulationSpace(_uSetIndex),
-      m_pAsset};
+      m_pAsset,
+      &roSet.m_oEvents};
 
   (void)ExecuteModulePipeline(
       roDesc.m_vctUpdaters.data(),
@@ -1428,114 +1724,29 @@ void CParticleSystemInstance::RunSetSemiImplicitEuler(
   }
 }
 
-void CParticleSystemInstance::RunSetBoundsAndRenderPack(uint32_t _uSetIndex) noexcept
+void CParticleSystemInstance::RunSetBoundsAndRenderPack(
+    uint32_t _uSetIndex,
+    bool _bRunRenderPack) noexcept
 {
   SParticleSetRuntimeState& roSet = m_vctSets[_uSetIndex];
   const SParticleSetAssetDesc& roDesc = *m_pAsset->GetSet(_uSetIndex);
   const ESimulationSpace eSpace = m_pAsset->ResolveSetSimulationSpace(_uSetIndex);
 
-  const core::math::Vec3 v3Origin = m_m4CurrWorldTransform.TransformPoint(core::math::Vec3::Zero());
+  const SPsyBoundsResult oBoundsRes = ComputeParticleSetBounds(
+      roSet.m_oStorage,
+      roDesc.m_eBoundsMode,
+      eSpace,
+      roDesc.m_oFixedLocalBounds,
+      roDesc.m_fBoundsPadding,
+      m_m4CurrWorldTransform);
 
-  if (roDesc.m_eBoundsMode == EBoundsMode::Fixed)
+  roSet.m_oLocalBounds = oBoundsRes.m_oLocalBounds;
+  roSet.m_oWorldBounds = oBoundsRes.m_oWorldBounds;
+  roSet.m_bHasActiveBounds = oBoundsRes.m_bHasActiveParticles;
+
+  if (!_bRunRenderPack)
   {
-    roSet.m_oLocalBounds = roDesc.m_oFixedLocalBounds;
-    roSet.m_oWorldBounds = roDesc.m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
-  }
-  else
-  {
-    const CChannelStore& roStore = roSet.m_oStorage.GetStore();
-    const float* pPosX = roStore.GetFloat(EBuiltInChannel::PosX);
-    const float* pPosY = roStore.GetFloat(EBuiltInChannel::PosY);
-    const float* pPosZ = roStore.GetFloat(EBuiltInChannel::PosZ);
-    const float* pSizeX = roStore.GetFloat(EBuiltInChannel::SizeX);
-    const float* pSizeY = roStore.GetFloat(EBuiltInChannel::SizeY);
-    const float* pSizeZ = roStore.GetFloat(EBuiltInChannel::SizeZ);
-    const uint32_t* pFlags = roStore.GetUInt(EBuiltInChannel::Flags);
-
-    core::math::AABB oBounds = core::math::AABB::Empty();
-    bool bHasAnyFinitePoint = false;
-
-    if ((roSet.m_oStorage.AliveCount() > 0u) &&
-        ((pPosX != nullptr) || (pPosY != nullptr) || (pPosZ != nullptr)))
-    {
-      const SActiveSpans oSpans = roSet.m_oStorage.GetActiveSpans();
-      for (uint32_t uSpan = 0u; uSpan < oSpans.m_uSpanCount; ++uSpan)
-      {
-        const SSpanRange& roSpan = oSpans.m_aoSpans[uSpan];
-        for (uint32_t uLocal = 0u; uLocal < roSpan.m_uCount; ++uLocal)
-        {
-          const uint32_t uSlot = roSpan.m_uOffset + uLocal;
-          if ((pFlags != nullptr) && ((pFlags[uSlot] & kParticleFlagHiddenDead) != 0u))
-          {
-            continue;
-          }
-
-          const core::math::Vec3 v3Pos(
-              (pPosX != nullptr) ? pPosX[uSlot] : 0.0f,
-              (pPosY != nullptr) ? pPosY[uSlot] : 0.0f,
-              (pPosZ != nullptr) ? pPosZ[uSlot] : 0.0f);
-          if (!IsFiniteVec3(v3Pos))
-          {
-            continue;
-          }
-
-          float fHalfX = (pSizeX != nullptr) ? std::fabs(pSizeX[uSlot]) * 0.5f : 0.0f;
-          float fHalfY = (pSizeY != nullptr) ? std::fabs(pSizeY[uSlot]) * 0.5f : 0.0f;
-          float fHalfZ = (pSizeZ != nullptr) ? std::fabs(pSizeZ[uSlot]) * 0.5f : 0.0f;
-          if (!std::isfinite(fHalfX))
-          {
-            fHalfX = 0.0f;
-          }
-          if (!std::isfinite(fHalfY))
-          {
-            fHalfY = 0.0f;
-          }
-          if (!std::isfinite(fHalfZ))
-          {
-            fHalfZ = 0.0f;
-          }
-
-          const core::math::Vec3 v3Half(fHalfX, fHalfY, fHalfZ);
-          oBounds.Expand(v3Pos - v3Half);
-          oBounds.Expand(v3Pos + v3Half);
-          bHasAnyFinitePoint = true;
-        }
-      }
-    }
-
-    if (!bHasAnyFinitePoint)
-    {
-      roSet.m_oLocalBounds = MakeOriginFallbackBounds(core::math::Vec3::Zero(), roDesc.m_fBoundsPadding);
-      roSet.m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, roDesc.m_fBoundsPadding);
-    }
-    else
-    {
-      if (roDesc.m_fBoundsPadding > 0.0f)
-      {
-        const core::math::Vec3 v3Pad(roDesc.m_fBoundsPadding);
-        oBounds.m_v3Min = oBounds.m_v3Min - v3Pad;
-        oBounds.m_v3Max = oBounds.m_v3Max + v3Pad;
-      }
-
-      if (eSpace == ESimulationSpace::Local)
-      {
-        roSet.m_oLocalBounds = oBounds;
-        roSet.m_oWorldBounds = oBounds.Transform(m_m4CurrWorldTransform);
-      }
-      else
-      {
-        roSet.m_oWorldBounds = oBounds;
-        core::math::Mat4 m4InvWorld{};
-        if (m_m4CurrWorldTransform.TryInverse(m4InvWorld))
-        {
-          roSet.m_oLocalBounds = oBounds.Transform(m4InvWorld);
-        }
-        else
-        {
-          roSet.m_oLocalBounds = oBounds;
-        }
-      }
-    }
+    return;
   }
 
   roSet.m_uLastPackedRenderCount = 0u;
@@ -1570,35 +1781,64 @@ void CParticleSystemInstance::RecomputeSystemWorldBounds() noexcept
   if (m_pAsset == nullptr)
   {
     m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, 0.0f);
+    m_bHasActiveBounds = false;
     return;
   }
 
-  if (m_pAsset->GetConfig().m_eBoundsMode == EBoundsMode::Fixed)
+  const SParticleSystemConfig& roSysCfg = m_pAsset->GetConfig();
+  if (roSysCfg.m_eBoundsMode == EBoundsMode::Fixed)
   {
-    m_oWorldBounds = m_pAsset->GetConfig().m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
+    const core::math::AABB oWorld = roSysCfg.m_oFixedLocalBounds.Transform(m_m4CurrWorldTransform);
+    m_oWorldBounds =
+        (oWorld.IsValid() && IsFiniteVec3(oWorld.m_v3Min) && IsFiniteVec3(oWorld.m_v3Max))
+            ? oWorld
+            : MakeOriginFallbackBounds(v3Origin, 0.0f);
+    m_bHasActiveBounds = true;
     return;
   }
+
+  const float fSysPad =
+      (std::isfinite(roSysCfg.m_fDynamicBoundsPadding) && (roSysCfg.m_fDynamicBoundsPadding > 0.0f))
+          ? roSysCfg.m_fDynamicBoundsPadding
+          : 0.0f;
 
   if (m_vctSets.empty())
   {
-    m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, 0.0f);
+    m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, fSysPad);
+    m_bHasActiveBounds = false;
     return;
   }
 
   core::math::AABB oMerged = core::math::AABB::Empty();
-  bool bAnyValid = false;
+  bool bAnyActive = false;
   for (const SParticleSetRuntimeState& roSet : m_vctSets)
   {
-    if (roSet.m_oWorldBounds.IsValid() &&
+    if (roSet.m_bHasActiveBounds &&
+        roSet.m_oWorldBounds.IsValid() &&
         IsFiniteVec3(roSet.m_oWorldBounds.m_v3Min) &&
         IsFiniteVec3(roSet.m_oWorldBounds.m_v3Max))
     {
       oMerged.Expand(roSet.m_oWorldBounds);
-      bAnyValid = true;
+      bAnyActive = true;
     }
   }
 
-  m_oWorldBounds = bAnyValid ? oMerged : MakeOriginFallbackBounds(v3Origin, 0.0f);
+  if (bAnyActive)
+  {
+    if (fSysPad > 0.0f)
+    {
+      const core::math::Vec3 v3Pad(fSysPad, fSysPad, fSysPad);
+      oMerged.m_v3Min = oMerged.m_v3Min - v3Pad;
+      oMerged.m_v3Max = oMerged.m_v3Max + v3Pad;
+    }
+    m_oWorldBounds = oMerged;
+    m_bHasActiveBounds = true;
+  }
+  else
+  {
+    m_oWorldBounds = MakeOriginFallbackBounds(v3Origin, fSysPad);
+    m_bHasActiveBounds = false;
+  }
 }
 
 bool CParticleSystemInstance::TriggerBurst(uint32_t _uSetIndex, uint32_t _uCount) noexcept
@@ -1640,6 +1880,11 @@ void CParticleSystemInstance::SetWorldTransform(
     m_m4CurrWorldTransform = _rm4WorldTransform;
     m_v3WorldVelocity = core::math::Vec3::Zero();
     m_bHasPrevTransform = true;
+    if ((m_pAsset != nullptr) &&
+        ((m_pAsset->GetConfig().m_eBoundsMode == EBoundsMode::Fixed) || !m_bHasActiveBounds))
+    {
+      RecomputeSystemWorldBounds();
+    }
     return;
   }
 
@@ -1654,6 +1899,12 @@ void CParticleSystemInstance::SetWorldTransform(
   else
   {
     m_v3WorldVelocity = core::math::Vec3::Zero();
+  }
+
+  if ((m_pAsset != nullptr) &&
+      ((m_pAsset->GetConfig().m_eBoundsMode == EBoundsMode::Fixed) || !m_bHasActiveBounds))
+  {
+    RecomputeSystemWorldBounds();
   }
 }
 

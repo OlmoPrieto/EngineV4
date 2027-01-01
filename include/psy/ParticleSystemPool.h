@@ -29,6 +29,7 @@ struct SParticleSpawnParams
 struct SPoolTickStats
 {
   uint32_t m_uInstancesTicked = 0u;
+  uint32_t m_uInstancesSkippedByCull = 0u;
   uint32_t m_uInstancesAutoDestroyed = 0u;
   uint32_t m_uTotalAliveParticles = 0u;
   uint32_t m_uTotalStepsExecuted = 0u;
@@ -90,10 +91,12 @@ public:
   // Releases all currently active instances back to the dormant pool (advancing all active handle generations).
   void ClearActive() noexcept;
 
-  // Ticks all active instances densely and recycles any instance with ShouldAutoDestroy() == true (0 allocations).
+  // Ticks all active instances densely (respecting per-instance ECullPolicy) and recycles
+  // any instance with ShouldAutoDestroy() == true (0 heap allocations).
   SPoolTickStats TickAll(
       const SPsyFrameTime& _roFrameTime,
-      const IDataProvider* _pDataProvider = nullptr) noexcept;
+      const IDataProvider* _pDataProvider = nullptr,
+      core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;
 
   [[nodiscard]] bool IsValid(ParticleSystemInstanceHandle _hInstance) const noexcept
   {

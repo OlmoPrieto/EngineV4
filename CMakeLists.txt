@@ -228,6 +228,7 @@ add_library(engine_core STATIC
   src/psy/ParticleSystemPool.cpp
   src/psy/Pcg32.cpp
   src/psy/PsyClock.cpp
+  src/psy/PsyCulling.cpp
   src/psy/PsyCutout.cpp
   src/psy/PsyEmitter.cpp
   src/psy/PsyExpression.cpp
@@ -238,6 +239,7 @@ add_library(engine_core STATIC
   src/psy/PsyModules.cpp
   src/psy/PsyRenderTypes.cpp
   src/psy/PsySamplers.cpp
+  src/psy/PsySubEmitter.cpp
   src/psy/VfxBlackboard.cpp
   src/render/FrustumCuller.cpp
   src/render/SkinningSystem.cpp
@@ -455,6 +457,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_psy_samplers     F6_02b_PsySamplers_tests     tests/psy/PsySamplersTests.cpp)
   engine_add_test(test_psy_expression   F6_02c_PsyExpression_tests   tests/psy/PsyExpressionTests.cpp)
   engine_add_test(test_psy_render       F6_03a_PsyRender_tests       tests/psy/PsyRenderTests.cpp)
+  engine_add_test(test_psy_subemitter_culling F6_04a_PsySubEmitterCulling_tests tests/psy/PsySubEmitterCullingTests.cpp)
 
   # Render & Editor headless tests (linked against shared engine_headless_render)
   engine_add_test(test_render_ring            render_ring_tests            tests/render/test_ring.cpp)

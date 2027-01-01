@@ -35,6 +35,11 @@ using ParticleSystemInstanceHandle = scene::ParticleEmitterHandle;
 inline constexpr uint32_t kPsySchemaVersion = 1u;
 inline constexpr uint32_t kMaxParticleSetsPerSystem = 32u;
 inline constexpr uint32_t kMaxBurstsPerEmitter = 8u;
+inline constexpr uint32_t kDefaultMaxSubEmitterDepth = 4u;
+inline constexpr uint32_t kMaxSubEmitterDepth = 8u;
+inline constexpr uint32_t kDefaultMaxEventsPerStep = 64u;
+inline constexpr uint32_t kDefaultMaxEventSpawnsPerStep = 256u;
+inline constexpr uint32_t kDefaultMaxLocationEventsPerStep = 64u;
 inline constexpr uint16_t kInvalidSetIndex = 0xFFFFu;
 inline constexpr uint16_t kInvalidModuleIndex = 0xFFFFu;
 
@@ -179,6 +184,46 @@ enum class EBoundsMode : uint8_t
   Fixed = 1u    // Uses pre-authored local AABB transformed to world space at O(1) cost.
 };
 
+// Explicit frustum-culling behaviour when a system's world AABB lies outside the camera frustum (F6-04a).
+enum class ECullPolicy : uint8_t
+{
+  // Skip render submission only; continue simulating normally every frame.
+  SkipRenderOnly = 0u,
+
+  // Skip render submission AND pause simulation ticks while culled; resumes automatically when visible.
+  PauseSimulation = 1u,
+
+  // Always simulate and render regardless of frustum visibility (e.g. global weather / UI VFX).
+  AlwaysSimulateAndRender = 2u
+};
+
+// Cold-path declarative event handler / sub-emitter entry authored in .psy JSON ("eventHandlers" / "subEmitters").
+// Compiled into 16B-aligned POD SPsyEventHandlerDesc inside CParticleSystemAsset::m_vctCompiledPayloads.
+struct SPsyEventHandlerAuthoringDesc
+{
+  std::string m_sSourceSetName;
+  uint16_t m_uSourceSetIndex = kInvalidSetIndex;
+  EParticleEventType m_eEventType = EParticleEventType::Death;
+  uint8_t m_uCustomEventId = 0u;
+  bool m_bMatchAnyCustomId = false;
+
+  uint32_t m_uSpawnCountMin = 1u;
+  uint32_t m_uSpawnCountMax = 1u;
+  float m_fSpawnProbability = 1.0f;
+
+  bool m_bInheritPosition = true;
+  float m_fInheritVelocityFactor = 0.0f;
+  bool m_bInheritColor = false;
+  bool m_bInheritRibbonId = false;
+  bool m_bAlignVelocityToNormal = false;
+  float m_fNormalSpeed = 0.0f;
+  core::math::Vec3 m_v3PositionOffset = core::math::Vec3::Zero();
+
+  // Safety caps bounding per-step work and preventing exponential sub-emitter explosions.
+  uint32_t m_uMaxEventsPerStep = kDefaultMaxEventsPerStep;
+  uint32_t m_uMaxSpawnsPerStep = kDefaultMaxEventSpawnsPerStep;
+};
+
 class CParticleSystemAsset;
 
 // Unified chunk simulation context shared by Step 3 (Initializers on newborn spans)
@@ -202,6 +247,8 @@ struct SParticleSimContext
   uint32_t m_uChunkSize = kDefaultTransientChunkSize;
   ESimulationSpace m_eEffectiveSimSpace = ESimulationSpace::World;
   const CParticleSystemAsset* m_pAsset = nullptr;
+  // Owning set's write-only event ring buffer (exclusive to this set's worker during ParallelFor).
+  CEventRingBuffer* m_pWriteEventBuffer = nullptr;
 };
 
 // RTTI-free chunk execution signature shared by Initializers and Updaters (zero virtuals, zero std::function).
@@ -244,6 +291,9 @@ struct SEmissionContext
   void* m_pInternalTickState = nullptr;
   SPsyBurstRuntimeState* m_pBurstState = nullptr;
   uint32_t m_uSetLoopCount = 0u;
+  const CParticleSystemAsset* m_pAsset = nullptr;
+  uint32_t m_uEventsConsumed = 0u;
+  uint32_t m_uEventSpawns = 0u;
 
   // Queues _uCount particles into the coalesced default-ribbon spawn executed at the end of Step 2.
   void RequestSpawn(uint32_t _uCount) noexcept
@@ -333,9 +383,13 @@ struct SParticleSetAssetDesc
   core::math::AABB m_oFixedLocalBounds =
       core::math::AABB(core::math::Vec3(-1.0f), core::math::Vec3(1.0f));
   float m_fBoundsPadding = 0.0f;
+  bool m_bEmitBirthEvents = false;
   bool m_bEmitDeathEvents = false;
+  bool m_bEmitLocationEvents = false;
+  float m_fLocationEventInterval = 0.0f;
+  uint32_t m_uMaxLocationEventsPerStep = kDefaultMaxLocationEventsPerStep;
 
-  // Baseline declarative emission controls (complemented by m_vctEmitters in F6-02a / F6-04a).
+  // Baseline declarative emission controls (complemented by m_vctEmitters and m_vctEventHandlers).
   float m_fConstantSpawnRate = 0.0f;
   uint32_t m_uInitialBurstCount = 0u;
   uint16_t m_uEventSourceSetIndex = kInvalidSetIndex;
@@ -351,6 +405,7 @@ struct SParticleSetAssetDesc
   uint32_t m_uChannelCount = 0u;
 
   // Ordered module pipelines declared in the .psy asset (read-only during runtime simulation).
+  std::vector<SPsyEventHandlerAuthoringDesc> m_vctEventHandlers{};
   std::vector<SPsyModuleDesc> m_vctDeclarativeModules{};
   std::vector<SParticleEmitterBinding> m_vctEmitters{};
   std::vector<SParticleModuleBinding> m_vctInitializers{};
@@ -378,6 +433,9 @@ struct SParticleSystemConfig
   EBoundsMode m_eBoundsMode = EBoundsMode::Dynamic;
   core::math::AABB m_oFixedLocalBounds =
       core::math::AABB(core::math::Vec3(-1.0f), core::math::Vec3(1.0f));
+  float m_fDynamicBoundsPadding = 0.0f;
+  ECullPolicy m_eCullPolicy = ECullPolicy::SkipRenderOnly;
+  uint32_t m_uMaxSubEmitterDepth = kDefaultMaxSubEmitterDepth;
 };
 
 // Immutable, thread-safe shared definition of a .psy particle effect (PLAN_PSY.md §2).

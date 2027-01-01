@@ -1,5 +1,7 @@
 #include "psy/ParticleSystemAsset.h"
 
+#include "psy/PsySubEmitter.h"
+
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -319,6 +321,16 @@ bool CParticleSystemAsset::Validate() const noexcept
     return false;
   }
 
+  if (!std::isfinite(m_oConfig.m_fDynamicBoundsPadding) || (m_oConfig.m_fDynamicBoundsPadding < 0.0f))
+  {
+    return false;
+  }
+
+  if ((m_oConfig.m_uMaxSubEmitterDepth == 0u) || (m_oConfig.m_uMaxSubEmitterDepth > kMaxSubEmitterDepth))
+  {
+    return false;
+  }
+
   if (m_vctSets.size() > kMaxParticleSetsPerSystem)
   {
     return false;
@@ -342,6 +354,10 @@ bool CParticleSystemAsset::Validate() const noexcept
       return false;
     }
     if (!std::isfinite(roSet.m_fBoundsPadding) || (roSet.m_fBoundsPadding < 0.0f))
+    {
+      return false;
+    }
+    if (!std::isfinite(roSet.m_fLocationEventInterval) || (roSet.m_fLocationEventInterval < 0.0f))
     {
       return false;
     }
@@ -371,10 +387,44 @@ bool CParticleSystemAsset::Validate() const noexcept
       return false;
     }
 
+    for (const SPsyEventHandlerAuthoringDesc& roHandler : roSet.m_vctEventHandlers)
+    {
+      if ((roHandler.m_uSourceSetIndex == kInvalidSetIndex) ||
+          (roHandler.m_uSourceSetIndex >= uSetCount))
+      {
+        return false;
+      }
+      if (!std::isfinite(roHandler.m_fSpawnProbability) ||
+          (roHandler.m_fSpawnProbability < 0.0f) ||
+          (roHandler.m_fSpawnProbability > 1.0f))
+      {
+        return false;
+      }
+      if (roHandler.m_uSpawnCountMin > roHandler.m_uSpawnCountMax)
+      {
+        return false;
+      }
+      if (!std::isfinite(roHandler.m_fInheritVelocityFactor) ||
+          !std::isfinite(roHandler.m_fNormalSpeed) ||
+          !std::isfinite(roHandler.m_v3PositionOffset.m_fX) ||
+          !std::isfinite(roHandler.m_v3PositionOffset.m_fY) ||
+          !std::isfinite(roHandler.m_v3PositionOffset.m_fZ))
+      {
+        return false;
+      }
+    }
+
     if ((roSet.m_eBoundsMode == EBoundsMode::Fixed) && !roSet.m_oFixedLocalBounds.IsValid())
     {
       return false;
     }
+  }
+
+  const SSubEmitterGraphValidation oGraphVal =
+      ValidateSubEmitterGraph(*this, m_oConfig.m_uMaxSubEmitterDepth);
+  if (!oGraphVal.m_bValid)
+  {
+    return false;
   }
 
   return true;

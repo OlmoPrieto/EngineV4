@@ -27,7 +27,7 @@
 | [`docs/arch/03_pbr_shadows.md`](arch/03_pbr_shadows.md) | Fase 3 — Iluminación PBR y Sombras Direccionales | Pase PBR Metallic-Roughness, luces en SSBO, Shadow Mapping Reverse-Z y barreras `DEPTH_ATTACHMENT -> SHADER_READ`. | 1 |
 | [`docs/arch/04_physics.md`](arch/04_physics.md) | Fase 4 — Físicas y Colisiones Custom (DOD) | `CDynamicBVH`, Narrowphase, GJK, EPA, `CRigidBodyPool` SoA, `CContactSolver` PGS/NGS, raycasts y capsule sweeps. | 7 |
 | [`docs/arch/05_jobs_skinning.md`](arch/05_jobs_skinning.md) | Fase 5 — Job System, Paralelismo Determinista y Skinning GPU | `CJobSystem` lock-free, `CCommandBuffer` por worker, paralelización de transforms/BVH, `SkeletonAsset`, `AnimationClip` y GPU Skinning. | 4 |
-| [`docs/arch/06_psy_particles.md`](arch/06_psy_particles.md) | Fase 6 — Sistema de Partículas PSY (`.psy`) | `CChannelStore` SoA 64B, compactación dual, tick de 7 pasos, `.psy` + LUTs HDR + Hot-Reload, emisores, Bytecode VM y Vertex Pulling. | 6 |
+| [`docs/arch/06_psy_particles.md`](arch/06_psy_particles.md) | Fase 6 — Sistema de Partículas PSY (`.psy`) | `CChannelStore` SoA 64B, compactación dual, tick de 7 pasos, `.psy` + LUTs HDR + Hot-Reload, emisores, Bytecode VM, Vertex Pulling, Sub-Emitters, Warmup y Frustum Culling SIMD. | 7 |
 
 ### Próximos módulos reservados
 - `docs/arch/07_destruction_nav.md` — Fase 7 — Terreno deformable 2.5D, Flow Fields y props pre-fracturados (pendiente).

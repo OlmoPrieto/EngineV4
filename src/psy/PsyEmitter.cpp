@@ -1,5 +1,7 @@
 #include "psy/PsyEmitter.h"
 
+#include "psy/PsySubEmitter.h"
+
 #include "psy/PsyExpression.h"
 #include "psy/PsyRenderTypes.h"
 #include "psy/PsySamplers.h"
@@ -928,11 +930,13 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
                               detail::EstimateExpressionModulePayloadBytes(roMod);
       }
     }
+
+    uTotalPayloadBytes += pSet->m_vctEventHandlers.size() * sizeof(SPsyEventHandlerDesc);
   }
 
   if (uTotalPayloadBytes == 0u)
   {
-    return true;
+    return BindSubEmitterHandlers(_roAsset);
   }
 
   _roAsset.ClearCompiledPayloads();
@@ -1283,6 +1287,11 @@ bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept
   }
 
   if (!BindPsyRenderModules(_roAsset))
+  {
+    return false;
+  }
+
+  if (!BindSubEmitterHandlers(_roAsset))
   {
     return false;
   }
