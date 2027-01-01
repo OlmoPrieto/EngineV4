@@ -1,0 +1,65 @@
+# API del módulo `audio` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/audio/IAudioBackend.h`
+- `audio` `using AudioClipHandle = scene::AudioClipHandle;`
+- `audio` `using AudioSourceHandle = scene::AudioSourceHandle;`
+- `audio` `using AssetId = scene::AssetId;`
+- `audio` `inline constexpr AssetId kInvalidAssetId = scene::kInvalidAssetId;`
+- `audio` `struct AudioSourceDesc`
+  - `AudioClipHandle m_hClip = AudioClipHandle::Invalid();`
+  - `float m_fVolume = 1.0f;`
+  - `float m_fPitch = 1.0f;`
+  - `float m_fMinDistance = 1.0f;`
+  - `float m_fMaxDistance = 50.0f;`
+  - `bool m_bLooping = false;`
+  - `bool m_bSpatialized = true;`
+- `audio` `class IAudioBackend`
+  - `virtual ~IAudioBackend() noexcept = default;`
+  - `IAudioBackend(const IAudioBackend&) = delete;`
+  - `IAudioBackend& operator=(const IAudioBackend&) = delete;`
+  - `[[nodiscard]] virtual bool Initialize() noexcept = 0;`
+  - `virtual void Shutdown() noexcept = 0;`
+  - `virtual void Update(float _fDeltaSeconds) noexcept = 0;`
+  - `[[nodiscard]] virtual bool IsInitialized() const noexcept = 0;`
+  - `[[nodiscard]] virtual bool IsNullBackend() const noexcept = 0;`
+  - `[[nodiscard]] virtual AudioSourceHandle CreateSource(const AudioSourceDesc& _rDesc = AudioSourceDesc;`
+  - `) noexcept = 0;`
+  - `virtual bool DestroySource(AudioSourceHandle _hSource) noexcept = 0;`
+  - `[[nodiscard]] virtual bool IsSourceValid(AudioSourceHandle _hSource) const noexcept = 0;`
+  - `virtual bool Play(AudioSourceHandle _hSource) noexcept = 0;`
+  - `virtual bool Stop(AudioSourceHandle _hSource) noexcept = 0;`
+  - `[[nodiscard]] virtual bool IsPlaying(AudioSourceHandle _hSource) const noexcept = 0;`
+  - `virtual bool SetSourceVolume(AudioSourceHandle _hSource, float _fVolume) noexcept = 0;`
+  - `virtual bool SetSourcePitch(AudioSourceHandle _hSource, float _fPitch) noexcept = 0;`
+  - `virtual bool SetSourceLooping(AudioSourceHandle _hSource, bool _bLooping) noexcept = 0;`
+  - `virtual bool SetSourceTransform(AudioSourceHandle _hSource, const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation = core::math::Quat::Identity()) noexcept = 0;`
+  - `virtual void SetListenerTransform(const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation, float _fMasterVolume = 1.0f) noexcept = 0;`
+- `audio` `class CNullAudioBackend final : public IAudioBackend`
+  - `static constexpr uint32_t kDefaultReservedSources = 64u;`
+  - `CNullAudioBackend() noexcept = default;`
+  - `~CNullAudioBackend() noexcept override;`
+  - `CNullAudioBackend(const CNullAudioBackend&) = delete;`
+  - `CNullAudioBackend& operator=(const CNullAudioBackend&) = delete;`
+  - `CNullAudioBackend(CNullAudioBackend&& _oOther) noexcept = default;`
+  - `CNullAudioBackend& operator=(CNullAudioBackend&& _oOther) noexcept = default;`
+  - `void Reserve(uint32_t _uSourceCapacity);`
+  - `[[nodiscard]] bool Initialize() noexcept override;`
+  - `void Shutdown() noexcept override;`
+  - `void Update(float _fDeltaSeconds) noexcept override;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept override;`
+  - `[[nodiscard]] bool IsNullBackend() const noexcept override;`
+  - `[[nodiscard]] AudioSourceHandle CreateSource(const AudioSourceDesc& _rDesc = AudioSourceDesc;`
+  - `) noexcept override;`
+  - `bool DestroySource(AudioSourceHandle _hSource) noexcept override;`
+  - `[[nodiscard]] bool IsSourceValid(AudioSourceHandle _hSource) const noexcept override;`
+  - `bool Play(AudioSourceHandle _hSource) noexcept override;`
+  - `bool Stop(AudioSourceHandle _hSource) noexcept override;`
+  - `[[nodiscard]] bool IsPlaying(AudioSourceHandle _hSource) const noexcept override;`
+  - `bool SetSourceVolume(AudioSourceHandle _hSource, float _fVolume) noexcept override;`
+  - `bool SetSourcePitch(AudioSourceHandle _hSource, float _fPitch) noexcept override;`
+  - `bool SetSourceLooping(AudioSourceHandle _hSource, bool _bLooping) noexcept override;`
+  - `bool SetSourceTransform(AudioSourceHandle _hSource, const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation = core::math::Quat::Identity()) noexcept override;`
+  - `// ... (+6 miembros públicos más)`
+- `audio` `using NullAudioBackend = CNullAudioBackend;`

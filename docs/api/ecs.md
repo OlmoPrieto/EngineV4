@@ -1,0 +1,156 @@
+# API del módulo `ecs` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/ecs/CommandBuffer.h`
+- `ecs` `class CCommandBuffer`
+  - `static constexpr size_t kArenaBlockAlignment = 64u;`
+  - `CCommandBuffer() noexcept = default;`
+  - `~CCommandBuffer() noexcept;`
+  - `CCommandBuffer(const CCommandBuffer&) = delete;`
+  - `CCommandBuffer& operator=(const CCommandBuffer&) = delete;`
+  - `CCommandBuffer(CCommandBuffer&& _oOther) noexcept;`
+  - `CCommandBuffer& operator=(CCommandBuffer&& _oOther) noexcept;`
+  - `void Reserve(uint32_t _uCommandCapacity, uint32_t _uArenaBytes);`
+  - `[[nodiscard]] DeferredEntity CreateEntity();`
+  - `void DestroyEntity(Entity _hEntity);`
+  - `void DestroyEntity(DeferredEntity _hDeferred);`
+  - `template <typename TComponent, typename... TArgs> void Emplace(Entity _hEntity, TArgs&&... _oArgs);`
+  - `template <typename TComponent, typename... TArgs> void Emplace(DeferredEntity _hDeferred, TArgs&&... _oArgs);`
+  - `template <typename TComponent> void Remove(Entity _hEntity);`
+  - `template <typename TComponent> void Remove(DeferredEntity _hDeferred);`
+  - `void Flush(CRegistry& _rRegistry);`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] Entity GetResolvedEntity(DeferredEntity _hDeferred) const noexcept;`
+  - `void SetOrderKey(uint64_t _uOrderKey) noexcept;`
+  - `[[nodiscard]] uint64_t GetOrderKey() const noexcept;`
+  - `[[nodiscard]] uint32_t CommandCount() const noexcept;`
+  - `[[nodiscard]] uint32_t PendingEntityCount() const noexcept;`
+  - `[[nodiscard]] size_t ArenaUsedBytes() const noexcept;`
+  - `[[nodiscard]] size_t ArenaCapacityBytes() const noexcept;`
+  - `// ... (+1 miembros públicos más)`
+- `ecs` `using CommandBuffer = CCommandBuffer;`
+
+## `include/ecs/ComponentReflection.h`
+- `ecs` `using ComponentTypeId = uint32_t;`
+- `ecs` `inline constexpr ComponentTypeId kInvalidComponentTypeId = 0xFFFFFFFFu;`
+- `ecs::detail` `[[nodiscard]] ComponentTypeId NextComponentTypeId() noexcept;`
+- `ecs` `template <typename TComponent> struct ComponentType`
+  - `using CleanType = std::remove_cv_t<TComponent>;`
+  - `[[nodiscard]] static ComponentTypeId Id() noexcept;`
+- `ecs` `enum class EFieldType : uint8_t`
+  - `Bool, Int32, UInt32, Float, Vec2, Vec3, Vec4, Quat, Mat4, Entity, ... (+5)`
+- `ecs` `struct FieldDescriptor`
+  - `const char* m_szName = nullptr;`
+  - `EFieldType m_eType = EFieldType::Custom;`
+  - `uint32_t m_uOffset = 0u;`
+  - `uint32_t m_uSize = 0u;`
+- `ecs` `[[nodiscard]] constexpr FieldDescriptor MakeFieldDescriptor(const char* _szName, EFieldType _eType, uint32_t _uOffset, uint32_t _uSize) noexcept;`
+- `ecs` `struct ComponentDescriptor`
+  - `ComponentTypeId m_uTypeId = kInvalidComponentTypeId;`
+  - `const char* m_szName = nullptr;`
+  - `uint32_t m_uSize = 0u;`
+  - `uint32_t m_uAlignment = 0u;`
+  - `bool m_bIsTriviallyCopyable = false;`
+  - `std::vector<FieldDescriptor> m_vctFields;`
+  - `[[nodiscard]] const FieldDescriptor* FindField(const char* _szFieldName) const noexcept;`
+
+## `include/ecs/Entity.h`
+- `ecs` `struct EntityTag`
+- `ecs` `using Entity = core::containers::Handle<EntityTag>;`
+- `ecs` `inline constexpr uint32_t kMaxEntities = core::containers::kMaxHandleSlots;`
+- `ecs` `inline constexpr uint32_t kInvalidDeferredEntityIndex = 0xFFFFFFFFu;`
+- `ecs` `struct DeferredEntity`
+  - `uint32_t m_uTempIndex = kInvalidDeferredEntityIndex;`
+  - `constexpr DeferredEntity() noexcept = default;`
+  - `explicit constexpr DeferredEntity(uint32_t _uTempIndex) noexcept;`
+  - `[[nodiscard]] static constexpr DeferredEntity Invalid() noexcept;`
+  - `[[nodiscard]] constexpr uint32_t TempIndex() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsValid() const noexcept;`
+  - `[[nodiscard]] explicit constexpr operator bool() const noexcept;`
+  - `[[nodiscard]] constexpr bool operator==(const DeferredEntity& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator!=(const DeferredEntity& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator<(const DeferredEntity& _hRhs) const noexcept;`
+- `std` `template <> struct hash<ecs::DeferredEntity>`
+  - `[[nodiscard]] size_t operator()(const ecs::DeferredEntity& _hDeferred) const noexcept;`
+
+## `include/ecs/Registry.h`
+- `ecs` `class CRegistry`
+  - `static constexpr uint32_t kMaxEntities = ecs::kMaxEntities;`
+  - `CRegistry() noexcept;`
+  - `~CRegistry() noexcept;`
+  - `CRegistry(const CRegistry&) = delete;`
+  - `CRegistry& operator=(const CRegistry&) = delete;`
+  - `CRegistry(CRegistry&& _oOther) noexcept;`
+  - `CRegistry& operator=(CRegistry&& _oOther) noexcept;`
+  - `void ReserveEntities(uint32_t _uCapacity);`
+  - `[[nodiscard]] Entity CreateEntity();`
+  - `bool DestroyEntity(Entity _hEntity) noexcept;`
+  - `[[nodiscard]] bool IsAlive(Entity _hEntity) const noexcept;`
+  - `[[nodiscard]] uint32_t AliveCount() const noexcept;`
+  - `[[nodiscard]] uint32_t EntitySlotCapacity() const noexcept;`
+  - `void GetAliveEntities(std::vector<Entity>& _rOutEntities) const;`
+  - `void Clear() noexcept;`
+  - `template <typename TComponent> const ComponentDescriptor& RegisterComponent(const char* _szName, std::initializer_list<FieldDescriptor> _oFields =;`
+  - `);`
+  - `template <typename TComponent> [[nodiscard]] const ComponentDescriptor* GetComponentDescriptor() const noexcept;`
+  - `[[nodiscard]] const ComponentDescriptor* GetComponentDescriptor(ComponentTypeId _uTypeId) const noexcept;`
+  - `[[nodiscard]] const std::vector<ComponentDescriptor>& GetRegisteredComponents() const noexcept;`
+  - `[[nodiscard]] bool HasById(Entity _hEntity, ComponentTypeId _uTypeId) const noexcept;`
+  - `[[nodiscard]] void* TryGetRawById(Entity _hEntity, ComponentTypeId _uTypeId) noexcept;`
+  - `[[nodiscard]] const void* TryGetRawById(Entity _hEntity, ComponentTypeId _uTypeId) const noexcept;`
+  - `bool RemoveById(Entity _hEntity, ComponentTypeId _uTypeId) noexcept;`
+  - `// ... (+23 miembros públicos más)`
+- `ecs` `using Registry = CRegistry;`
+
+## `include/ecs/SparseSet.h`
+- `ecs` `inline constexpr uint32_t kInvalidDenseIndex = core::containers::kInvalidSparseIndex;`
+- `ecs` `template <typename TComponent> class CSparseSet`
+  - `using ComponentValueType = TComponent;`
+  - `CSparseSet() noexcept = default;`
+  - `~CSparseSet() = default;`
+  - `CSparseSet(const CSparseSet&) = delete;`
+  - `CSparseSet& operator=(const CSparseSet&) = delete;`
+  - `CSparseSet(CSparseSet&& _oOther) noexcept = default;`
+  - `CSparseSet& operator=(CSparseSet&& _oOther) noexcept = default;`
+  - `void Reserve(uint32_t _uMaxEntityIndex, uint32_t _uComponentCapacity);`
+  - `template <typename... TArgs> TComponent& Emplace(Entity _hEntity, TArgs&&... _oArgs);`
+  - `bool Remove(Entity _hEntity) noexcept;`
+  - `[[nodiscard]] bool Contains(Entity _hEntity) const noexcept;`
+  - `[[nodiscard]] uint32_t GetDenseIndex(Entity _hEntity) const noexcept;`
+  - `[[nodiscard]] TComponent* TryGet(Entity _hEntity) noexcept;`
+  - `[[nodiscard]] const TComponent* TryGet(Entity _hEntity) const noexcept;`
+  - `[[nodiscard]] TComponent& Get(Entity _hEntity) noexcept;`
+  - `[[nodiscard]] const TComponent& Get(Entity _hEntity) const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] uint32_t Size() const noexcept;`
+  - `[[nodiscard]] uint32_t Capacity() const noexcept;`
+  - `[[nodiscard]] uint32_t SparseCapacity() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] const Entity* DenseEntities() const noexcept;`
+  - `[[nodiscard]] TComponent* DenseData() noexcept;`
+  - `[[nodiscard]] const TComponent* DenseData() const noexcept;`
+  - `// ... (+6 miembros públicos más)`
+- `ecs` `struct SparseSetOps`
+  - `void (*m_pfncDestroyPool)(void* _pPool) noexcept = nullptr;`
+  - `bool (*m_pfncRemoveEntity)(void* _pPool, Entity _hEntity) noexcept = nullptr;`
+  - `bool (*m_pfncContainsEntity)(const void* _pPool, Entity _hEntity) noexcept = nullptr;`
+  - `void* (*m_pfncGetRaw)(void* _pPool, Entity _hEntity) noexcept = nullptr;`
+  - `const void* (*m_pfncGetConstRaw)(const void* _pPool, Entity _hEntity) noexcept = nullptr;`
+  - `void (*m_pfncClear)(void* _pPool) noexcept = nullptr;`
+  - `uint32_t (*m_pfncSize)(const void* _pPool) noexcept = nullptr;`
+  - `const Entity* (*m_pfncDenseEntities)(const void* _pPool) noexcept = nullptr;`
+- `ecs` `template <typename TComponent> [[nodiscard]] SparseSetOps MakeSparseSetOps() noexcept;`
+
+## `include/ecs/View.h`
+- `ecs` `template <typename... TComponents> class CView`
+  - `using PoolTuple = std::tuple<detail::ViewPoolPtr<TComponents>...>;`
+  - `using ValueTuple = std::tuple<Entity, TComponents&...>;`
+  - `class CIterator { ... };`
+  - `CView() noexcept = default;`
+  - `explicit CView(detail::ViewPoolPtr<TComponents>... _pPools) noexcept;`
+  - `[[nodiscard]] CIterator begin() const noexcept;`
+  - `[[nodiscard]] CIterator end() const noexcept;`
+  - `template <typename TFunc> void Each(TFunc&& _fnCallback) const;`
+  - `[[nodiscard]] uint32_t SizeHint() const noexcept;`
+  - `[[nodiscard]] bool IsEmptyHint() const noexcept;`

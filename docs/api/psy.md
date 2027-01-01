@@ -1,0 +1,1977 @@
+# API del módulo `psy` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/psy/ChannelStore.h`
+- `psy::detail` `template <typename TDst, typename TSrc> [[nodiscard]] constexpr TDst BitCast(const TSrc& _roSrc) noexcept;`
+- `psy` `struct SChannelDefaultValue`
+  - `uint32_t m_uBits = 0u;`
+  - `[[nodiscard]] static constexpr SChannelDefaultValue FromFloat(float _fValue) noexcept;`
+  - `[[nodiscard]] static constexpr SChannelDefaultValue FromUInt(uint32_t _uValue) noexcept;`
+  - `[[nodiscard]] static constexpr SChannelDefaultValue FromInt(int32_t _iValue) noexcept;`
+  - `[[nodiscard]] constexpr float AsFloat() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t AsUInt() const noexcept;`
+  - `[[nodiscard]] constexpr int32_t AsInt() const noexcept;`
+- `psy` `struct alignas(16) SChannelDescriptor`
+  - `uint64_t m_uNameHash = 0ULL;`
+  - `uint32_t m_uDefaultBits = 0u;`
+  - `ChannelId m_uId = kInvalidChannelId;`
+  - `EAttributeNamespace m_eNamespace = EAttributeNamespace::Particle;`
+  - `EChannelScalarType m_eScalarType = EChannelScalarType::Float32;`
+  - `char m_acName[kMaxChannelNameCapacity];`
+- `psy` `struct SVectorChannelGroup`
+  - `ChannelId m_auChannels[4];`
+  - `uint8_t m_uComponentCount = 0u;`
+  - `EAttributeNamespace m_eNamespace = EAttributeNamespace::Particle;`
+  - `EChannelScalarType m_eScalarType = EChannelScalarType::Float32;`
+  - `uint8_t m_uReserved = 0u;`
+- `psy` `class CChannelRegistry`
+  - `CChannelRegistry() noexcept;`
+  - `void ResetToBuiltIns() noexcept;`
+  - `[[nodiscard]] static const CChannelRegistry& GetDefault() noexcept;`
+  - `[[nodiscard]] static bool ParseAttributeName(std::string_view _svFullName, EAttributeNamespace& _reOutNamespace, std::string_view* _pOutShortName = nullptr) noexcept;`
+  - `[[nodiscard]] ChannelId RegisterChannel(std::string_view _svFullName, EChannelScalarType _eType, SChannelDefaultValue _oDefault =;`
+  - `) noexcept;`
+  - `[[nodiscard]] ChannelId FindChannel(std::string_view _svFullName) const noexcept;`
+  - `[[nodiscard]] bool ResolveVectorGroup(std::string_view _svVectorName, SVectorChannelGroup& _roOutGroup) const noexcept;`
+  - `[[nodiscard]] const SChannelDescriptor* GetDescriptor(ChannelId _uId) const noexcept;`
+  - `[[nodiscard]] bool IsValidChannel(ChannelId _uId) const noexcept;`
+  - `[[nodiscard]] uint32_t GetRegisteredCount() const noexcept;`
+- `psy` `using ChannelRegistry = CChannelRegistry;`
+- `psy` `struct SActiveChannelSlot`
+  - `size_t m_uByteOffset = 0u;`
+  - `size_t m_uStrideBytes = 0u;`
+  - `uint32_t m_uElementCapacity = 0u;`
+  - `uint32_t m_uDefaultBits = 0u;`
+  - `ChannelId m_uId = kInvalidChannelId;`
+  - `EAttributeNamespace m_eNamespace = EAttributeNamespace::Particle;`
+  - `EChannelScalarType m_eScalarType = EChannelScalarType::Float32;`
+  - `uint8_t m_uReserved = 0u;`
+- `psy` `class CChannelStore`
+  - `static constexpr size_t kUnallocatedOffset = ~static_cast<size_t>(0u);`
+  - `CChannelStore() noexcept;`
+  - `~CChannelStore() noexcept;`
+  - `CChannelStore(const CChannelStore&) = delete;`
+  - `CChannelStore& operator=(const CChannelStore&) = delete;`
+  - `CChannelStore(CChannelStore&& _roOther) noexcept;`
+  - `CChannelStore& operator=(CChannelStore&& _roOther) noexcept;`
+  - `[[nodiscard]] bool Initialize(uint32_t _uMaxParticles, const ChannelId* _puChannelIds, uint32_t _uChannelCount, const CChannelRegistry& _roRegistry = CChannelRegistry::GetDefault()) noexcept;`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] uint32_t GetParticleCapacity() const noexcept;`
+  - `[[nodiscard]] uint32_t GetActiveChannelCount() const noexcept;`
+  - `[[nodiscard]] uint32_t GetParticleChannelCount() const noexcept;`
+  - `[[nodiscard]] size_t GetParticleChannelStrideBytes() const noexcept;`
+  - `[[nodiscard]] size_t GetTotalAllocatedBytes() const noexcept;`
+  - `[[nodiscard]] const void* GetRawBuffer() const noexcept;`
+  - `[[nodiscard]] bool HasChannel(ChannelId _uId) const noexcept;`
+  - `[[nodiscard]] bool HasChannel(EBuiltInChannel _eBuiltIn) const noexcept;`
+  - `[[nodiscard]] size_t GetChannelByteOffset(ChannelId _uId) const noexcept;`
+  - `[[nodiscard]] const SActiveChannelSlot* GetActiveSlots() const noexcept;`
+  - `[[nodiscard]] float* GetFloat(ChannelId _uId) noexcept;`
+  - `[[nodiscard]] const float* GetFloat(ChannelId _uId) const noexcept;`
+  - `[[nodiscard]] float* GetFloat(EBuiltInChannel _eBuiltIn) noexcept;`
+  - `[[nodiscard]] const float* GetFloat(EBuiltInChannel _eBuiltIn) const noexcept;`
+  - `// ... (+16 miembros públicos más)`
+- `psy` `using ChannelStore = CChannelStore;`
+
+## `include/psy/DataProvider.h`
+- `psy` `struct alignas(16) SPsyRayQuery`
+  - `core::math::Vec3 m_v3Origin = core::math::Vec3::Zero();`
+  - `float m_fMaxDistance = 0.0f;`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3::Forward();`
+  - `uint32_t m_uCollisionMask = 0xFFFFFFFFu;`
+- `psy` `struct alignas(16) SPsyRayHit`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `float m_fDistance = 0.0f;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `uint32_t m_uSurfaceMaterialId = 0u;`
+- `psy` `struct alignas(16) SPsySurfaceSample`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `float m_fAreaWeight = 1.0f;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `uint32_t m_uSourceElementIndex = 0u;`
+  - `core::math::Vec3 m_v3Velocity = core::math::Vec3::Zero();`
+  - `uint32_t m_uFlags = 0u;`
+- `psy` `class IDataProvider`
+  - `virtual ~IDataProvider() noexcept = default;`
+  - `[[nodiscard]] virtual const CVfxBlackboard* GetGlobalBlackboard() const noexcept;`
+  - `[[nodiscard]] virtual bool QueryRay(const SPsyRayQuery& _roQuery, SPsyRayHit& _roOutHit) const noexcept;`
+  - `[[nodiscard]] virtual bool SampleSurface(core::containers::RawHandle _hSource, float _fRandomU, float _fRandomV, SPsySurfaceSample& _roOutSample) const noexcept;`
+  - `[[nodiscard]] virtual bool QueryExternalScalar(ParamId _uChannelId, float& _rfOutValue) const noexcept;`
+- `psy` `class CNullDataProvider final : public IDataProvider`
+  - `CNullDataProvider() noexcept = default;`
+  - `explicit CNullDataProvider(const CVfxBlackboard* _pGlobalBlackboard);`
+  - `void SetGlobalBlackboard(const CVfxBlackboard* _pGlobalBlackboard) noexcept;`
+  - `[[nodiscard]] const CVfxBlackboard* GetGlobalBlackboard() const noexcept override;`
+  - `[[nodiscard]] static const CNullDataProvider& GetDefault() noexcept;`
+- `psy` `using NullDataProvider = CNullDataProvider;`
+
+## `include/psy/EventRingBuffer.h`
+- `psy` `enum class EParticleEventType : uint8_t`
+  - `Death, Location, Collision, Custom, Birth`
+- `psy` `enum class EEventOverflowPolicy : uint8_t`
+  - `OverwriteOldest, DropNew`
+- `psy` `struct alignas(16) SParticleEvent`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `uint32_t m_uParticleId = kInvalidParticleId;`
+  - `core::math::Vec3 m_v3Velocity = core::math::Vec3::Zero();`
+  - `uint32_t m_uRibbonId = kDefaultRibbonId;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `uint16_t m_uSourceSetIndex = 0u;`
+  - `EParticleEventType m_eType = EParticleEventType::Death;`
+  - `uint8_t m_uCustomEventId = 0u;`
+  - `core::math::Vec4 m_v4Color = core::math::Vec4::One();`
+- `psy` `struct SReadEventSpan`
+  - `const SParticleEvent* m_pEvents = nullptr;`
+  - `uint32_t m_uCount = 0u;`
+- `psy` `struct SReadEventSpans`
+  - `static constexpr uint32_t kMaxSpans = 2u;`
+  - `SReadEventSpan m_aoSpans[kMaxSpans];`
+  - `uint32_t m_uSpanCount = 0u;`
+  - `[[nodiscard]] constexpr uint32_t TotalCount() const noexcept;`
+- `psy` `class CEventRingBuffer`
+  - `CEventRingBuffer() noexcept = default;`
+  - `~CEventRingBuffer() noexcept;`
+  - `CEventRingBuffer(const CEventRingBuffer&) = delete;`
+  - `CEventRingBuffer& operator=(const CEventRingBuffer&) = delete;`
+  - `CEventRingBuffer(CEventRingBuffer&& _roOther) noexcept;`
+  - `CEventRingBuffer& operator=(CEventRingBuffer&& _roOther) noexcept;`
+  - `[[nodiscard]] bool Initialize(uint32_t _uCapacityPerBuffer, EEventOverflowPolicy _eOverflowPolicy = EEventOverflowPolicy::OverwriteOldest) noexcept;`
+  - `void Shutdown() noexcept;`
+  - `void Clear() noexcept;`
+  - `void SwapBuffers() noexcept;`
+  - `bool Push(const SParticleEvent& _roEvent) noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] uint32_t GetCapacity() const noexcept;`
+  - `[[nodiscard]] EEventOverflowPolicy GetOverflowPolicy() const noexcept;`
+  - `void SetOverflowPolicy(EEventOverflowPolicy _ePolicy) noexcept;`
+  - `[[nodiscard]] uint32_t GetReadCount() const noexcept;`
+  - `[[nodiscard]] uint32_t GetReadOverflowCount() const noexcept;`
+  - `[[nodiscard]] const SParticleEvent& GetReadEvent(uint32_t _uChronologicalIndex) const noexcept;`
+  - `[[nodiscard]] SReadEventSpans GetReadSpans() const noexcept;`
+  - `[[nodiscard]] const SParticleEvent* ReadBufferData() const noexcept;`
+  - `[[nodiscard]] uint32_t GetWriteCount() const noexcept;`
+  - `[[nodiscard]] uint32_t GetWriteOverflowCount() const noexcept;`
+  - `[[nodiscard]] SParticleEvent* WriteBufferData() noexcept;`
+  - `[[nodiscard]] const SParticleEvent* WriteBufferData() const noexcept;`
+  - `// ... (+2 miembros públicos más)`
+- `psy` `using EventRingBuffer = CEventRingBuffer;`
+
+## `include/psy/ParticleStorage.h`
+- `psy` `struct SParticleStorageConfig`
+  - `uint32_t m_uMaxParticles = 0u;`
+  - `ECompactionMode m_eCompactionMode = ECompactionMode::OverwriteAndPop;`
+  - `EOverflowPolicy m_eOverflowPolicy = EOverflowPolicy::DropNew;`
+  - `uint64_t m_uSeed = kDefaultPcg32Seed;`
+  - `uint64_t m_uStream = kDefaultPcg32Stream;`
+  - `const ChannelId* m_puChannels = nullptr;`
+  - `uint32_t m_uChannelCount = 0u;`
+  - `const CChannelRegistry* m_pRegistry = nullptr;`
+- `psy` `struct SSpawnResult`
+  - `SActiveSpans m_oSpawnedSpans;`
+  - `uint32_t m_uSpawnedCount = 0u;`
+  - `uint32_t m_uDroppedCount = 0u;`
+  - `uint32_t m_uRecycledCount = 0u;`
+- `psy` `class CParticleStorage`
+  - `CParticleStorage() noexcept = default;`
+  - `~CParticleStorage() noexcept = default;`
+  - `CParticleStorage(const CParticleStorage&) = delete;`
+  - `CParticleStorage& operator=(const CParticleStorage&) = delete;`
+  - `CParticleStorage(CParticleStorage&&) noexcept = default;`
+  - `CParticleStorage& operator=(CParticleStorage&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(const SParticleStorageConfig& _roConfig) noexcept;`
+  - `void Shutdown() noexcept;`
+  - `void Reset(bool _bResetRngToInitialSeed = true) noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] SSpawnResult Spawn(uint32_t _uRequestedCount, uint32_t _uRibbonId) noexcept;`
+  - `[[nodiscard]] SSpawnResult Spawn(uint32_t _uRequestedCount) noexcept;`
+  - `uint32_t StartNewRibbon() noexcept;`
+  - `void SetActiveRibbonId(uint32_t _uRibbonId) noexcept;`
+  - `[[nodiscard]] uint32_t GetActiveRibbonId() const noexcept;`
+  - `bool KillAt(uint32_t _uStorageIndex) noexcept;`
+  - `uint32_t KillBatch(const uint32_t* _puStorageIndices, uint32_t _uCount) noexcept;`
+  - `uint32_t ReapExpired() noexcept;`
+  - `uint32_t AdvanceAgeAndReap(float _fDt) noexcept;`
+  - `[[nodiscard]] SActiveSpans GetActiveSpans() const noexcept;`
+  - `[[nodiscard]] uint32_t AliveCount() const noexcept;`
+  - `[[nodiscard]] uint32_t OccupiedCount() const noexcept;`
+  - `[[nodiscard]] uint32_t HiddenCount() const noexcept;`
+  - `[[nodiscard]] uint32_t MaxParticles() const noexcept;`
+  - `// ... (+13 miembros públicos más)`
+- `psy` `using ParticleStorage = CParticleStorage;`
+
+## `include/psy/ParticleSystemAsset.h`
+- `psy` `using ParticleSystemAssetHandle = scene::ParticleEffectHandle;`
+- `psy` `using ParticleSystemInstanceHandle = scene::ParticleEmitterHandle;`
+- `psy` `inline constexpr uint32_t kPsySchemaVersion = 1u;`
+- `psy` `inline constexpr uint32_t kMaxParticleSetsPerSystem = 32u;`
+- `psy` `inline constexpr uint32_t kMaxBurstsPerEmitter = 8u;`
+- `psy` `inline constexpr uint32_t kDefaultMaxSubEmitterDepth = 4u;`
+- `psy` `inline constexpr uint32_t kMaxSubEmitterDepth = 8u;`
+- `psy` `inline constexpr uint32_t kDefaultMaxEventsPerStep = 64u;`
+- `psy` `inline constexpr uint32_t kDefaultMaxEventSpawnsPerStep = 256u;`
+- `psy` `inline constexpr uint32_t kDefaultMaxLocationEventsPerStep = 64u;`
+- `psy` `inline constexpr uint16_t kInvalidSetIndex = 0xFFFFu;`
+- `psy` `inline constexpr uint16_t kInvalidModuleIndex = 0xFFFFu;`
+- `psy` `struct alignas(16) SPsyPayloadBlock16`
+  - `uint64_t m_auWords[2];`
+- `psy` `struct SPsyBurstRuntimeState`
+  - `uint32_t m_auCyclesFired[kMaxBurstsPerEmitter];`
+  - `uint32_t m_uLastObservedLoopCount = 0u;`
+  - `constexpr void Reset() noexcept;`
+- `psy` `enum class EPsyModuleStage : uint8_t`
+  - `Emitter, Initializer, Updater, Render`
+- `psy` `struct SNamedCurveLut`
+  - `std::string m_sName;`
+  - `CCurveLut m_oLut;`
+- `psy` `struct SNamedColorGradientLut`
+  - `std::string m_sName;`
+  - `CColorGradientLut m_oLut;`
+- `psy` `struct SPsyModuleParam`
+  - `std::string m_sName;`
+  - `core::math::Vec4 m_v4Value = core::math::Vec4::Zero();`
+  - `float m_afExtraValues[4];`
+  - `uint8_t m_uComponentCount = 1u;`
+  - `bool m_bIsString = false;`
+  - `std::string m_sStringValue;`
+  - `[[nodiscard]] float GetComponent(uint32_t _uIndex) const noexcept;`
+- `psy` `struct SPsyModuleDesc`
+  - `EPsyModuleStage m_eStage = EPsyModuleStage::Updater;`
+  - `std::string m_sType;`
+  - `std::string m_sTargetChannel;`
+  - `std::string m_sLutName;`
+  - `std::string m_sExpression;`
+  - `std::vector<SPsyModuleParam> m_vctParams;`
+  - `SPsyCutoutPolygon m_oCutout;`
+  - `bool m_bHasCutoutConfig = false;`
+- `psy` `struct SPsyExpressionRecord`
+  - `std::string m_sName;`
+  - `std::string m_sSource;`
+  - `std::string m_sTargetChannel;`
+  - `uint16_t m_uSetIndex = kInvalidSetIndex;`
+  - `uint16_t m_uModuleIndex = kInvalidModuleIndex;`
+  - `EPsyModuleStage m_eStage = EPsyModuleStage::Updater;`
+  - `bool m_bCompiled = false;`
+  - `std::vector<uint8_t> m_vctBytecode;`
+- `psy` `enum class ESimulationSpace : uint8_t`
+  - `Local, World`
+- `psy` `enum class EStopPolicy : uint8_t`
+  - `Complete, Kill`
+- `psy` `enum class EPlaybackState : uint8_t`
+  - `Stopped, Playing, Paused, Stopping`
+- `psy` `enum class EBoundsMode : uint8_t`
+  - `Dynamic, Fixed`
+- `psy` `enum class ECullPolicy : uint8_t`
+  - `SkipRenderOnly, PauseSimulation, AlwaysSimulateAndRender`
+- `psy` `struct SPsyEventHandlerAuthoringDesc`
+  - `std::string m_sSourceSetName;`
+  - `uint16_t m_uSourceSetIndex = kInvalidSetIndex;`
+  - `EParticleEventType m_eEventType = EParticleEventType::Death;`
+  - `uint8_t m_uCustomEventId = 0u;`
+  - `bool m_bMatchAnyCustomId = false;`
+  - `uint32_t m_uSpawnCountMin = 1u;`
+  - `uint32_t m_uSpawnCountMax = 1u;`
+  - `float m_fSpawnProbability = 1.0f;`
+  - `bool m_bInheritPosition = true;`
+  - `float m_fInheritVelocityFactor = 0.0f;`
+  - `bool m_bInheritColor = false;`
+  - `bool m_bInheritRibbonId = false;`
+  - `bool m_bAlignVelocityToNormal = false;`
+  - `float m_fNormalSpeed = 0.0f;`
+  - `core::math::Vec3 m_v3PositionOffset = core::math::Vec3::Zero();`
+  - `uint32_t m_uMaxEventsPerStep = kDefaultMaxEventsPerStep;`
+  - `uint32_t m_uMaxSpawnsPerStep = kDefaultMaxEventSpawnsPerStep;`
+- `psy` `struct SParticleSimContext`
+  - `CParticleStorage& m_roStorage;`
+  - `STransientScratchPad128& m_roScratchPad;`
+  - `const CVfxBlackboard& m_roBlackboard;`
+  - `const IDataProvider& m_roDataProvider;`
+  - `const core::math::Mat4& m_rm4PrevWorldTransform;`
+  - `const core::math::Mat4& m_rm4CurrWorldTransform;`
+  - `const core::math::Vec3& m_rv3EmitterWorldVelocity;`
+  - `SActiveSpans m_oTargetSpans;`
+  - `float m_fStepDt = 0.0f;`
+  - `float m_fSystemAge = 0.0f;`
+  - `float m_fSystemDuration = 0.0f;`
+  - `float m_fSetAge = 0.0f;`
+  - `float m_fSetDuration = 0.0f;`
+  - `uint32_t m_uSetIndex = 0u;`
+  - `uint32_t m_uChunkSize = kDefaultTransientChunkSize;`
+  - `ESimulationSpace m_eEffectiveSimSpace = ESimulationSpace::World;`
+  - `const CParticleSystemAsset* m_pAsset = nullptr;`
+  - `CEventRingBuffer* m_pWriteEventBuffer = nullptr;`
+- `psy` `using ParticleModuleExecuteFn = void (*)(const void* _pModulePayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `struct SParticleModuleBinding`
+  - `ParticleModuleExecuteFn m_pfncExecute = nullptr;`
+  - `const void* m_pPayload = nullptr;`
+- `psy` `struct SEmissionContext`
+  - `using EmitBatchCallbackFn = SSpawnResult (*)(void* _pInternalTickState, uint32_t _uCount, uint32_t _uRibbonId) noexcept;`
+  - `CParticleStorage& m_roStorage;`
+  - `const CVfxBlackboard& m_roBlackboard;`
+  - `const IDataProvider& m_roDataProvider;`
+  - `const CEventRingBuffer* const* m_ppSetEventBuffers = nullptr;`
+  - `uint32_t m_uTotalSetCount = 0u;`
+  - `uint32_t m_uCurrentSetIndex = 0u;`
+  - `const core::math::Mat4& m_rm4PrevWorldTransform;`
+  - `const core::math::Mat4& m_rm4CurrWorldTransform;`
+  - `const core::math::Vec3& m_rv3EmitterWorldVelocity;`
+  - `float m_fStepDt = 0.0f;`
+  - `float m_fPrevSetAge = 0.0f;`
+  - `float m_fCurrSetAge = 0.0f;`
+  - `float& m_rfSpawnAccumulator;`
+  - `ESimulationSpace m_eEffectiveSimSpace = ESimulationSpace::World;`
+  - `uint32_t m_uCoalescedRequestCount = 0u;`
+  - `EmitBatchCallbackFn m_pfncEmitBatchNow = nullptr;`
+  - `void* m_pInternalTickState = nullptr;`
+  - `SPsyBurstRuntimeState* m_pBurstState = nullptr;`
+  - `uint32_t m_uSetLoopCount = 0u;`
+  - `const CParticleSystemAsset* m_pAsset = nullptr;`
+  - `uint32_t m_uEventsConsumed = 0u;`
+  - `uint32_t m_uEventSpawns = 0u;`
+  - `void RequestSpawn(uint32_t _uCount) noexcept;`
+  - `// ... (+2 miembros públicos más)`
+- `psy` `using ParticleEmitterFn = void (*)(const void* _pEmitterPayload, SEmissionContext& _roCtx) noexcept;`
+- `psy` `struct SParticleEmitterBinding`
+  - `ParticleEmitterFn m_pfncEmit = nullptr;`
+  - `const void* m_pPayload = nullptr;`
+- `psy` `struct SParticleRenderPackContext`
+  - `const CParticleStorage& m_roStorage;`
+  - `SActiveSpans m_oActiveSpans;`
+  - `core::math::AABB m_oLocalBounds;`
+  - `core::math::AABB m_oWorldBounds;`
+  - `const core::math::Mat4& m_rm4WorldTransform;`
+  - `uint32_t m_uSetIndex = 0u;`
+  - `uint32_t m_uVisibleCount = 0u;`
+  - `ESimulationSpace m_eEffectiveSimSpace = ESimulationSpace::World;`
+  - `void* m_pTargetBuffer = nullptr;`
+  - `size_t m_uTargetBufferBytes = 0u;`
+- `psy` `using ParticleRenderPackFn = uint32_t (*)(const void* _pRenderPayload, const SParticleRenderPackContext& _roCtx) noexcept;`
+- `psy` `struct SParticleRenderBinding`
+  - `ParticleRenderPackFn m_pfncPack = nullptr;`
+  - `const void* m_pPayload = nullptr;`
+- `psy` `struct SParticleSetAssetDesc`
+  - `std::string m_sName;`
+  - `uint32_t m_uMaxParticles = 64u;`
+  - `uint32_t m_uEventBufferCapacity = 0u;`
+  - `ECompactionMode m_eCompactionMode = ECompactionMode::OverwriteAndPop;`
+  - `EOverflowPolicy m_eOverflowPolicy = EOverflowPolicy::DropNew;`
+  - `EEventOverflowPolicy m_eEventOverflowPolicy = EEventOverflowPolicy::OverwriteOldest;`
+  - `float m_fDuration = 5.0f;`
+  - `float m_fStartDelay = 0.0f;`
+  - `bool m_bLoop = true;`
+  - `bool m_bOverrideSimulationSpace = false;`
+  - `ESimulationSpace m_eSimulationSpace = ESimulationSpace::World;`
+  - `EStopPolicy m_eStopPolicy = EStopPolicy::Complete;`
+  - `EBoundsMode m_eBoundsMode = EBoundsMode::Dynamic;`
+  - `core::math::AABB m_oFixedLocalBounds = core::math::AABB(core::math::Vec3(-1.0f), core::math::Vec3(1.0f));`
+  - `float m_fBoundsPadding = 0.0f;`
+  - `bool m_bEmitBirthEvents = false;`
+  - `bool m_bEmitDeathEvents = false;`
+  - `bool m_bEmitLocationEvents = false;`
+  - `float m_fLocationEventInterval = 0.0f;`
+  - `uint32_t m_uMaxLocationEventsPerStep = kDefaultMaxLocationEventsPerStep;`
+  - `float m_fConstantSpawnRate = 0.0f;`
+  - `uint32_t m_uInitialBurstCount = 0u;`
+  - `uint16_t m_uEventSourceSetIndex = kInvalidSetIndex;`
+  - `uint16_t m_uSpawnPerReadEvent = 0u;`
+  - `// ... (+13 miembros públicos más)`
+- `psy` `struct SParticleSystemConfig`
+  - `float m_fDuration = 5.0f;`
+  - `bool m_bLoop = true;`
+  - `ESimulationSpace m_eSimulationSpace = ESimulationSpace::World;`
+  - `EStopPolicy m_eStopPolicy = EStopPolicy::Complete;`
+  - `SPsyClockConfig m_oClockConfig;`
+  - `uint64_t m_uBaseSeed = kDefaultPcg32Seed;`
+  - `bool m_bDeterministicSeed = false;`
+  - `EBoundsMode m_eBoundsMode = EBoundsMode::Dynamic;`
+  - `core::math::AABB m_oFixedLocalBounds = core::math::AABB(core::math::Vec3(-1.0f), core::math::Vec3(1.0f));`
+  - `float m_fDynamicBoundsPadding = 0.0f;`
+  - `ECullPolicy m_eCullPolicy = ECullPolicy::SkipRenderOnly;`
+  - `uint32_t m_uMaxSubEmitterDepth = kDefaultMaxSubEmitterDepth;`
+- `psy` `class CParticleSystemAsset`
+  - `CParticleSystemAsset() noexcept = default;`
+  - `~CParticleSystemAsset() noexcept = default;`
+  - `CParticleSystemAsset(const CParticleSystemAsset& _roOther);`
+  - `CParticleSystemAsset& operator=(const CParticleSystemAsset& _roOther);`
+  - `CParticleSystemAsset(CParticleSystemAsset&&) noexcept = default;`
+  - `CParticleSystemAsset& operator=(CParticleSystemAsset&&) noexcept = default;`
+  - `void Reset() noexcept;`
+  - `void SetSchemaVersion(uint32_t _uSchemaVersion) noexcept;`
+  - `[[nodiscard]] uint32_t GetSchemaVersion() const noexcept;`
+  - `[[nodiscard]] uint32_t GetContentVersion() const noexcept;`
+  - `void SetContentVersion(uint32_t _uContentVersion) noexcept;`
+  - `uint32_t BumpContentVersion() noexcept;`
+  - `void SetName(std::string_view _svName);`
+  - `[[nodiscard]] std::string_view GetName() const noexcept;`
+  - `void SetConfig(const SParticleSystemConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SParticleSystemConfig& GetConfig() const noexcept;`
+  - `[[nodiscard]] SParticleSystemConfig& GetMutableConfig() noexcept;`
+  - `[[nodiscard]] CChannelRegistry& GetMutableChannelRegistry() noexcept;`
+  - `[[nodiscard]] const CChannelRegistry& GetChannelRegistry() const noexcept;`
+  - `uint16_t AddSet(const SParticleSetAssetDesc& _roSetDesc);`
+  - `uint16_t AddSet(SParticleSetAssetDesc&& _roSetDesc);`
+  - `void ClearSets() noexcept;`
+  - `[[nodiscard]] uint32_t GetSetCount() const noexcept;`
+  - `[[nodiscard]] const SParticleSetAssetDesc* GetSet(uint32_t _uSetIndex) const noexcept;`
+  - `// ... (+23 miembros públicos más)`
+- `psy` `using ParticleSystemAsset = CParticleSystemAsset;`
+
+## `include/psy/ParticleSystemComponent.h`
+- `psy` `inline constexpr uint32_t kDefaultMaxScrubWarmupSteps = 256u;`
+- `psy` `inline constexpr float kDefaultMaxScrubTimeSeconds = 10.0f;`
+- `psy` `struct alignas(16) ParticleSystemComponent`
+  - `CVfxBlackboard m_oBlackboardOverrides;`
+  - `const CParticleSystemAsset* m_pDirectAsset = nullptr;`
+  - `uint64_t m_uSeed = kDefaultPcg32Seed;`
+  - `ParticleSystemAssetHandle m_hAsset = ParticleSystemAssetHandle::Invalid();`
+  - `ParticleSystemInstanceHandle m_hInstance = ParticleSystemInstanceHandle::Invalid();`
+  - `float m_fTimeScale = 1.0f;`
+  - `bool m_bUseCustomSeed = false;`
+  - `bool m_bPlayOnAwake = true;`
+  - `bool m_bAutoDestroy = false;`
+  - `bool m_bDebugDrawBounds = false;`
+  - `bool m_bDebugDrawEmitters = false;`
+  - `bool m_bTeleportNextSync = true;`
+  - `bool m_bHasStartedPlayback = false;`
+  - `bool m_bPendingPlay = false;`
+- `psy` `void RegisterPsyComponents(ecs::CRegistry& _rRegistry);`
+- `psy` `struct SPsyEcsSetMetric`
+  - `static constexpr uint32_t kMaxNameLength = 48u;`
+  - `char m_acName[kMaxNameLength];`
+  - `uint32_t m_uAliveParticles = 0u;`
+  - `uint32_t m_uOccupiedParticles = 0u;`
+  - `uint32_t m_uCapacity = 0u;`
+- `psy` `struct SPsyEcsTickMetrics`
+  - `uint32_t m_uActiveComponents = 0u;`
+  - `uint32_t m_uTickedInstances = 0u;`
+  - `uint32_t m_uAutoDestroyedEntities = 0u;`
+  - `uint32_t m_uHotReloadedInstances = 0u;`
+  - `uint32_t m_uTotalAliveParticles = 0u;`
+  - `uint32_t m_uTotalOccupiedParticles = 0u;`
+  - `uint32_t m_uTotalCapacity = 0u;`
+  - `float m_fCpuSimulationTimeMs = 0.0f;`
+  - `std::vector<SPsyEcsSetMetric> m_vctSetMetrics;`
+- `psy` `class CParticleSystemEcsSystem`
+  - `static constexpr uint32_t kDefaultMaxInstances = 256u;`
+  - `CParticleSystemEcsSystem() noexcept = default;`
+  - `~CParticleSystemEcsSystem() noexcept = default;`
+  - `CParticleSystemEcsSystem(const CParticleSystemEcsSystem&) = delete;`
+  - `CParticleSystemEcsSystem& operator=(const CParticleSystemEcsSystem&) = delete;`
+  - `CParticleSystemEcsSystem(CParticleSystemEcsSystem&&) noexcept = default;`
+  - `CParticleSystemEcsSystem& operator=(CParticleSystemEcsSystem&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(uint32_t _uMaxInstances = kDefaultMaxInstances, assets::CAssetManager* _pAssetManager = nullptr, CPsyHotReloader* _pHotReloader = nullptr);`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void SetAssetManager(assets::CAssetManager* _pAssetManager) noexcept;`
+  - `void SetHotReloader(CPsyHotReloader* _pHotReloader) noexcept;`
+  - `[[nodiscard]] assets::CAssetManager* GetAssetManager() const noexcept;`
+  - `[[nodiscard]] CPsyHotReloader* GetHotReloader() const noexcept;`
+  - `[[nodiscard]] CParticleSystemPool& GetPool() noexcept;`
+  - `[[nodiscard]] const CParticleSystemPool& GetPool() const noexcept;`
+  - `[[nodiscard]] const CParticleSystemAsset* ResolveAsset(const ParticleSystemComponent& _roComp) const noexcept;`
+  - `[[nodiscard]] CParticleSystemInstance* EnsureInstance(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `[[nodiscard]] CParticleSystemInstance* TryGetInstance(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `[[nodiscard]] const CParticleSystemInstance* TryGetInstance(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) const noexcept;`
+  - `bool Play(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `bool Pause(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity) noexcept;`
+  - `bool Stop(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, bool _bForceImmediateKill = false) noexcept;`
+  - `bool Restart(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, bool _bResetRngToSeed = true) noexcept;`
+  - `// ... (+8 miembros públicos más)`
+
+## `include/psy/ParticleSystemInstance.h`
+- `psy` `struct SParticleSetRuntimeState`
+  - `SParticleSetRuntimeState() noexcept = default;`
+  - `~SParticleSetRuntimeState() noexcept = default;`
+  - `SParticleSetRuntimeState(const SParticleSetRuntimeState&) = delete;`
+  - `SParticleSetRuntimeState& operator=(const SParticleSetRuntimeState&) = delete;`
+  - `SParticleSetRuntimeState(SParticleSetRuntimeState&&) noexcept = default;`
+  - `SParticleSetRuntimeState& operator=(SParticleSetRuntimeState&&) noexcept = default;`
+  - `CParticleStorage m_oStorage;`
+  - `CEventRingBuffer m_oEvents;`
+  - `SPsyBurstRuntimeState m_oBurstState;`
+  - `core::math::AABB m_oLocalBounds;`
+  - `core::math::AABB m_oWorldBounds;`
+  - `float m_fSetAge = 0.0f;`
+  - `float m_fDelayElapsed = 0.0f;`
+  - `float m_fSpawnAccumulator = 0.0f;`
+  - `float m_fLocationEventAccumulator = 0.0f;`
+  - `uint32_t m_uSetLoopCount = 0u;`
+  - `uint32_t m_uPendingManualBurstCount = 0u;`
+  - `uint32_t m_uLastPackedRenderCount = 0u;`
+  - `void* m_pRenderTargetBuffer = nullptr;`
+  - `size_t m_uRenderTargetBufferBytes = 0u;`
+  - `bool m_bEmitting = false;`
+  - `bool m_bDurationExpired = false;`
+  - `bool m_bInitialBurstFired = false;`
+  - `bool m_bHasActiveBounds = false;`
+- `psy` `struct SParticleTickStats`
+  - `uint32_t m_uStepsExecuted = 0u;`
+  - `uint32_t m_uWarmupStepsExecuted = 0u;`
+  - `uint32_t m_uTotalSpawned = 0u;`
+  - `uint32_t m_uTotalExpired = 0u;`
+  - `uint32_t m_uBirthEventsWritten = 0u;`
+  - `uint32_t m_uDeathEventsWritten = 0u;`
+  - `uint32_t m_uLocationEventsWritten = 0u;`
+  - `uint32_t m_uEventsConsumed = 0u;`
+  - `uint32_t m_uEventSpawns = 0u;`
+  - `uint32_t m_uTotalAlive = 0u;`
+  - `uint32_t m_uTotalOccupied = 0u;`
+  - `uint32_t m_uDroppedFixedSteps = 0u;`
+  - `bool m_bDtClamped = false;`
+  - `bool m_bFixedStepsClamped = false;`
+  - `bool m_bSkippedByFrustumCull = false;`
+- `psy` `class alignas(16) CParticleSystemInstance`
+  - `CParticleSystemInstance() noexcept = default;`
+  - `~CParticleSystemInstance() noexcept = default;`
+  - `CParticleSystemInstance(const CParticleSystemInstance&) = delete;`
+  - `CParticleSystemInstance& operator=(const CParticleSystemInstance&) = delete;`
+  - `CParticleSystemInstance(CParticleSystemInstance&& _roOther) noexcept;`
+  - `CParticleSystemInstance& operator=(CParticleSystemInstance&& _roOther) noexcept;`
+  - `[[nodiscard]] bool Initialize(const CParticleSystemAsset& _roAsset, uint64_t _uSeed = kDefaultPcg32Seed, ParticleSystemAssetHandle _hAsset =;`
+  - `) noexcept;`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool SyncWithAsset(const CParticleSystemAsset& _roAsset, bool _bPreservePlaybackState = true) noexcept;`
+  - `[[nodiscard]] uint32_t GetBoundAssetVersion() const noexcept;`
+  - `[[nodiscard]] bool NeedsAssetSync(const CParticleSystemAsset& _roAsset) const noexcept;`
+  - `void ResetForReuse(uint64_t _uNewSeed, bool _bAutoDestroy = false) noexcept;`
+  - `void ResetForPool() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void Play() noexcept;`
+  - `void Pause() noexcept;`
+  - `void Resume() noexcept;`
+  - `void Stop(bool _bForceImmediateKill = false) noexcept;`
+  - `void Restart(bool _bResetRngToInitialSeed = true) noexcept;`
+  - `SParticleTickStats Tick(const SPsyFrameTime& _roFrameTime, const IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;`
+  - `void SwapEventBuffers() noexcept;`
+  - `void ExecuteSingleStep(float _fStepDt, const IDataProvider& _roDataProvider, SParticleTickStats* _pOutAccumStats = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bRunRenderPack = true) noexcept;`
+  - `SParticleTickStats ExecuteWarmup(float _fDurationSeconds, float _fStepDt = 0.0f, const IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;`
+  - `// ... (+36 miembros públicos más)`
+- `psy` `using ParticleSystemInstance = CParticleSystemInstance;`
+
+## `include/psy/ParticleSystemPool.h`
+- `psy` `struct SParticleSpawnParams`
+  - `core::math::Mat4 m_m4WorldTransform = core::math::Mat4::Identity();`
+  - `uint64_t m_uSeedOverride = kDefaultPcg32Seed;`
+  - `bool m_bUseSeedOverride = false;`
+  - `bool m_bAutoDestroy = true;`
+  - `bool m_bAutoPlay = true;`
+- `psy` `struct SPoolTickStats`
+  - `uint32_t m_uInstancesTicked = 0u;`
+  - `uint32_t m_uInstancesSkippedByCull = 0u;`
+  - `uint32_t m_uInstancesAutoDestroyed = 0u;`
+  - `uint32_t m_uTotalAliveParticles = 0u;`
+  - `uint32_t m_uTotalStepsExecuted = 0u;`
+- `psy` `class CParticleSystemPool`
+  - `CParticleSystemPool() noexcept = default;`
+  - `~CParticleSystemPool() noexcept = default;`
+  - `CParticleSystemPool(const CParticleSystemPool&) = delete;`
+  - `CParticleSystemPool& operator=(const CParticleSystemPool&) = delete;`
+  - `CParticleSystemPool(CParticleSystemPool&&) noexcept = default;`
+  - `CParticleSystemPool& operator=(CParticleSystemPool&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(uint32_t _uMaxInstances);`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `uint32_t Prewarm(const CParticleSystemAsset& _roAsset, uint32_t _uCount, ParticleSystemAssetHandle _hAsset =;`
+  - `) noexcept;`
+  - `[[nodiscard]] ParticleSystemInstanceHandle Spawn(const CParticleSystemAsset& _roAsset, const SParticleSpawnParams& _roParams =;`
+  - `, ParticleSystemAssetHandle _hAsset;`
+  - `) noexcept;`
+  - `bool Destroy(ParticleSystemInstanceHandle _hInstance) noexcept;`
+  - `void ClearActive() noexcept;`
+  - `SPoolTickStats TickAll(const SPsyFrameTime& _roFrameTime, const IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;`
+  - `[[nodiscard]] bool IsValid(ParticleSystemInstanceHandle _hInstance) const noexcept;`
+  - `[[nodiscard]] CParticleSystemInstance* TryGet(ParticleSystemInstanceHandle _hInstance) noexcept;`
+  - `[[nodiscard]] const CParticleSystemInstance* TryGet(ParticleSystemInstanceHandle _hInstance) const noexcept;`
+  - `[[nodiscard]] uint32_t ActiveCount() const noexcept;`
+  - `[[nodiscard]] uint32_t DormantCount() const noexcept;`
+  - `[[nodiscard]] uint32_t MaxInstances() const noexcept;`
+  - `[[nodiscard]] const ParticleSystemInstanceHandle* ActiveHandles() const noexcept;`
+  - `// ... (+2 miembros públicos más)`
+- `psy` `using ParticleSystemPool = CParticleSystemPool;`
+
+## `include/psy/Pcg32.h`
+- `psy` `inline constexpr uint64_t kDefaultPcg32Seed = 0x853C49E6748FEA9BULL;`
+- `psy` `inline constexpr uint64_t kDefaultPcg32Stream = 0xDA3E39CB94B95BDBULL;`
+- `psy` `class alignas(16) CPcg32`
+  - `CPcg32() noexcept;`
+  - `explicit CPcg32(uint64_t _uSeed, uint64_t _uStream = kDefaultPcg32Stream) noexcept;`
+  - `void Seed(uint64_t _uSeed, uint64_t _uStream = kDefaultPcg32Stream) noexcept;`
+  - `[[nodiscard]] uint32_t NextUInt32() noexcept;`
+  - `[[nodiscard]] uint32_t NextUInt32Bound(uint32_t _uBound) noexcept;`
+  - `[[nodiscard]] float NextFloat01() noexcept;`
+  - `[[nodiscard]] float NextFloatBipolar() noexcept;`
+  - `[[nodiscard]] float NextFloatRange(float _fMin, float _fMax) noexcept;`
+  - `[[nodiscard]] uint64_t GetState() const noexcept;`
+  - `[[nodiscard]] uint64_t GetIncrement() const noexcept;`
+  - `[[nodiscard]] bool operator==(const CPcg32& _roOther) const noexcept;`
+  - `[[nodiscard]] bool operator!=(const CPcg32& _roOther) const noexcept;`
+- `psy` `using Pcg32 = CPcg32;`
+- `psy` `[[nodiscard]] uint32_t HashParticleId(uint32_t _uParticleId, uint32_t _uSalt = 0u) noexcept;`
+- `psy` `[[nodiscard]] float HashParticleFloat01(uint32_t _uParticleId, uint32_t _uSalt = 0u) noexcept;`
+
+## `include/psy/PsyClock.h`
+- `psy` `inline constexpr float kMinSafeParticleLifetime = 1.0e-6f;`
+- `psy` `inline constexpr float kDefaultFixedDeltaTime = 1.0f / 60.0f;`
+- `psy` `inline constexpr float kDefaultMaxDeltaTime = 0.1f;`
+- `psy` `inline constexpr float kDefaultWarmupStepDeltaTime = 1.0f / 60.0f;`
+- `psy` `inline constexpr uint32_t kDefaultMaxFixedSteps = 4u;`
+- `psy` `inline constexpr uint32_t kDefaultMaxWarmupSteps = 256u;`
+- `psy` `[[nodiscard]] constexpr float ComputeNormalizedAge(float _fAge, float _fLifetime) noexcept;`
+- `psy` `enum class ETimeMode : uint8_t`
+  - `Scaled, Unscaled`
+- `psy` `struct SPsyFrameTime`
+  - `float m_fScaledDt = 0.0f;`
+  - `float m_fUnscaledDt = 0.0f;`
+  - `constexpr SPsyFrameTime() noexcept = default;`
+  - `constexpr SPsyFrameTime(float _fScaledDt, float _fUnscaledDt);`
+  - `[[nodiscard]] static constexpr SPsyFrameTime Uniform(float _fDt) noexcept;`
+- `psy` `struct SPsyClockConfig`
+  - `ETimeMode m_eTimeMode = ETimeMode::Scaled;`
+  - `bool m_bUseFixedStep = false;`
+  - `float m_fFixedDeltaTime = kDefaultFixedDeltaTime;`
+  - `float m_fMaxDeltaTime = kDefaultMaxDeltaTime;`
+  - `uint32_t m_uMaxFixedSteps = kDefaultMaxFixedSteps;`
+  - `float m_fWarmupTime = 0.0f;`
+  - `float m_fWarmupStepDeltaTime = kDefaultWarmupStepDeltaTime;`
+  - `uint32_t m_uMaxWarmupSteps = kDefaultMaxWarmupSteps;`
+- `psy` `struct SClockAdvanceResult`
+  - `uint32_t m_uStepCount = 0u;`
+  - `float m_fStepDt = 0.0f;`
+  - `float m_fConsumedDt = 0.0f;`
+  - `float m_fInterpolationAlpha = 0.0f;`
+  - `uint32_t m_uDroppedFixedSteps = 0u;`
+  - `bool m_bDtClamped = false;`
+  - `bool m_bStepsClamped = false;`
+- `psy` `struct SWarmupPlan`
+  - `uint32_t m_uFullSteps = 0u;`
+  - `float m_fStepDt = 0.0f;`
+  - `float m_fRemainderDt = 0.0f;`
+  - `bool m_bClamped = false;`
+- `psy` `class CPsyClock`
+  - `CPsyClock() noexcept = default;`
+  - `explicit CPsyClock(const SPsyClockConfig& _roConfig) noexcept;`
+  - `void Configure(const SPsyClockConfig& _roConfig) noexcept;`
+  - `void Reset() noexcept;`
+  - `[[nodiscard]] SClockAdvanceResult AdvanceFrame(const SPsyFrameTime& _roFrameTime) noexcept;`
+  - `[[nodiscard]] SWarmupPlan ComputeWarmupPlan() const noexcept;`
+  - `[[nodiscard]] SWarmupPlan ComputeWarmupPlanForDuration(float _fDurationSeconds, float _fStepDeltaTime = 0.0f, uint32_t _uMaxSteps = 0u) const noexcept;`
+  - `[[nodiscard]] const SPsyClockConfig& GetConfig() const noexcept;`
+  - `[[nodiscard]] float GetAccumulator() const noexcept;`
+  - `[[nodiscard]] float GetTotalSimulatedTime() const noexcept;`
+- `psy` `using PsyClock = CPsyClock;`
+
+## `include/psy/PsyCulling.h`
+- `psy` `struct SPsyBoundsResult`
+  - `core::math::AABB m_oLocalBounds;`
+  - `core::math::AABB m_oWorldBounds;`
+  - `bool m_bHasActiveParticles = false;`
+- `psy` `[[nodiscard]] SPsyBoundsResult ComputeParticleSetBounds(const CParticleStorage& _roStorage, EBoundsMode _eBoundsMode, ESimulationSpace _eSimSpace, const core::math::AABB& _roFixedLocalBounds, float _fExtraPadding, const core::math::Mat4& _rm4WorldTransform) noexcept;`
+- `psy` `struct SPsyCullStats`
+  - `uint32_t m_uTotalSystems = 0u;`
+  - `uint32_t m_uVisibleSystems = 0u;`
+  - `uint32_t m_uCulledSystems = 0u;`
+  - `uint32_t m_uPausedByCullSystems = 0u;`
+  - `uint32_t m_uAlwaysVisibleSystems = 0u;`
+  - `bool m_bUsedParallelFor = false;`
+- `psy` `class CPsyFrustumCuller`
+  - `CPsyFrustumCuller() noexcept = default;`
+  - `~CPsyFrustumCuller() noexcept = default;`
+  - `CPsyFrustumCuller(const CPsyFrustumCuller&) = delete;`
+  - `CPsyFrustumCuller& operator=(const CPsyFrustumCuller&) = delete;`
+  - `CPsyFrustumCuller(CPsyFrustumCuller&&) noexcept = default;`
+  - `CPsyFrustumCuller& operator=(CPsyFrustumCuller&&) noexcept = default;`
+  - `void Reserve(uint32_t _uMaxSystems);`
+  - `void SetConfig(const render::SFrustumCullConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const render::SFrustumCullConfig& GetConfig() const noexcept;`
+  - `SPsyCullStats CullInstances(const render::SCullFrustum& _roFrustum, CParticleSystemInstance* const* _ppInstances, uint32_t _uCount, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `SPsyCullStats CullInstances(const core::math::Frustum& _roFrustum, CParticleSystemInstance* const* _ppInstances, uint32_t _uCount, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `SPsyCullStats CullInstances(const core::math::Mat4& _rm4ViewProj, CParticleSystemInstance* const* _ppInstances, uint32_t _uCount, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `SPsyCullStats CullPool(const render::SCullFrustum& _roFrustum, CParticleSystemPool& _roPool, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `SPsyCullStats CullPool(const core::math::Frustum& _roFrustum, CParticleSystemPool& _roPool, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `SPsyCullStats CullPool(const core::math::Mat4& _rm4ViewProj, CParticleSystemPool& _roPool, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bApplyCullFlags = true);`
+  - `[[nodiscard]] const std::vector<uint8_t>& GetVisibilityFlags() const noexcept;`
+  - `[[nodiscard]] const std::vector<uint32_t>& GetVisibleIndices() const noexcept;`
+  - `[[nodiscard]] bool IsVisible(uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] const SPsyCullStats& GetLastStats() const noexcept;`
+- `psy` `using PsyFrustumCuller = CPsyFrustumCuller;`
+
+## `include/psy/PsyCutout.h`
+- `psy` `inline constexpr uint32_t kPsyMinCutoutVertices = 3u;`
+- `psy` `inline constexpr uint32_t kPsyMaxCutoutVertices = 8u;`
+- `psy` `inline constexpr uint32_t kPsyDefaultCutoutQuadVertices = 4u;`
+- `psy` `inline constexpr uint32_t kPsyCutoutQuadIndexCount = 6u;`
+- `psy` `inline constexpr uint32_t kPsyCutoutMaxIndexCount = (kPsyMaxCutoutVertices - 2u) * 3u;`
+- `psy` `inline constexpr uint8_t kPsyDefaultCutoutAlphaThreshold = 0u;`
+- `psy` `inline constexpr float kPsyDefaultCutoutMinAreaSavings = 0.05f;`
+- `psy` `struct SPsyCutoutBuildConfig`
+  - `uint8_t m_uAlphaThreshold = kPsyDefaultCutoutAlphaThreshold;`
+  - `uint8_t m_uMaxVertices = static_cast<uint8_t>(kPsyMaxCutoutVertices);`
+  - `float m_fMinAreaSavings = kPsyDefaultCutoutMinAreaSavings;`
+- `psy` `struct SPsyCutoutBuildResult`
+  - `bool m_bSuccess = false;`
+  - `bool m_bUsedQuadFallback = false;`
+  - `uint32_t m_uVisiblePixelCount = 0u;`
+  - `uint32_t m_uRawHullVertexCount = 0u;`
+  - `float m_fPolygonArea = 1.0f;`
+  - `std::string m_sReason;`
+- `psy` `struct alignas(16) SPsyCutoutPolygon`
+  - `core::math::Vec2 m_av2Vertices[kPsyMaxCutoutVertices];`
+  - `uint32_t m_uVertexCount = kPsyDefaultCutoutQuadVertices;`
+  - `float m_fArea = 1.0f;`
+  - `uint8_t m_bIsCustomCutout = 0u;`
+  - `uint8_t m_bAutoCutout = 0u;`
+  - `uint8_t m_uAlphaThreshold = kPsyDefaultCutoutAlphaThreshold;`
+  - `uint8_t m_uMaxVertices = static_cast<uint8_t>(kPsyMaxCutoutVertices);`
+  - `float m_fMinAreaSavings = kPsyDefaultCutoutMinAreaSavings;`
+  - `[[nodiscard]] constexpr uint32_t GetVertexCount() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t GetIndexCount() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsCustom() const noexcept;`
+  - `[[nodiscard]] static constexpr SPsyCutoutPolygon MakeDefaultQuad() noexcept;`
+- `psy` `[[nodiscard]] inline constexpr core::math::Vec2 CutoutUvToLocalCorner(const core::math::Vec2& _rv2Uv) noexcept;`
+- `psy` `[[nodiscard]] inline constexpr uint32_t ComputeCutoutFanVertexIndex(uint32_t _uLocalVertexIndex, uint32_t _uVertexCount) noexcept;`
+- `psy` `[[nodiscard]] float ComputePolygonSignedAreaUv(const core::math::Vec2* _pVertices, uint32_t _uVertexCount) noexcept;`
+- `psy` `[[nodiscard]] float ComputePolygonAreaUv(const core::math::Vec2* _pVertices, uint32_t _uVertexCount) noexcept;`
+- `psy` `[[nodiscard]] bool IsPointInsideCutoutPolygon(const SPsyCutoutPolygon& _roPolygon, const core::math::Vec2& _rv2Point, float _fEpsilon = 1e-5f) noexcept;`
+- `psy` `[[nodiscard]] bool ValidateAndBuildCutoutPolygon(const core::math::Vec2* _pVertices, uint32_t _uVertexCount, SPsyCutoutPolygon& _roOutPolygon, std::string* _pOutError = nullptr) noexcept;`
+- `psy` `[[nodiscard]] SPsyCutoutPolygon ComputeCutoutFromAlphaMask(const uint8_t* _pRgba, uint32_t _uWidth, uint32_t _uHeight, const SPsyCutoutBuildConfig& _roConfig =;`
+
+## `include/psy/PsyDebugDraw.h`
+- `psy` `struct SPsyDebugDrawOptions`
+  - `bool m_bDrawSystemBounds = true;`
+  - `bool m_bDrawSetBounds = true;`
+  - `bool m_bDrawEmitterOrigins = true;`
+  - `bool m_bDrawEmitterShapes = true;`
+  - `uint32_t m_uCircleSegments = 16u;`
+  - `float m_fOriginAxisLength = 0.35f;`
+  - `render::Color m_oFixedBoundsColor;`
+  - `render::Color m_oDynamicBoundsColor;`
+  - `render::Color m_oCulledBoundsColor;`
+  - `render::Color m_oSetBoundsColor;`
+  - `render::Color m_oEmitterShapeColor;`
+- `psy` `void DrawParticleSystemDebug(render::CDebugDraw& _rDebugDraw, const CParticleSystemInstance& _roInstance, const SPsyDebugDrawOptions& _roOptions =;`
+- `psy` `void DrawParticleSystemsDebug(render::CDebugDraw& _rDebugDraw, const ecs::CRegistry& _rRegistry, const CParticleSystemEcsSystem& _rPsySystem, const SPsyDebugDrawOptions& _roOptions =;`
+
+## `include/psy/PsyEmitter.h`
+- `psy` `enum class EEmitterShapeType : uint8_t`
+  - `Point, Sphere, Box, Cone, Ring`
+- `psy` `enum class EParentScalePolicy : uint8_t`
+  - `None, ShapeOnly, ShapeAndSize, All`
+- `psy` `struct alignas(16) SEmitterShapeDesc`
+  - `core::math::Vec3 m_v3BoxHalfExtents = core::math::Vec3(0.5f, 0.5f, 0.5f);`
+  - `float m_fRadius = 1.0f;`
+  - `core::math::Vec3 m_v3LocalOffset = core::math::Vec3::Zero();`
+  - `float m_fInnerRadius = 0.0f;`
+  - `float m_fSurfaceRatio = 0.0f;`
+  - `float m_fConeAngleRad = 0.43633231f;`
+  - `float m_fConeLength = 1.0f;`
+  - `EEmitterShapeType m_eType = EEmitterShapeType::Point;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SEmitterShapeSample`
+  - `core::math::Vec3 m_v3LocalPosition = core::math::Vec3::Zero();`
+  - `float m_fPad0 = 0.0f;`
+  - `core::math::Vec3 m_v3LocalDirection = core::math::Vec3::UnitY();`
+  - `float m_fPad1 = 0.0f;`
+- `psy` `struct SPsyBurstDesc`
+  - `float m_fTime = 0.0f;`
+  - `uint32_t m_uCount = 0u;`
+  - `uint32_t m_uCycles = 1u;`
+  - `float m_fInterval = 0.0f;`
+- `psy` `struct alignas(16) SPsyEmitterDesc`
+  - `SEmitterShapeDesc m_oShape;`
+  - `SPsyBurstDesc m_aoBursts[kMaxBurstsPerEmitter];`
+  - `uint32_t m_uBurstCount = 0u;`
+  - `float m_fSpawnRate = 0.0f;`
+  - `float m_fShapeSpeed = 0.0f;`
+  - `float m_fInheritVelocityFactor = 0.0f;`
+  - `EParentScalePolicy m_eParentScalePolicy = EParentScalePolicy::None;`
+  - `bool m_bSubStepping = false;`
+  - `bool m_bSubStepBursts = false;`
+  - `uint8_t m_uPad = 0u;`
+  - `bool AddBurst(const SPsyBurstDesc& _roBurst) noexcept;`
+- `psy` `[[nodiscard]] SEmitterShapeSample SampleEmitterShape(const SEmitterShapeDesc& _roShape, CPcg32& _roRng) noexcept;`
+- `psy` `[[nodiscard]] core::math::Vec3 ExtractTransformScale(const core::math::Mat4& _rm4Transform) noexcept;`
+- `psy` `[[nodiscard]] core::math::Mat4 RemoveTransformScale(const core::math::Mat4& _rm4Transform) noexcept;`
+- `psy` `[[nodiscard]] core::math::Mat4 InterpolateTransform(const core::math::Mat4& _rm4Prev, const core::math::Mat4& _rm4Curr, float _fAlpha) noexcept;`
+- `psy` `[[nodiscard]] core::math::Vec3 ComputeEmitterStepVelocity(const core::math::Mat4& _rm4Prev, const core::math::Mat4& _rm4Curr, float _fStepDt) noexcept;`
+- `psy` `[[nodiscard]] uint32_t EvaluateScheduledBursts(const SPsyBurstDesc* _pBursts, uint32_t _uBurstCount, float _fPrevSetAge, float _fCurrSetAge, uint32_t _uSetLoopCount, SPsyBurstRuntimeState& _roBurstState) noexcept;`
+- `psy` `void ExecutePsyEmitter(const void* _pEmitterPayload, SEmissionContext& _roCtx) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleEmitterBinding MakePsyEmitterBinding(const SPsyEmitterDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] bool BindDeclarativeModules(CParticleSystemAsset& _roAsset) noexcept;`
+
+## `include/psy/PsyExpression.h`
+- `psy` `inline constexpr uint32_t kExprChunkSize = kDefaultTransientChunkSize;`
+- `psy` `inline constexpr uint32_t kMaxExprRegisters = 32u;`
+- `psy` `inline constexpr uint32_t kMaxExprInstructions = 256u;`
+- `psy` `inline constexpr uint32_t kMaxExprConstants = 64u;`
+- `psy` `inline constexpr uint32_t kMaxExprInputs = 16u;`
+- `psy` `inline constexpr uint32_t kMaxExprResultWidth = 4u;`
+- `psy` `inline constexpr float kExprSafeEpsilon = 1.0e-8f;`
+- `psy` `inline constexpr uint32_t kExprProgramMagic = 0x58595350u;`
+- `psy` `inline constexpr uint16_t kExprProgramVersion = 1u;`
+- `psy` `inline constexpr uint8_t kExprInvalidRegister = 0xFFu;`
+- `psy` `enum class EExprOp : uint8_t`
+  - `LoadConst, LoadInput, Move, Neg, Add, Sub, Mul, Div, Mad, Abs, ... (+22)`
+- `psy` `[[nodiscard]] constexpr uint32_t GetExprOpSourceCount(EExprOp _eOp) noexcept;`
+- `psy` `struct SExprInstruction`
+  - `EExprOp m_eOp = EExprOp::Move;`
+  - `uint8_t m_uDst = 0u;`
+  - `uint8_t m_uSrcA = 0u;`
+  - `uint8_t m_uSrcB = 0u;`
+  - `uint8_t m_uSrcC = 0u;`
+  - `uint8_t m_uReserved = 0u;`
+  - `uint16_t m_uImm = 0u;`
+- `psy` `enum class EExprInputSource : uint8_t`
+  - `ParticleChannel, UniformChannel, ContextScalar, Blackboard`
+- `psy` `enum class EExprContextScalar : uint8_t`
+  - `SystemAge, SystemDuration, DeltaTime, SetAge, SetDuration, Count`
+- `psy` `struct SExprInputBinding`
+  - `ParamId m_uParamId = kInvalidParamId;`
+  - `ChannelId m_uChannelId = kInvalidChannelId;`
+  - `EExprInputSource m_eSource = EExprInputSource::ParticleChannel;`
+  - `EChannelScalarType m_eScalarType = EChannelScalarType::Float32;`
+  - `EExprContextScalar m_eContextScalar = EExprContextScalar::Count;`
+  - `EBlackboardValueType m_eBlackboardType = EBlackboardValueType::Float;`
+  - `uint8_t m_uComponent = 0u;`
+  - `uint8_t m_auPad[5];`
+- `psy` `struct SExprOutputBinding`
+  - `ChannelId m_auChannels[kMaxExprResultWidth];`
+  - `uint8_t m_auSrcRegs[kMaxExprResultWidth];`
+  - `uint8_t m_uComponentCount = 0u;`
+  - `EChannelWriteOp m_eWriteOp = EChannelWriteOp::Set;`
+  - `uint8_t m_auPad[2];`
+- `psy` `enum class EExprValueType : uint8_t`
+  - `Float, Vec2, Vec3, Vec4`
+- `psy` `struct SExprProgramHeader`
+  - `uint32_t m_uMagic = kExprProgramMagic;`
+  - `uint16_t m_uVersion = kExprProgramVersion;`
+  - `uint16_t m_uInstructionCount = 0u;`
+  - `uint16_t m_uConstantCount = 0u;`
+  - `uint8_t m_uInputCount = 0u;`
+  - `uint8_t m_uRegisterCount = 0u;`
+  - `EExprValueType m_eResultType = EExprValueType::Float;`
+  - `uint8_t m_auResultRegs[kMaxExprResultWidth];`
+  - `uint8_t m_auReserved0[3];`
+  - `uint32_t m_uSourceHash = 0u;`
+  - `uint32_t m_auReserved1[2];`
+- `psy` `struct alignas(16) SExpressionProgram`
+  - `SExprProgramHeader m_oHeader;`
+  - `SExprInstruction m_aoInstructions[kMaxExprInstructions];`
+  - `float m_afConstants[kMaxExprConstants];`
+  - `SExprInputBinding m_aoInputs[kMaxExprInputs];`
+  - `SExprOutputBinding m_oOutput;`
+- `psy` `[[nodiscard]] bool ValidateExpressionProgram(const SExpressionProgram& _roProgram) noexcept;`
+- `psy` `[[nodiscard]] size_t GetSerializedExpressionSize(const SExpressionProgram& _roProgram) noexcept;`
+- `psy` `[[nodiscard]] size_t SerializeExpressionProgram(const SExpressionProgram& _roProgram, uint8_t* _pOutBytes, size_t _uCapacity) noexcept;`
+- `psy` `[[nodiscard]] bool DeserializeExpressionProgram(const uint8_t* _pBytes, size_t _uByteCount, SExpressionProgram& _roOutProgram) noexcept;`
+- `psy` `struct alignas(kPsyCacheLineBytes) SExprRegisterFile`
+  - `alignas(kPsyCacheLineBytes) float m_aafRegs[kMaxExprRegisters][kExprChunkSize];`
+- `psy` `struct SExprResolvedInputs`
+  - `const void* m_apStreams[kMaxExprInputs];`
+  - `float m_afUniforms[kMaxExprInputs];`
+  - `uint32_t m_uStreamMask = 0u;`
+- `psy` `void ResolveExpressionInputs(const SExpressionProgram& _roProgram, const SParticleSimContext& _roCtx, SExprResolvedInputs& _roOutInputs) noexcept;`
+- `psy` `void ExecuteExpressionChunk(const SExpressionProgram& _roProgram, const SExprResolvedInputs& _roInputs, uint32_t _uFirstIndex, uint32_t _uCount, SExprRegisterFile& _roRegs) noexcept;`
+- `psy` `void WriteExpressionOutputs(const SExpressionProgram& _roProgram, const SExprRegisterFile& _roRegs, CChannelStore& _roStore, uint32_t _uFirstIndex, uint32_t _uCount) noexcept;`
+- `psy` `struct alignas(16) SExpressionModuleDesc`
+  - `SExpressionProgram m_oProgram;`
+- `psy` `void ExecuteExpressionModule(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeExpressionModuleBinding(const SExpressionModuleDesc* _pDesc) noexcept;`
+- `psy` `void SampleExpressionFloatChunk(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleExpressionVec3Chunk(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ) noexcept;`
+- `psy` `void SampleExpressionVec4Chunk(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ, float* _pfOutW) noexcept;`
+- `psy::detail` `[[nodiscard]] size_t EstimateExpressionModulePayloadBytes(const SPsyModuleDesc& _roMod) noexcept;`
+- `psy::detail` `[[nodiscard]] bool BindExpressionModule(CParticleSystemAsset& _roAsset, SParticleSetAssetDesc& _roSet, uint16_t _uSetIndex, uint16_t _uModuleIndex, const SPsyModuleDesc& _roMod, bool& _rbOutRecognized) noexcept;`
+
+## `include/psy/PsyExpressionCompiler.h`
+- `psy` `inline constexpr uint32_t kMaxExprSourceLength = 1024u;`
+- `psy` `inline constexpr uint32_t kMaxExprNestingDepth = 32u;`
+- `psy` `inline constexpr uint32_t kExprErrorMessageCapacity = 96u;`
+- `psy` `inline constexpr uint32_t kExprNoErrorOffset = 0xFFFFFFFFu;`
+- `psy` `inline constexpr uint32_t kMaxExprBlackboardDecls = 16u;`
+- `psy` `enum class EExprCompileError : uint8_t`
+  - `None, EmptySource, SourceTooLong, UnexpectedCharacter, UnexpectedToken, UnexpectedEnd, InvalidNumber, UnknownIdentifier, UnknownAttribute, ChannelNotInSet, ... (+13)`
+- `psy` `struct SExprCompileResult`
+  - `EExprCompileError m_eError = EExprCompileError::None;`
+  - `uint32_t m_uErrorOffset = kExprNoErrorOffset;`
+  - `char m_acErrorMessage[kExprErrorMessageCapacity];`
+  - `[[nodiscard]] bool IsSuccess() const noexcept;`
+- `psy` `struct SExprBlackboardDecl`
+  - `ParamId m_uParamId = kInvalidParamId;`
+  - `EBlackboardValueType m_eType = EBlackboardValueType::Float;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct SExprCompileOptions`
+  - `const CChannelRegistry* m_pRegistry = nullptr;`
+  - `const ChannelId* m_puAllowedChannels = nullptr;`
+  - `uint32_t m_uAllowedChannelCount = 0u;`
+  - `std::string_view m_svTargetChannel;`
+  - `EChannelWriteOp m_eWriteOp = EChannelWriteOp::Set;`
+  - `const SExprBlackboardDecl* m_poBlackboardDecls = nullptr;`
+  - `uint32_t m_uBlackboardDeclCount = 0u;`
+- `psy` `[[nodiscard]] bool CompileExpression(std::string_view _svSource, const SExprCompileOptions& _roOptions, SExpressionProgram& _roOutProgram, SExprCompileResult& _roOutResult) noexcept;`
+- `psy` `struct SExprCompilerHookConfig`
+  - `SExprBlackboardDecl m_aoBlackboardDecls[kMaxExprBlackboardDecls];`
+  - `uint32_t m_uBlackboardDeclCount = 0u;`
+- `psy` `[[nodiscard]] bool CompileExpressionHook(const SPsyExpressionCompileContext& _roContext, SPsyExpressionCompileOutput& _roOutResult, void* _pUserData);`
+- `psy` `[[nodiscard]] inline SPsyExpressionCompilerHook MakeExpressionCompilerHook(const SExprCompilerHookConfig* _poConfig = nullptr) noexcept;`
+
+## `include/psy/PsyHotReloader.h`
+- `psy` `inline constexpr float kDefaultPsyHotReloadPollIntervalSeconds = 0.05f;`
+- `psy` `enum class EPsyHotReloadOutcome : uint8_t`
+  - `Succeeded, RolledBack`
+- `psy` `struct SPsyHotReloadEvent`
+  - `ParticleSystemAssetHandle m_hAsset;`
+  - `EPsyHotReloadOutcome m_eOutcome = EPsyHotReloadOutcome::RolledBack;`
+  - `uint32_t m_uPreviousVersion = 0u;`
+  - `uint32_t m_uCurrentVersion = 0u;`
+- `psy` `using PsyHotReloadCallbackFn = void (*)(const SPsyHotReloadEvent& _roEvent, void* _pUserData) noexcept;`
+- `psy` `struct SPsyHotReloaderConfig`
+  - `float m_fPollIntervalSeconds = kDefaultPsyHotReloadPollIntervalSeconds;`
+  - `bool m_bFlushUploadsOnPoll = true;`
+- `psy` `struct SPsyHotReloadStats`
+  - `uint32_t m_uWatchedCount = 0u;`
+  - `uint32_t m_uReloadsTriggered = 0u;`
+  - `uint32_t m_uReloadsSucceeded = 0u;`
+  - `uint32_t m_uReloadsRolledBack = 0u;`
+- `psy` `class CPsyHotReloader`
+  - `CPsyHotReloader() noexcept = default;`
+  - `~CPsyHotReloader() noexcept = default;`
+  - `CPsyHotReloader(const CPsyHotReloader&) = delete;`
+  - `CPsyHotReloader& operator=(const CPsyHotReloader&) = delete;`
+  - `CPsyHotReloader(CPsyHotReloader&&) noexcept = default;`
+  - `CPsyHotReloader& operator=(CPsyHotReloader&&) noexcept = default;`
+  - `[[nodiscard]] bool Initialize(assets::CAssetManager* _pAssetManager, const SPsyHotReloaderConfig& _roConfig =;`
+  - `) noexcept;`
+  - `void Shutdown() noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void SetConfig(const SPsyHotReloaderConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SPsyHotReloaderConfig& GetConfig() const noexcept;`
+  - `void SetReloadCallback(PsyHotReloadCallbackFn _pfncCallback, void* _pUserData = nullptr) noexcept;`
+  - `[[nodiscard]] bool Watch(ParticleSystemAssetHandle _hAsset);`
+  - `bool Unwatch(ParticleSystemAssetHandle _hAsset) noexcept;`
+  - `void ClearWatches() noexcept;`
+  - `[[nodiscard]] bool IsWatching(ParticleSystemAssetHandle _hAsset) const noexcept;`
+  - `uint32_t Poll(float _fDeltaSeconds = 0.0f, bool _bForcePollNow = false, std::vector<SPsyHotReloadEvent>* _pOutEvents = nullptr);`
+  - `[[nodiscard]] bool TriggerReloadNow(ParticleSystemAssetHandle _hAsset);`
+  - `uint32_t WaitAndFlushPendingReloads(std::vector<SPsyHotReloadEvent>* _pOutEvents = nullptr);`
+  - `[[nodiscard]] SPsyHotReloadStats GetStats() const noexcept;`
+- `psy` `using PsyHotReloader = CPsyHotReloader;`
+
+## `include/psy/PsyLoader.h`
+- `psy` `enum class EPsyDiagnosticSeverity : uint8_t`
+  - `Warning, Error`
+- `psy` `struct SPsyDiagnostic`
+  - `EPsyDiagnosticSeverity m_eSeverity = EPsyDiagnosticSeverity::Error;`
+  - `std::string m_sField;`
+  - `std::string m_sReason;`
+- `psy` `struct SPsyExpressionCompileContext`
+  - `const CChannelRegistry* m_pChannelRegistry = nullptr;`
+  - `const CParticleSystemAsset* m_pAsset = nullptr;`
+  - `std::string_view m_svExpressionName;`
+  - `std::string_view m_svExpressionSource;`
+  - `std::string_view m_svTargetChannel;`
+  - `uint16_t m_uSetIndex = kInvalidSetIndex;`
+  - `uint16_t m_uModuleIndex = kInvalidModuleIndex;`
+  - `EPsyModuleStage m_eStage = EPsyModuleStage::Updater;`
+- `psy` `struct SPsyExpressionCompileOutput`
+  - `std::vector<uint8_t> m_vctBytecode;`
+  - `std::string m_sErrorReason;`
+  - `uint32_t m_uErrorOffset = 0xFFFFFFFFu;`
+- `psy` `using PsyExpressionCompileFn = bool (*)(const SPsyExpressionCompileContext& _roContext, SPsyExpressionCompileOutput& _roOutResult, void* _pUserData);`
+- `psy` `class IPsyExpressionCompiler`
+  - `virtual ~IPsyExpressionCompiler() noexcept = default;`
+  - `IPsyExpressionCompiler(const IPsyExpressionCompiler&) = delete;`
+  - `IPsyExpressionCompiler& operator=(const IPsyExpressionCompiler&) = delete;`
+  - `[[nodiscard]] virtual bool Compile(const SPsyExpressionCompileContext& _roContext, SPsyExpressionCompileOutput& _roOutResult) = 0;`
+- `psy` `struct SPsyExpressionCompilerHook`
+  - `IPsyExpressionCompiler* m_pCompiler = nullptr;`
+  - `PsyExpressionCompileFn m_pfncCompile = nullptr;`
+  - `void* m_pUserData = nullptr;`
+  - `[[nodiscard]] bool IsBound() const noexcept;`
+- `psy` `struct SPsyLoadOptions`
+  - `SPsyExpressionCompilerHook m_oExpressionCompiler;`
+  - `const assets::CAssetManager* m_pTextureAssetManager = nullptr;`
+  - `bool m_bAllowFallbackOnFailure = false;`
+- `psy` `struct SPsyLoadResult`
+  - `bool m_bSuccess = false;`
+  - `std::vector<SPsyDiagnostic> m_vctDiagnostics;`
+  - `[[nodiscard]] bool HasErrors() const noexcept;`
+  - `void Clear() noexcept;`
+- `psy` `class CPsyLoader final : public assets::IAssetLoader<CParticleSystemAsset>`
+  - `CPsyLoader() noexcept = default;`
+  - `explicit CPsyLoader(SPsyExpressionCompilerHook _oCompilerHook) noexcept;`
+  - `~CPsyLoader() noexcept override = default;`
+  - `void SetExpressionCompiler(SPsyExpressionCompilerHook _oCompilerHook) noexcept;`
+  - `[[nodiscard]] const SPsyExpressionCompilerHook& GetExpressionCompiler() const noexcept;`
+  - `[[nodiscard]] bool Load(const assets::AssetLoadContext& _rContext, CParticleSystemAsset& _rOutAsset) override;`
+  - `void OnBeforeHotSwap(CParticleSystemAsset& _rOldAsset, CParticleSystemAsset& _rNewAsset) noexcept override;`
+  - `void Unload(CParticleSystemAsset& _rAsset) noexcept override;`
+  - `[[nodiscard]] std::vector<SPsyDiagnostic> GetLastDiagnostics() const;`
+  - `void ClearLastDiagnostics() noexcept;`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _svFilePath, CParticleSystemAsset& _roOutAsset, SPsyLoadResult* _pOutResult = nullptr, const SPsyLoadOptions& _roOptions =;`
+  - `);`
+  - `[[nodiscard]] static bool LoadFromJsonString(std::string_view _svJsonText, CParticleSystemAsset& _roOutAsset, SPsyLoadResult* _pOutResult = nullptr, const SPsyLoadOptions& _roOptions =;`
+  - `);`
+  - `static void PopulateSafeFallbackAsset(CParticleSystemAsset& _roOutAsset) noexcept;`
+  - `[[nodiscard]] static SPsyCutoutPolygon ComputeCutoutFromTextureAsset(const assets::TextureAsset& _roTexture, const SPsyCutoutBuildConfig& _roConfig =;`
+  - `, SPsyCutoutBuildResult* _pOutResult = nullptr) noexcept;`
+  - `static uint32_t BakeAutoCutouts(CParticleSystemAsset& _roAsset, const assets::CAssetManager& _roAssetManager) noexcept;`
+- `psy` `using PsyLoader = CPsyLoader;`
+
+## `include/psy/PsyLut.h`
+- `psy` `inline constexpr uint32_t kPsyLutMinSampleCount = 2u;`
+- `psy` `inline constexpr uint32_t kPsyLutDefaultSampleCount = 64u;`
+- `psy` `inline constexpr uint32_t kPsyLutMaxSampleCount = 128u;`
+- `psy` `enum class ECurveInterpolation : uint8_t`
+  - `Linear, Step, SmoothStep`
+- `psy` `struct SCurveKeyframe`
+  - `float m_fTime = 0.0f;`
+  - `float m_fValue = 0.0f;`
+  - `ECurveInterpolation m_eInterpolation = ECurveInterpolation::Linear;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SColorGradientKeyframe`
+  - `core::math::Vec4 m_v4LinearColor = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `float m_fTime = 0.0f;`
+  - `ECurveInterpolation m_eInterpolation = ECurveInterpolation::Linear;`
+  - `uint8_t m_auPad[11];`
+- `psy` `class alignas(64) CCurveLut`
+  - `constexpr CCurveLut() noexcept = default;`
+  - `[[nodiscard]] bool Bake(const SCurveKeyframe* _poKeyframes, uint32_t _uKeyframeCount, uint32_t _uSampleCount = kPsyLutDefaultSampleCount) noexcept;`
+  - `[[nodiscard]] bool BakeConstant(float _fValue, uint32_t _uSampleCount = kPsyLutDefaultSampleCount) noexcept;`
+  - `[[nodiscard]] inline float Evaluate(float _fT) const noexcept;`
+  - `void EvaluateChunk(const float* _pfNormalizedT, float* _pfOutValues, uint32_t _uCount) const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t GetSampleCount() const noexcept;`
+  - `[[nodiscard]] constexpr const float* GetSamples() const noexcept;`
+- `psy` `class alignas(64) CColorGradientLut`
+  - `constexpr CColorGradientLut() noexcept = default;`
+  - `[[nodiscard]] bool Bake(const SColorGradientKeyframe* _poKeyframes, uint32_t _uKeyframeCount, uint32_t _uSampleCount = kPsyLutDefaultSampleCount) noexcept;`
+  - `[[nodiscard]] bool BakeConstant(const core::math::Vec4& _rv4LinearColor, uint32_t _uSampleCount = kPsyLutDefaultSampleCount) noexcept;`
+  - `[[nodiscard]] inline core::math::Vec4 Evaluate(float _fT) const noexcept;`
+  - `void EvaluateChunk(const float* _pfNormalizedT, core::math::Vec4* _pv4OutColors, uint32_t _uCount) const noexcept;`
+  - `void EvaluateChunkSoA(const float* _pfNormalizedT, float* _pfOutR, float* _pfOutG, float* _pfOutB, float* _pfOutA, uint32_t _uCount) const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t GetSampleCount() const noexcept;`
+  - `[[nodiscard]] constexpr const core::math::Vec4* GetSamples() const noexcept;`
+- `psy` `using CurveLut = CCurveLut;`
+- `psy` `using ColorGradientLut = CColorGradientLut;`
+
+## `include/psy/PsyModules.h`
+- `psy` `enum class ESamplerMode : uint8_t`
+  - `Constant, UniformRandom, Custom`
+- `psy` `using PsySampleFloatChunkFn = void (*)(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `using PsySampleVec3ChunkFn = void (*)(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ) noexcept;`
+- `psy` `using PsySampleVec4ChunkFn = void (*)(const void* _pSamplerPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ, float* _pfOutW) noexcept;`
+- `psy` `struct alignas(16) SSamplerFloatDesc`
+  - `PsySampleFloatChunkFn m_pfncCustomEval = nullptr;`
+  - `const void* m_pCustomPayload = nullptr;`
+  - `float m_fMin = 0.0f;`
+  - `float m_fMax = 0.0f;`
+  - `ESamplerMode m_eMode = ESamplerMode::Constant;`
+  - `uint8_t m_auPad[7];`
+  - `[[nodiscard]] static constexpr SSamplerFloatDesc MakeConstant(float _fValue) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerFloatDesc MakeUniformRandom(float _fMin, float _fMax) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerFloatDesc MakeCustom(PsySampleFloatChunkFn _pfncEval, const void* _pPayload) noexcept;`
+- `psy` `struct alignas(16) SSamplerVec3Desc`
+  - `PsySampleVec3ChunkFn m_pfncCustomEval = nullptr;`
+  - `const void* m_pCustomPayload = nullptr;`
+  - `core::math::Vec3 m_v3Min = core::math::Vec3::Zero();`
+  - `ESamplerMode m_eMode = ESamplerMode::Constant;`
+  - `bool m_bUniformComponents = false;`
+  - `uint8_t m_auPad0[2];`
+  - `core::math::Vec3 m_v3Max = core::math::Vec3::Zero();`
+  - `uint32_t m_uPad1 = 0u;`
+  - `[[nodiscard]] static constexpr SSamplerVec3Desc MakeConstant(const core::math::Vec3& _rv3Value) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerVec3Desc MakeUniformRandom(const core::math::Vec3& _rv3Min, const core::math::Vec3& _rv3Max, bool _bUniformComponents = false) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerVec3Desc MakeCustom(PsySampleVec3ChunkFn _pfncEval, const void* _pPayload) noexcept;`
+- `psy` `struct alignas(16) SSamplerVec4Desc`
+  - `core::math::Vec4 m_v4Min = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4Max = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `PsySampleVec4ChunkFn m_pfncCustomEval = nullptr;`
+  - `const void* m_pCustomPayload = nullptr;`
+  - `ESamplerMode m_eMode = ESamplerMode::Constant;`
+  - `bool m_bUniformComponents = false;`
+  - `uint8_t m_auPad[14];`
+  - `[[nodiscard]] static constexpr SSamplerVec4Desc MakeConstant(const core::math::Vec4& _rv4Value) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerVec4Desc MakeUniformRandom(const core::math::Vec4& _rv4Min, const core::math::Vec4& _rv4Max, bool _bUniformComponents = false) noexcept;`
+  - `[[nodiscard]] static constexpr SSamplerVec4Desc MakeCustom(PsySampleVec4ChunkFn _pfncEval, const void* _pPayload) noexcept;`
+- `psy` `void EvaluateSamplerFloatChunk(const SSamplerFloatDesc& _roDesc, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void EvaluateSamplerVec3Chunk(const SSamplerVec3Desc& _roDesc, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ) noexcept;`
+- `psy` `void EvaluateSamplerVec4Chunk(const SSamplerVec4Desc& _roDesc, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ, float* _pfOutW) noexcept;`
+- `psy` `[[nodiscard]] inline bool IsParticleVisibleAt(const uint32_t* _puFlags, uint32_t _uStorageSlot) noexcept;`
+- `psy` `uint32_t ExecuteModulePipeline(const SParticleModuleBinding* _pModules, uint32_t _uModuleCount, SParticleSimContext& _roCtx) noexcept;`
+- `psy` `struct alignas(16) SInitLifetimeModuleDesc`
+  - `SSamplerFloatDesc m_oLifetime = SSamplerFloatDesc::MakeConstant(1.0f);`
+  - `float m_fMinLifetime = kMinSafeParticleLifetime;`
+  - `uint32_t m_auPad[3];`
+- `psy` `struct alignas(16) SInitColorModuleDesc`
+  - `SSamplerVec4Desc m_oColor = SSamplerVec4Desc::MakeConstant(core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f));`
+- `psy` `struct alignas(16) SInitSizeModuleDesc`
+  - `SSamplerVec3Desc m_oSize = SSamplerVec3Desc::MakeConstant(core::math::Vec3(1.0f, 1.0f, 1.0f));`
+  - `bool m_bMultiplyExisting = false;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SInitVelocityModuleDesc`
+  - `SSamplerVec3Desc m_oVelocity = SSamplerVec3Desc::MakeConstant(core::math::Vec3::Zero());`
+  - `ESimulationSpace m_eVelocitySpace = ESimulationSpace::Local;`
+  - `bool m_bAdditive = true;`
+  - `uint8_t m_auPad[14];`
+- `psy` `struct alignas(16) SUpdateGravityModuleDesc`
+  - `core::math::Vec3 m_v3Gravity = core::math::Vec3(0.0f, -9.81f, 0.0f);`
+  - `ESimulationSpace m_eForceSpace = ESimulationSpace::World;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SUpdateDragModuleDesc`
+  - `float m_fDrag = 0.0f;`
+  - `float m_fMinSpeed = 0.0f;`
+  - `uint32_t m_auPad[2];`
+- `psy` `void ExecuteInitLifetime(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteInitColor(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteInitSize(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteInitVelocity(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateGravity(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateDrag(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeInitLifetimeBinding(const SInitLifetimeModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeInitColorBinding(const SInitColorModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeInitSizeBinding(const SInitSizeModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeInitVelocityBinding(const SInitVelocityModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateGravityBinding(const SUpdateGravityModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateDragBinding(const SUpdateDragModuleDesc* _pDesc) noexcept;`
+
+## `include/psy/PsyRenderPass.h`
+- `psy` `struct SPsyCameraViewDesc`
+  - `core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();`
+  - `core::math::Vec3 m_v3CameraRight = core::math::Vec3::UnitX();`
+  - `core::math::Vec3 m_v3CameraUp = core::math::Vec3::UnitY();`
+  - `core::math::Vec3 m_v3CameraPos = core::math::Vec3::Zero();`
+  - `float m_fProj22 = 0.0f;`
+  - `float m_fProj32 = 0.1f;`
+  - `[[nodiscard]] static SPsyCameraViewDesc FromViewAndProj(const core::math::Mat4& _rm4View, const core::math::Mat4& _rm4Proj, const core::math::Vec3& _rv3CameraPos) noexcept;`
+- `psy` `struct SPsyDrawBatchDesc`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;`
+  - `bool m_bDoubleSided = true;`
+  - `bool m_bSoftParticles = false;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `render::Texture m_oFallbackTexture;`
+  - `EPsySortMode m_eSortMode = EPsySortMode::Auto;`
+  - `int32_t m_iSortPriority = 0;`
+  - `float m_fSortBias = 0.0f;`
+  - `SPsyCutoutPolygon m_oCutout;`
+- `psy` `struct SPsyMeshDrawBatchDesc`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::Opaque;`
+  - `bool m_bDoubleSided = false;`
+  - `bool m_bSoftParticles = false;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `render::Texture m_oFallbackTexture;`
+  - `render::BufferRange m_oVertices;`
+  - `render::BufferRange m_oIndices;`
+  - `uint32_t m_uIndexCount = 0u;`
+  - `int32_t m_iBaseVertex = 0;`
+  - `EPsySortMode m_eSortMode = EPsySortMode::Auto;`
+  - `int32_t m_iSortPriority = 0;`
+  - `float m_fSortBias = 0.0f;`
+- `psy` `struct SPsyRibbonDrawBatchDesc`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;`
+  - `bool m_bDoubleSided = true;`
+  - `bool m_bSoftParticles = false;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `render::Texture m_oFallbackTexture;`
+  - `int32_t m_iSortPriority = 0;`
+  - `float m_fSortBias = 0.0f;`
+- `psy` `struct SPsyRenderPassConfig`
+  - `uint32_t m_uMaxParticlesPerFrame = kPsyDefaultMaxParticlesPerFrame;`
+  - `uint32_t m_uMaxBatchesPerFrame = kPsyDefaultMaxBatchesPerFrame;`
+  - `bool m_bEnableSoftParticles = true;`
+- `psy` `struct SPsyRenderStats`
+  - `uint32_t m_uOpaqueBatchCount = 0u;`
+  - `uint32_t m_uTransparentBatchCount = 0u;`
+  - `uint32_t m_uOpaqueParticleCount = 0u;`
+  - `uint32_t m_uTransparentParticleCount = 0u;`
+  - `uint32_t m_uTotalVerticesPulled = 0u;`
+  - `uint32_t m_uRingBytesUploaded = 0u;`
+  - `uint32_t m_uDroppedParticleCount = 0u;`
+  - `uint32_t m_uSortedTransparentBatchCount = 0u;`
+  - `uint32_t m_uSortedParticleCount = 0u;`
+  - `uint32_t m_uActiveCutoutCount = 0u;`
+  - `uint32_t m_uMeshBatchCount = 0u;`
+  - `uint32_t m_uMeshInstanceCount = 0u;`
+  - `uint32_t m_uRibbonBatchCount = 0u;`
+  - `uint32_t m_uRibbonNodeCount = 0u;`
+  - `uint32_t m_uRibbonSegmentCount = 0u;`
+  - `bool m_bUsedDepthReadOnly = false;`
+  - `bool m_bUsedDepthCopy = false;`
+- `psy` `struct SPsyRenderGraphPasses`
+  - `render::RGPassHandle m_hOpaquePass;`
+  - `render::RGPassHandle m_hDepthCopyPass;`
+  - `render::RGPassHandle m_hTransparentPass;`
+  - `render::RGResourceHandle m_hSampledDepth;`
+- `psy` `class CPsyRenderPass`
+  - `CPsyRenderPass() = default;`
+  - `~CPsyRenderPass() = default;`
+  - `CPsyRenderPass(const CPsyRenderPass&) = delete;`
+  - `CPsyRenderPass& operator=(const CPsyRenderPass&) = delete;`
+  - `bool Initialize(render::IRenderDevice& _roDevice, render::Backend _eBackend, const SPsyRenderPassConfig& _roConfig =;`
+  - `, std::string* _pOutError = nullptr);`
+  - `void Shutdown(render::IRenderDevice& _roDevice);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `bool PrewarmAsset(render::IRenderDevice& _roDevice, const CParticleSystemAsset& _roAsset, const assets::CAssetManager* _pAssetManager = nullptr, std::string* _pOutError = nullptr);`
+  - `void BeginPass(const SPsyCameraViewDesc& _roCameraView) noexcept;`
+  - `void SetLightScene(const render::SGpuLightSceneData& _roLightScene) noexcept;`
+  - `render::SLightSyncStats SyncLights(const ecs::CRegistry& _roRegistry, const render::SLightSyncConfig& _roConfig =;`
+  - `) noexcept;`
+  - `void SetExternalLightBuffer(const render::BufferRange& _roLightRange) noexcept;`
+  - `void ClearExternalLightBuffer() noexcept;`
+  - `[[nodiscard]] const render::SGpuLightSceneData& GetLightScene() const noexcept;`
+  - `uint32_t SubmitInstance(render::IRenderDevice& _roDevice, const CParticleSystemInstance& _roInstance, const assets::CAssetManager* _pAssetManager = nullptr);`
+  - `uint32_t SubmitPool(render::IRenderDevice& _roDevice, const CParticleSystemPool& _roPool, const assets::CAssetManager* _pAssetManager = nullptr);`
+  - `bool SubmitBatch(const SGpuParticleRenderData* _pParticles, uint32_t _uParticleCount, const SPsyDrawBatchDesc& _roBatchDesc) noexcept;`
+  - `bool SubmitMeshBatch(const SGpuParticleMeshInstanceData* _pInstances, uint32_t _uInstanceCount, const SPsyMeshDrawBatchDesc& _roBatchDesc) noexcept;`
+  - `bool SubmitRibbonBatch(const SGpuParticleRibbonNodeData* _pNodes, uint32_t _uNodeCount, const SPsyRibbonDrawBatchDesc& _roBatchDesc) noexcept;`
+  - `render::RGPassHandle AddOpaquePassToRenderGraph(render::CRenderGraph& _roGraph, render::RGResourceHandle _hColorTarget, render::RGResourceHandle _hDepthTarget, render::ELoadOp _eColorLoadOp = render::ELoadOp::Load, render::Color _oClearColor = render::Color;`
+  - `, render::ELoadOp _eDepthLoadOp = render::ELoadOp::Load, const char* _pPassName = "PsyOpaquePass");`
+  - `SPsyRenderGraphPasses AddTransparentPassToRenderGraph(render::CRenderGraph& _roGraph, render::IRenderDevice& _roDevice, render::RGResourceHandle _hColorTarget, render::RGResourceHandle _hDepthTarget, int _iTargetWidth, int _iTargetHeight, const char* _pPassName = "PsyTransparentPass", const char* _pCopyPassName = "PsyDepthCopyPass");`
+  - `// ... (+18 miembros públicos más)`
+- `psy` `using CParticleRenderPass = CPsyRenderPass;`
+
+## `include/psy/PsyRenderTypes.h`
+- `psy` `inline constexpr uint32_t kPsyParticleStorageSlot = 0u;`
+- `psy` `inline constexpr uint32_t kPsyCutoutStorageSlot = 1u;`
+- `psy` `inline constexpr uint32_t kPsyDefaultMaxParticlesPerFrame = 65536u;`
+- `psy` `inline constexpr uint32_t kPsyDefaultMaxBatchesPerFrame = 512u;`
+- `psy` `inline constexpr uint32_t kPsyQuadIndexCount = 6u;`
+- `psy` `inline constexpr uint32_t kPsyMaxCutoutIndexCount = 18u;`
+- `psy` `inline constexpr size_t kMaxPsyRenderTexturePathLength = 128u;`
+- `psy` `inline constexpr float kPsyMinDepthLinearizeDenominator = 1e-7f;`
+- `psy` `inline constexpr float kPsyMinSoftFadeDistance = 1e-5f;`
+- `psy` `inline constexpr float kPsyDefaultLightingWrap = 0.5f;`
+- `psy` `enum class EPsyBillboardMode : uint8_t`
+  - `CameraFacing, VelocityAligned, WorldAligned, Axial`
+- `psy` `enum class EPsyProceduralShape : uint8_t`
+  - `None, SoftCircle, Ring, Spark4Point, NoiseDissolve`
+- `psy` `enum class EPsyBlendMode : uint8_t`
+  - `Opaque, AlphaTest, AlphaBlend, Additive, PremultipliedAlpha`
+- `psy` `[[nodiscard]] constexpr bool IsOpaquePsyBlendMode(EPsyBlendMode _eMode) noexcept;`
+- `psy` `[[nodiscard]] constexpr bool IsTransparentPsyBlendMode(EPsyBlendMode _eMode) noexcept;`
+- `psy` `[[nodiscard]] constexpr render::BlendMode ToRhiBlendMode(EPsyBlendMode _eMode) noexcept;`
+- `psy` `inline constexpr uint32_t kGpuParticleBlendModeMask = 0x7u;`
+- `psy` `inline constexpr uint32_t kGpuParticleFlagAlphaTest = 1u << 3u;`
+- `psy` `inline constexpr uint32_t kGpuParticleFlagSoftParticles = 1u << 4u;`
+- `psy` `inline constexpr uint32_t kGpuParticleFlagPremultipliedRgb = 1u << 5u;`
+- `psy` `inline constexpr uint32_t kGpuParticleFlagLit = 1u << 6u;`
+- `psy` `inline constexpr uint32_t kGpuParticleFlagFlipbookBlend = 1u << 7u;`
+- `psy` `inline constexpr uint32_t kGpuParticleBillboardShift = 8u;`
+- `psy` `inline constexpr uint32_t kGpuParticleBillboardMask = 0x3u << kGpuParticleBillboardShift;`
+- `psy` `inline constexpr uint32_t kGpuParticleProcShapeShift = 10u;`
+- `psy` `inline constexpr uint32_t kGpuParticleProcShapeMask = 0x7u << kGpuParticleProcShapeShift;`
+- `psy` `[[nodiscard]] constexpr uint32_t PackGpuParticleRenderFlags(EPsyBlendMode _eBlendMode, bool _bSoftParticles, bool _bLit = false, bool _bFlipbookBlend = false, EPsyBillboardMode _eBillboardMode = EPsyBillboardMode::CameraFacing, EPsyProceduralShape _eProceduralShape = EPsyProceduralShape::None) noexcept;`
+- `psy` `[[nodiscard]] constexpr EPsyBillboardMode UnpackGpuParticleBillboardMode(uint32_t _uFlags) noexcept;`
+- `psy` `[[nodiscard]] constexpr EPsyProceduralShape UnpackGpuParticleProceduralShape(uint32_t _uFlags) noexcept;`
+- `psy` `enum class EPsySortMode : uint8_t`
+  - `Auto, None, BackToFront`
+- `psy` `[[nodiscard]] constexpr bool ShouldSortPsyParticles(EPsyBlendMode _eBlendMode, EPsySortMode _eSortMode) noexcept;`
+- `psy` `struct SPsySortKey`
+  - `float m_fDistSq = 0.0f;`
+  - `uint32_t m_uSlotIndex = 0u;`
+- `psy` `[[nodiscard]] inline uint32_t PackPsyLightingWrapAux(float _fWrap) noexcept;`
+- `psy` `[[nodiscard]] inline float UnpackPsyLightingWrapAux(uint32_t _uAuxData0) noexcept;`
+- `psy` `[[nodiscard]] inline uint32_t PackPsyAuxData0(bool _bLit, float _fLightingWrap, uint16_t _uCutoutIndex) noexcept;`
+- `psy` `[[nodiscard]] constexpr uint16_t UnpackPsyCutoutIndexAux(uint32_t _uAuxData0) noexcept;`
+- `psy` `struct alignas(16) SGpuParticleCutout`
+  - `core::math::Vec4 m_av4PackedUvs[4];`
+  - `uint32_t m_uVertexCount = kPsyDefaultCutoutQuadVertices;`
+  - `uint32_t m_uIndexCount = kPsyQuadIndexCount;`
+  - `uint32_t m_uReserved0 = 0u;`
+  - `uint32_t m_uReserved1 = 0u;`
+- `psy` `[[nodiscard]] inline SGpuParticleCutout MakeGpuParticleCutout(const SPsyCutoutPolygon& _roPolygon) noexcept;`
+- `psy` `[[nodiscard]] inline SGpuParticleCutout MakeDefaultQuadGpuCutout() noexcept;`
+- `psy` `struct alignas(16) SGpuParticleRenderData`
+  - `core::math::Vec4 m_v4PositionAndRoll = core::math::Vec4(0.0f, 0.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4SizeAndFade = core::math::Vec4(1.0f, 1.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4UvRect = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);`
+  - `uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uRenderFlags = 0u;`
+  - `uint32_t m_uAuxData0 = 0u;`
+  - `uint32_t m_uParticleId = 0u;`
+  - `core::math::Vec4 m_v4AxisAndBlend = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4UvRectNext = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4PivotAndProcParams = core::math::Vec4(0.0f, 0.0f, 0.5f, 1.0f);`
+- `psy` `using GpuParticleRenderData = SGpuParticleRenderData;`
+- `psy` `struct alignas(16) SGpuParticleIndirectCommand`
+  - `uint32_t m_uVertexCount = 0u;`
+  - `uint32_t m_uInstanceCount = 1u;`
+  - `uint32_t m_uFirstVertex = 0u;`
+  - `uint32_t m_uFirstInstance = 0u;`
+- `psy` `struct alignas(16) SPsyParticlePushConstants`
+  - `core::math::Mat4 m_m4ViewProj = core::math::Mat4::Identity();`
+  - `core::math::Vec4 m_v4CameraRightAndProj22 = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4CameraUpAndProj32 = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.1f);`
+  - `core::math::Vec4 m_v4CameraPosAndAlphaCutoff = core::math::Vec4(0.0f, 0.0f, 0.0f, 0.0f);`
+  - `uint32_t m_uParticleOffset = 0u;`
+  - `uint32_t m_uParticleCount = 0u;`
+  - `uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;`
+  - `uint32_t m_uDepthTextureIndex = render::kInvalidBindlessIndex;`
+- `psy` `inline void ExtractCameraBasisFromViewMatrix(const core::math::Mat4& _rm4View, core::math::Vec3& _rv3OutRight, core::math::Vec3& _rv3OutUp, core::math::Vec3& _rv3OutForward) noexcept;`
+- `psy` `inline constexpr void ExtractReverseZLinearizationParams(const core::math::Mat4& _rm4Proj, float& _rfOutProj22, float& _rfOutProj32) noexcept;`
+- `psy` `inline constexpr void MakeReverseZLinearizationParamsFromNearFar(float _fNear, float _fFar, float& _rfOutProj22, float& _rfOutProj32) noexcept;`
+- `psy` `[[nodiscard]] inline float LinearizeReverseZDepth(float _fReverseZNdcDepth, float _fProj22, float _fProj32) noexcept;`
+- `psy` `[[nodiscard]] inline float ComputeSoftParticleFade(float _fSceneLinearDepth, float _fParticleLinearDepth, float _fSoftFadeDistance) noexcept;`
+- `psy` `struct SPsyBillboardBasis`
+  - `core::math::Vec3 m_v3Right = core::math::Vec3::UnitX();`
+  - `core::math::Vec3 m_v3Up = core::math::Vec3::UnitY();`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3(0.0f, 0.0f, 1.0f);`
+- `psy` `[[nodiscard]] inline core::math::Vec3 SafeNormalizeVec3(const core::math::Vec3& _rv3Vec, const core::math::Vec3& _rv3Fallback) noexcept;`
+- `psy` `[[nodiscard]] inline SPsyBillboardBasis ComputePsyBillboardBasis(EPsyBillboardMode _eMode, const core::math::Vec3& _rv3WorldCenter, const core::math::Vec3& _rv3AxisOrVel, const core::math::Vec3& _rv3CamRight, const core::math::Vec3& _rv3CamUp, const core::math::Vec3& _rv3CamPos) noexcept;`
+- `psy` `[[nodiscard]] inline core::math::Vec3 ComputePsyBillboardVertexPosition(const core::math::Vec3& _rv3WorldCenter, const SPsyBillboardBasis& _roBasis, const core::math::Vec2& _rv2LocalCorner, const core::math::Vec2& _rv2Pivot, float _fRollRadians, float _fWidth, float _fHeight) noexcept;`
+- `psy` `[[nodiscard]] inline core::math::Vec2 ClampFlipbookCellUv(const core::math::Vec2& _rv2LocalUv, const core::math::Vec4& _rv4UvRect, uint32_t _uTexWidth, uint32_t _uTexHeight) noexcept;`
+- `psy` `[[nodiscard]] inline core::math::Vec3 EvaluatePsySpriteWrapLighting(const core::math::Vec3& _rv3WorldPos, const core::math::Vec3& _rv3Normal, const render::SGpuLightSceneData& _roLightScene, float _fWrap = kPsyDefaultLightingWrap) noexcept;`
+- `psy` `struct alignas(16) SPsySpriteRenderModuleDesc`
+  - `core::math::Vec4 m_v4ColorTint = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4UvRect = core::math::Vec4(0.0f, 0.0f, 1.0f, 1.0f);`
+  - `core::math::Vec2 m_v2SizeScale = core::math::Vec2(1.0f, 1.0f);`
+  - `float m_fSoftFadeDistance = 0.0f;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `assets::AssetID m_uTextureAssetId = assets::kInvalidAssetID;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uIndexCountPerSprite = kPsyQuadIndexCount;`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;`
+  - `bool m_bDoubleSided = true;`
+  - `bool m_bEnableSoftParticles = false;`
+  - `bool m_bSrgbTexture = true;`
+  - `EPsyBillboardMode m_eBillboardMode = EPsyBillboardMode::CameraFacing;`
+  - `EPsyProceduralShape m_eProceduralShape = EPsyProceduralShape::None;`
+  - `bool m_bLit = false;`
+  - `EPsySortMode m_eSortMode = EPsySortMode::Auto;`
+  - `uint32_t m_uFlipbookColumns = 1u;`
+  - `uint32_t m_uFlipbookRows = 1u;`
+  - `core::math::Vec2 m_v2Pivot = core::math::Vec2(0.0f, 0.0f);`
+  - `float m_fFrameBlending = 0.0f;`
+  - `float m_fVelocityStretch = 0.0f;`
+  - `core::math::Vec3 m_v3AlignmentAxis = core::math::Vec3(0.0f, 1.0f, 0.0f);`
+  - `float m_fProceduralParam0 = 0.5f;`
+  - `float m_fProceduralParam1 = 1.0f;`
+  - `// ... (+9 miembros públicos más)`
+- `psy` `[[nodiscard]] uint32_t PackPsySpriteParticles(const SPsySpriteRenderModuleDesc& _roModuleDesc, const CParticleStorage& _roStorage, const SActiveSpans& _roActiveSpans, ESimulationSpace _eEffectiveSimSpace, const core::math::Mat4& _rm4WorldTransform, uint32_t _uResolvedBindlessTexIndex, SGpuParticleRenderData* _pOutBuffer, uint32_t _uMaxOutParticles, uint16_t _uCutoutIndex = 0u) noexcept;`
+- `psy` `[[nodiscard]] uint32_t PackPsySpriteParticlesSorted(const SPsySpriteRenderModuleDesc& _roModuleDesc, const CParticleStorage& _roStorage, const SActiveSpans& _roActiveSpans, ESimulationSpace _eEffectiveSimSpace, const core::math::Mat4& _rm4WorldTransform, const core::math::Vec3& _rv3CameraPos, uint32_t _uResolvedBindlessTexIndex, SPsySortKey* _pSortScratch, uint32_t _uSortScratchCapacity, SGpuParticleRenderData* _pOutBuffer, uint32_t _uMaxOutParticles, uint16_t _uCutoutIndex = 0u) noexcept;`
+- `psy` `uint32_t PackPsySpriteRenderData(const void* _pRenderPayload, const SParticleRenderPackContext& _roCtx) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleRenderBinding MakePsySpriteRenderBinding(const SPsySpriteRenderModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline const SPsySpriteRenderModuleDesc* TryGetSpriteRenderModuleDesc(const SParticleRenderBinding& _roBinding) noexcept;`
+- `psy` `[[nodiscard]] size_t EstimatePsyRenderModulePayloadBytes(const SPsyModuleDesc& _roMod) noexcept;`
+- `psy` `[[nodiscard]] bool BindPsyRenderModules(CParticleSystemAsset& _roAsset) noexcept;`
+- `psy` `struct alignas(16) SGpuParticleMeshInstanceData`
+  - `core::math::Vec4 m_v4ModelRow0 = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4ModelRow1 = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4ModelRow2 = core::math::Vec4(0.0f, 0.0f, 1.0f, 0.0f);`
+  - `core::math::Vec4 m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4MaterialParams = core::math::Vec4(0.0f, 0.5f, 0.0f, 0.5f);`
+  - `uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uRenderFlags = 0u;`
+  - `uint32_t m_uAuxData0 = 0u;`
+  - `uint32_t m_uParticleId = 0u;`
+- `psy` `using GpuParticleMeshInstanceData = SGpuParticleMeshInstanceData;`
+- `psy` `struct alignas(16) SPsyMeshRenderModuleDesc`
+  - `core::math::Vec4 m_v4ColorTint = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec3 m_v3ScaleMultiplier = core::math::Vec3(1.0f, 1.0f, 1.0f);`
+  - `float m_fSoftFadeDistance = 0.0f;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `float m_fMetallic = 0.0f;`
+  - `float m_fRoughness = 0.5f;`
+  - `float m_fLightingWrap = kPsyDefaultLightingWrap;`
+  - `assets::AssetID m_uMeshAssetId = assets::kInvalidAssetID;`
+  - `assets::AssetID m_uTextureAssetId = assets::kInvalidAssetID;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uSubmeshIndex = 0xFFFFFFFFu;`
+  - `int32_t m_iSortPriority = 0;`
+  - `float m_fSortBias = 0.0f;`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::Opaque;`
+  - `bool m_bDoubleSided = false;`
+  - `bool m_bEnableSoftParticles = false;`
+  - `bool m_bSrgbTexture = true;`
+  - `bool m_bLit = true;`
+  - `bool m_bOrientToVelocity = false;`
+  - `EPsySortMode m_eSortMode = EPsySortMode::Auto;`
+  - `uint8_t m_uPad0 = 0u;`
+  - `uint32_t m_uReserved0 = 0u;`
+  - `uint32_t m_uReserved1 = 0u;`
+  - `char m_acMeshPath[kMaxPsyRenderTexturePathLength];`
+  - `// ... (+6 miembros públicos más)`
+- `psy` `inline constexpr uint32_t kGpuRibbonFlagConnectNext = 1u << 0u;`
+- `psy` `struct alignas(16) SGpuParticleRibbonNodeData`
+  - `core::math::Vec4 m_v4PositionAndWidth = core::math::Vec4(0.0f, 0.0f, 0.0f, 0.25f);`
+  - `core::math::Vec4 m_v4TangentAndU = core::math::Vec4(0.0f, 1.0f, 0.0f, 0.0f);`
+  - `core::math::Vec4 m_v4Color = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `core::math::Vec4 m_v4FadeAndUvV = core::math::Vec4(0.0f, 0.5f, 0.0f, 1.0f);`
+  - `uint32_t m_uRibbonId = kDefaultRibbonId;`
+  - `uint32_t m_uSegmentFlags = 0u;`
+  - `uint32_t m_uTextureIndex = render::kInvalidBindlessIndex;`
+  - `uint32_t m_uRenderFlags = 0u;`
+  - `uint32_t m_uAuxData0 = 0u;`
+  - `uint32_t m_uParticleId = 0u;`
+  - `uint32_t m_uReserved0 = 0u;`
+  - `uint32_t m_uReserved1 = 0u;`
+- `psy` `using GpuParticleRibbonNodeData = SGpuParticleRibbonNodeData;`
+- `psy` `inline void ComputePsyRibbonSideAndNormal(const core::math::Vec3& _rv3NodePos, const core::math::Vec3& _rv3Tangent, const core::math::Vec3& _rv3CamRight, const core::math::Vec3& _rv3CamUp, const core::math::Vec3& _rv3CamPos, core::math::Vec3& _rv3OutSide, core::math::Vec3& _rv3OutNormal) noexcept;`
+- `psy` `struct alignas(16) SPsyRibbonRenderModuleDesc`
+  - `core::math::Vec4 m_v4ColorTint = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `float m_fWidthScale = 1.0f;`
+  - `float m_fMinWidth = 0.0f;`
+  - `float m_fSoftFadeDistance = 0.0f;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `float m_fUvScaleU = 1.0f;`
+  - `float m_fUvOffsetU = 0.0f;`
+  - `float m_fUvScaleV = 1.0f;`
+  - `float m_fUvOffsetV = 0.0f;`
+  - `assets::AssetID m_uTextureAssetId = assets::kInvalidAssetID;`
+  - `uint32_t m_uTextureBindlessIndex = render::kInvalidBindlessIndex;`
+  - `float m_fLightingWrap = kPsyDefaultLightingWrap;`
+  - `EPsyBlendMode m_eBlendMode = EPsyBlendMode::AlphaBlend;`
+  - `bool m_bDoubleSided = true;`
+  - `bool m_bEnableSoftParticles = false;`
+  - `bool m_bSrgbTexture = true;`
+  - `bool m_bLit = false;`
+  - `bool m_bTileUvByDistance = false;`
+  - `uint8_t m_uPad0 = 0u;`
+  - `uint8_t m_uPad1 = 0u;`
+  - `int32_t m_iSortPriority = 0;`
+  - `float m_fSortBias = 0.0f;`
+  - `uint32_t m_uReserved0 = 0u;`
+  - `uint32_t m_uReserved1 = 0u;`
+  - `// ... (+6 miembros públicos más)`
+- `psy` `[[nodiscard]] uint32_t PackPsyMeshParticles(const SPsyMeshRenderModuleDesc& _roModuleDesc, const CParticleStorage& _roStorage, const SActiveSpans& _roActiveSpans, ESimulationSpace _eEffectiveSimSpace, const core::math::Mat4& _rm4WorldTransform, uint32_t _uResolvedBindlessTexIndex, SGpuParticleMeshInstanceData* _pOutBuffer, uint32_t _uMaxOutInstances) noexcept;`
+- `psy` `[[nodiscard]] uint32_t PackPsyMeshParticlesSorted(const SPsyMeshRenderModuleDesc& _roModuleDesc, const CParticleStorage& _roStorage, const SActiveSpans& _roActiveSpans, ESimulationSpace _eEffectiveSimSpace, const core::math::Mat4& _rm4WorldTransform, const core::math::Vec3& _rv3CameraPos, uint32_t _uResolvedBindlessTexIndex, SPsySortKey* _pSortScratch, uint32_t _uSortScratchCapacity, SGpuParticleMeshInstanceData* _pOutBuffer, uint32_t _uMaxOutInstances) noexcept;`
+- `psy` `[[nodiscard]] uint32_t PackPsyRibbonNodes(const SPsyRibbonRenderModuleDesc& _roModuleDesc, const CParticleStorage& _roStorage, const SActiveSpans& _roActiveSpans, ESimulationSpace _eEffectiveSimSpace, const core::math::Mat4& _rm4WorldTransform, uint32_t _uResolvedBindlessTexIndex, SGpuParticleRibbonNodeData* _pOutBuffer, uint32_t _uMaxOutNodes, uint32_t* _pOutConnectedSegmentCount = nullptr) noexcept;`
+- `psy` `uint32_t PackPsyMeshRenderData(const void* _pRenderPayload, const SParticleRenderPackContext& _roCtx) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleRenderBinding MakePsyMeshRenderBinding(const SPsyMeshRenderModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline const SPsyMeshRenderModuleDesc* TryGetMeshRenderModuleDesc(const SParticleRenderBinding& _roBinding) noexcept;`
+- `psy` `uint32_t PackPsyRibbonRenderData(const void* _pRenderPayload, const SParticleRenderPackContext& _roCtx) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleRenderBinding MakePsyRibbonRenderBinding(const SPsyRibbonRenderModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline const SPsyRibbonRenderModuleDesc* TryGetRibbonRenderModuleDesc(const SParticleRenderBinding& _roBinding) noexcept;`
+
+## `include/psy/PsySamplers.h`
+- `psy` `enum class EInterpolationMode : uint8_t`
+  - `DeltaTime, SystemLifetime, SetLifetime, ParticleLifetime, NormalizedAttribute`
+- `psy` `struct alignas(16) SInterpolationInput`
+  - `float m_fAttributeMin = 0.0f;`
+  - `float m_fAttributeMax = 1.0f;`
+  - `ChannelId m_uAttributeChannel = kInvalidChannelId;`
+  - `EInterpolationMode m_eMode = EInterpolationMode::ParticleLifetime;`
+  - `bool m_bClampOutput = true;`
+  - `uint8_t m_auPad[4];`
+  - `[[nodiscard]] static constexpr SInterpolationInput MakeDeltaTime() noexcept;`
+  - `[[nodiscard]] static constexpr SInterpolationInput MakeSystemLifetime() noexcept;`
+  - `[[nodiscard]] static constexpr SInterpolationInput MakeSetLifetime() noexcept;`
+  - `[[nodiscard]] static constexpr SInterpolationInput MakeParticleLifetime() noexcept;`
+  - `[[nodiscard]] static constexpr SInterpolationInput MakeNormalizedAttribute(ChannelId _uChannelId, float _fMin, float _fMax, bool _bClamp = true) noexcept;`
+- `psy` `void EvaluateInterpolationInputChunk(const SInterpolationInput& _roInput, const SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutT) noexcept;`
+- `psy` `enum class EChannelWriteOp : uint8_t`
+  - `Set, Add, Multiply`
+- `psy` `struct STargetChannelBinding`
+  - `ChannelId m_auChannels[4];`
+  - `uint8_t m_uComponentCount = 0u;`
+  - `EChannelWriteOp m_eWriteOp = EChannelWriteOp::Set;`
+  - `uint8_t m_auPad[2];`
+  - `[[nodiscard]] static constexpr STargetChannelBinding MakeScalar(ChannelId _uCh, EChannelWriteOp _eOp = EChannelWriteOp::Set) noexcept;`
+  - `[[nodiscard]] static constexpr STargetChannelBinding MakeScalar(EBuiltInChannel _eCh, EChannelWriteOp _eOp = EChannelWriteOp::Set) noexcept;`
+  - `[[nodiscard]] static constexpr STargetChannelBinding MakeVec3(ChannelId _uX, ChannelId _uY, ChannelId _uZ, EChannelWriteOp _eOp = EChannelWriteOp::Set) noexcept;`
+  - `[[nodiscard]] static constexpr STargetChannelBinding MakeVec4(ChannelId _uX, ChannelId _uY, ChannelId _uZ, ChannelId _uW, EChannelWriteOp _eOp = EChannelWriteOp::Set) noexcept;`
+- `psy` `enum class EEasingMode : uint8_t`
+  - `Linear, SmoothStep, EaseIn, EaseOut`
+- `psy` `enum class EOscillatorWaveform : uint8_t`
+  - `Sin, Triangle, Sawtooth`
+- `psy` `[[nodiscard]] float EvaluateEasing(float _fT, EEasingMode _eEasing) noexcept;`
+- `psy` `[[nodiscard]] float SimplexNoise1D(float _fX, uint32_t _uSeed = 0u) noexcept;`
+- `psy` `[[nodiscard]] float SimplexNoise3D(float _fX, float _fY, float _fZ, uint32_t _uSeed = 0u) noexcept;`
+- `psy` `[[nodiscard]] core::math::Vec3 CurlNoise3D(const core::math::Vec3& _rv3Pos, float _fEpsilon = 0.01f, uint32_t _uSeed = 0u) noexcept;`
+- `psy` `struct SFlipbookCellUv`
+  - `float m_fU0 = 0.0f;`
+  - `float m_fV0 = 0.0f;`
+  - `float m_fU1 = 1.0f;`
+  - `float m_fV1 = 1.0f;`
+- `psy` `struct SFlipbookSample`
+  - `uint32_t m_uFrame0 = 0u;`
+  - `uint32_t m_uFrame1 = 0u;`
+  - `float m_fBlend = 0.0f;`
+  - `SFlipbookCellUv m_oUv0;`
+  - `SFlipbookCellUv m_oUv1;`
+- `psy` `[[nodiscard]] SFlipbookCellUv ComputeFlipbookCellUv(uint32_t _uFrameIndex, uint32_t _uColumns, uint32_t _uRows, float _fHalfTexelInsetU = 0.0f, float _fHalfTexelInsetV = 0.0f) noexcept;`
+- `psy` `[[nodiscard]] SFlipbookSample EvaluateFlipbookSample(float _fNormalizedT, uint32_t _uColumns, uint32_t _uRows, uint32_t _uFrameCount, uint32_t _uStartFrame, float _fCycles, bool _bLoop, bool _bFrameBlending, float _fHalfTexelInsetU = 0.0f, float _fHalfTexelInsetV = 0.0f) noexcept;`
+- `psy` `struct alignas(16) SGaussianRandomSamplerDesc`
+  - `float m_fMean = 0.0f;`
+  - `float m_fStdDev = 1.0f;`
+  - `float m_fMinClamp = -1.0e6f;`
+  - `float m_fMaxClamp = 1.0e6f;`
+  - `bool m_bClamp = false;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SWeightedChoiceSamplerDesc`
+  - `static constexpr uint32_t kMaxChoices = 8u;`
+  - `float m_afValues[kMaxChoices];`
+  - `float m_afWeights[kMaxChoices];`
+  - `uint32_t m_uCount = 0u;`
+  - `uint32_t m_uSalt = 0u;`
+  - `bool m_bUseParticleHash = false;`
+  - `uint8_t m_auPad[7];`
+- `psy` `struct alignas(16) SParticleHashSamplerDesc`
+  - `float m_fMin = 0.0f;`
+  - `float m_fMax = 1.0f;`
+  - `uint32_t m_uSalt = 0u;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SLinearSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `float m_fStart = 0.0f;`
+  - `float m_fEnd = 1.0f;`
+  - `EEasingMode m_eEasing = EEasingMode::Linear;`
+  - `uint8_t m_auPad[7];`
+- `psy` `struct alignas(16) SCurveLutSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `const CCurveLut* m_pLut = nullptr;`
+  - `uint32_t m_uLutIndex = CParticleSystemAsset::kInvalidLutIndex;`
+  - `float m_fScale = 1.0f;`
+  - `float m_fBias = 0.0f;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SColorGradientLutSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `const CColorGradientLut* m_pLut = nullptr;`
+  - `uint32_t m_uLutIndex = CParticleSystemAsset::kInvalidLutIndex;`
+  - `float m_fIntensityScale = 1.0f;`
+  - `uint32_t m_auPad[2];`
+- `psy` `struct alignas(16) SRemapSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `float m_fInMin = 0.0f;`
+  - `float m_fInMax = 1.0f;`
+  - `float m_fOutMin = 0.0f;`
+  - `float m_fOutMax = 1.0f;`
+  - `bool m_bClamp = true;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SSimplexNoise1DSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `float m_fFrequency = 1.0f;`
+  - `float m_fAmplitude = 1.0f;`
+  - `float m_fPhase = 0.0f;`
+  - `float m_fBias = 0.0f;`
+  - `uint32_t m_uSeed = 0u;`
+  - `uint32_t m_auPad[3];`
+- `psy` `struct alignas(16) SSimplexNoise3DSamplerDesc`
+  - `core::math::Vec3 m_v3Offset = core::math::Vec3::Zero();`
+  - `float m_fFrequency = 1.0f;`
+  - `core::math::Vec3 m_v3ScrollVelocity = core::math::Vec3::Zero();`
+  - `float m_fAmplitude = 1.0f;`
+  - `float m_fBias = 0.0f;`
+  - `uint32_t m_uSeed = 0u;`
+  - `bool m_bUseSystemAge = true;`
+  - `uint8_t m_auPad[7];`
+- `psy` `struct alignas(16) SCurlNoise3DSamplerDesc`
+  - `core::math::Vec3 m_v3Offset = core::math::Vec3::Zero();`
+  - `float m_fFrequency = 1.0f;`
+  - `core::math::Vec3 m_v3ScrollVelocity = core::math::Vec3::Zero();`
+  - `float m_fStrength = 1.0f;`
+  - `float m_fEpsilon = 0.01f;`
+  - `uint32_t m_uSeed = 0u;`
+  - `ESimulationSpace m_eForceSpace = ESimulationSpace::World;`
+  - `bool m_bUseSystemAge = true;`
+  - `uint8_t m_auPad[6];`
+- `psy` `struct alignas(16) SOscillatorSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `float m_fFrequency = 1.0f;`
+  - `float m_fAmplitude = 1.0f;`
+  - `float m_fPhase = 0.0f;`
+  - `float m_fBias = 0.0f;`
+  - `EOscillatorWaveform m_eWaveform = EOscillatorWaveform::Sin;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SFlipbookSamplerDesc`
+  - `SInterpolationInput m_oInput;`
+  - `uint32_t m_uColumns = 1u;`
+  - `uint32_t m_uRows = 1u;`
+  - `uint32_t m_uFrameCount = 1u;`
+  - `uint32_t m_uStartFrame = 0u;`
+  - `float m_fCycles = 1.0f;`
+  - `float m_fHalfTexelInsetU = 0.0f;`
+  - `float m_fHalfTexelInsetV = 0.0f;`
+  - `bool m_bLoop = false;`
+  - `bool m_bFrameBlending = true;`
+  - `uint8_t m_auPad[2];`
+- `psy` `struct alignas(16) SRandomSubUvSamplerDesc`
+  - `uint32_t m_uColumns = 1u;`
+  - `uint32_t m_uRows = 1u;`
+  - `uint32_t m_uFrameCount = 1u;`
+  - `uint32_t m_uStartFrame = 0u;`
+  - `uint32_t m_uSalt = 0u;`
+  - `uint32_t m_auPad[3];`
+- `psy` `struct alignas(16) SBlackboardParamSamplerDesc`
+  - `core::math::Vec4 m_v4Fallback = core::math::Vec4::Zero();`
+  - `ParamId m_uParamId = kInvalidParamId;`
+  - `uint32_t m_auPad[3];`
+- `psy` `void SampleGaussianRandomFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleWeightedChoiceFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleParticleHashFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleLinearFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleCurveLutFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleColorGradientLutVec4Chunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutR, float* _pfOutG, float* _pfOutB, float* _pfOutA) noexcept;`
+- `psy` `void SampleRemapFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleSimplexNoise1DFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleSimplexNoise3DFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleCurlNoise3DVec3Chunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ) noexcept;`
+- `psy` `void SampleOscillatorFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleFlipbookFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleRandomSubUvFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleBlackboardFloatChunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutValues) noexcept;`
+- `psy` `void SampleBlackboardVec3Chunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ) noexcept;`
+- `psy` `void SampleBlackboardVec4Chunk(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk, float* _pfOutX, float* _pfOutY, float* _pfOutZ, float* _pfOutW) noexcept;`
+- `psy` `struct alignas(16) SAngularVelocityModuleDesc`
+  - `SSamplerVec3Desc m_oAngularVelocity = SSamplerVec3Desc::MakeConstant(core::math::Vec3::Zero());`
+  - `bool m_bAdditive = false;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SUpdateAngularDragModuleDesc`
+  - `float m_fDrag = 0.0f;`
+  - `float m_fMinAngularSpeed = 0.0f;`
+  - `uint32_t m_auPad[2];`
+- `psy` `struct alignas(16) SUpdatePointForceModuleDesc`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `float m_fStrength = 10.0f;`
+  - `float m_fRadius = 0.0f;`
+  - `float m_fFalloffExponent = 2.0f;`
+  - `float m_fEpsilon = 0.05f;`
+  - `ESimulationSpace m_eForceSpace = ESimulationSpace::World;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SUpdateVortexModuleDesc`
+  - `core::math::Vec3 m_v3Center = core::math::Vec3::Zero();`
+  - `float m_fTangentialStrength = 5.0f;`
+  - `core::math::Vec3 m_v3Axis = core::math::Vec3::Up();`
+  - `float m_fRadialPull = 0.0f;`
+  - `float m_fAxialForce = 0.0f;`
+  - `float m_fRadius = 0.0f;`
+  - `float m_fEpsilon = 0.05f;`
+  - `ESimulationSpace m_eForceSpace = ESimulationSpace::World;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SUpdateRotationFacingVelocityModuleDesc`
+  - `core::math::Vec3 m_v3ReferenceUp = core::math::Vec3::Up();`
+  - `float m_fMinSpeed = 1.0e-4f;`
+  - `bool m_bAlignRoll2D = false;`
+  - `uint8_t m_auPad[15];`
+- `psy` `struct alignas(16) SUpdateStretchByVelocityModuleDesc`
+  - `core::math::Vec3 m_v3BaseSize = core::math::Vec3::One();`
+  - `float m_fVelocityScale = 0.1f;`
+  - `float m_fMinStretch = 1.0f;`
+  - `float m_fMaxStretch = 5.0f;`
+  - `uint8_t m_uStretchAxis = 1u;`
+  - `uint8_t m_auPad[7];`
+- `psy` `struct alignas(16) SUpdateCurlNoise3DModuleDesc`
+  - `SCurlNoise3DSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget = STargetChannelBinding::MakeVec3(ToChannelId(EBuiltInChannel::AccX), ToChannelId(EBuiltInChannel::AccY), ToChannelId(EBuiltInChannel::AccZ), EChannelWriteOp::Add);`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SConstantChannelModuleDesc`
+  - `core::math::Vec4 m_v4Value = core::math::Vec4::Zero();`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SUniformRandomChannelModuleDesc`
+  - `core::math::Vec4 m_v4Min = core::math::Vec4::Zero();`
+  - `core::math::Vec4 m_v4Max = core::math::Vec4::One();`
+  - `STargetChannelBinding m_oTarget;`
+  - `bool m_bUniformComponents = false;`
+  - `uint8_t m_auPad[3];`
+- `psy` `struct alignas(16) SGaussianRandomChannelModuleDesc`
+  - `SGaussianRandomSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SWeightedChoiceChannelModuleDesc`
+  - `SWeightedChoiceSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SParticleHashChannelModuleDesc`
+  - `SParticleHashSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SLinearChannelModuleDesc`
+  - `SLinearSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SCurveLutChannelModuleDesc`
+  - `SCurveLutSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SColorGradientLutChannelModuleDesc`
+  - `SColorGradientLutSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget = STargetChannelBinding::MakeVec4(ToChannelId(EBuiltInChannel::ColorR), ToChannelId(EBuiltInChannel::ColorG), ToChannelId(EBuiltInChannel::ColorB), ToChannelId(EBuiltInChannel::ColorA), EChannelWriteOp::Set);`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SRemapChannelModuleDesc`
+  - `SRemapSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SSimplexNoise1DChannelModuleDesc`
+  - `SSimplexNoise1DSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SSimplexNoise3DChannelModuleDesc`
+  - `SSimplexNoise3DSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SOscillatorChannelModuleDesc`
+  - `SOscillatorSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SFlipbookChannelModuleDesc`
+  - `SFlipbookSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget = STargetChannelBinding::MakeScalar(EBuiltInChannel::SubUvFrame);`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SRandomSubUvChannelModuleDesc`
+  - `SRandomSubUvSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget = STargetChannelBinding::MakeScalar(EBuiltInChannel::SubUvFrame);`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `struct alignas(16) SBlackboardParamChannelModuleDesc`
+  - `SBlackboardParamSamplerDesc m_oSampler;`
+  - `STargetChannelBinding m_oTarget;`
+  - `uint32_t m_uPad = 0u;`
+- `psy` `void ExecuteAngularVelocity(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateAngularDrag(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdatePointForce(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateVortex(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateRotationFacingVelocity(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateStretchByVelocity(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUpdateCurlNoise3D(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteConstantChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteUniformRandomChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteGaussianRandomChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteWeightedChoiceChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteParticleHashChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteLinearChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteCurveLutChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteColorGradientLutChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteRemapChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteSimplexNoise1DChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteSimplexNoise3DChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteOscillatorChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteFlipbookChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteRandomSubUvChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `void ExecuteBlackboardParamChannel(const void* _pPayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeAngularVelocityBinding(const SAngularVelocityModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateAngularDragBinding(const SUpdateAngularDragModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdatePointForceBinding(const SUpdatePointForceModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateVortexBinding(const SUpdateVortexModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateRotationFacingVelocityBinding(const SUpdateRotationFacingVelocityModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateStretchByVelocityBinding(const SUpdateStretchByVelocityModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUpdateCurlNoise3DBinding(const SUpdateCurlNoise3DModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeConstantChannelBinding(const SConstantChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeUniformRandomChannelBinding(const SUniformRandomChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeGaussianRandomChannelBinding(const SGaussianRandomChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeWeightedChoiceChannelBinding(const SWeightedChoiceChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeParticleHashChannelBinding(const SParticleHashChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeLinearChannelBinding(const SLinearChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeCurveLutChannelBinding(const SCurveLutChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeColorGradientLutChannelBinding(const SColorGradientLutChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeRemapChannelBinding(const SRemapChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeSimplexNoise1DChannelBinding(const SSimplexNoise1DChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeSimplexNoise3DChannelBinding(const SSimplexNoise3DChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeOscillatorChannelBinding(const SOscillatorChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeFlipbookChannelBinding(const SFlipbookChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeRandomSubUvChannelBinding(const SRandomSubUvChannelModuleDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakeBlackboardParamChannelBinding(const SBlackboardParamChannelModuleDesc* _pDesc) noexcept;`
+- `psy::detail` `[[nodiscard]] size_t EstimateSamplerModulePayloadBytes(const SPsyModuleDesc& _roMod) noexcept;`
+- `psy::detail` `[[nodiscard]] bool BindSamplerModule(CParticleSystemAsset& _roAsset, SParticleSetAssetDesc& _roSet, const SPsyModuleDesc& _roMod, bool& _rbOutRecognized) noexcept;`
+
+## `include/psy/PsySubEmitter.h`
+- `psy` `inline constexpr uint8_t kEventHandlerFlagInheritPosition = 1u << 0u;`
+- `psy` `inline constexpr uint8_t kEventHandlerFlagInheritColor = 1u << 1u;`
+- `psy` `inline constexpr uint8_t kEventHandlerFlagInheritRibbonId = 1u << 2u;`
+- `psy` `inline constexpr uint8_t kEventHandlerFlagAlignVelocityToNormal = 1u << 3u;`
+- `psy` `inline constexpr uint8_t kEventHandlerFlagMatchAnyCustomId = 1u << 4u;`
+- `psy` `struct alignas(16) SPsyEventHandlerDesc`
+  - `core::math::Vec3 m_v3PositionOffset = core::math::Vec3::Zero();`
+  - `float m_fInheritVelocityFactor = 0.0f;`
+  - `float m_fSpawnProbability = 1.0f;`
+  - `float m_fNormalSpeed = 0.0f;`
+  - `uint32_t m_uSpawnCountMin = 1u;`
+  - `uint32_t m_uSpawnCountMax = 1u;`
+  - `uint32_t m_uMaxEventsPerStep = kDefaultMaxEventsPerStep;`
+  - `uint32_t m_uMaxSpawnsPerStep = kDefaultMaxEventSpawnsPerStep;`
+  - `uint16_t m_uSourceSetIndex = kInvalidSetIndex;`
+  - `EParticleEventType m_eEventType = EParticleEventType::Death;`
+  - `uint8_t m_uCustomEventId = 0u;`
+  - `uint8_t m_uFlags = kEventHandlerFlagInheritPosition;`
+  - `uint8_t m_auPad[3];`
+  - `[[nodiscard]] constexpr bool InheritsPosition() const noexcept;`
+  - `[[nodiscard]] constexpr bool InheritsColor() const noexcept;`
+  - `[[nodiscard]] constexpr bool InheritsRibbonId() const noexcept;`
+  - `[[nodiscard]] constexpr bool AlignsVelocityToNormal() const noexcept;`
+  - `[[nodiscard]] constexpr bool MatchesAnyCustomId() const noexcept;`
+  - `constexpr void SetFlag(uint8_t _uBit, bool _bEnabled) noexcept;`
+- `psy` `struct alignas(16) SPsyLocationEventGeneratorDesc`
+  - `float m_fIntervalSeconds = 0.0f;`
+  - `float m_fMinSpeed = 0.0f;`
+  - `uint32_t m_uMaxEventsPerStep = kDefaultMaxLocationEventsPerStep;`
+  - `EParticleEventType m_eEventType = EParticleEventType::Location;`
+  - `uint8_t m_uCustomEventId = 0u;`
+  - `uint8_t m_auPad[2];`
+- `psy` `struct SSubEmitterGraphValidation`
+  - `bool m_bValid = true;`
+  - `bool m_bHasCycle = false;`
+  - `bool m_bDepthExceeded = false;`
+  - `bool m_bInvalidSourceSet = false;`
+  - `uint16_t m_uOffendingSetIndex = kInvalidSetIndex;`
+  - `uint16_t m_uOffendingSourceIndex = kInvalidSetIndex;`
+  - `uint32_t m_uMaxObservedDepth = 0u;`
+- `psy` `[[nodiscard]] SSubEmitterGraphValidation ValidateSubEmitterGraph(const CParticleSystemAsset& _roAsset, uint32_t _uMaxAllowedDepth = kDefaultMaxSubEmitterDepth) noexcept;`
+- `psy` `[[nodiscard]] SPsyEventHandlerDesc CompileEventHandlerDesc(const SPsyEventHandlerAuthoringDesc& _roAuthoring) noexcept;`
+- `psy` `void ExecutePsyEventHandler(const void* _pEmitterPayload, SEmissionContext& _roCtx) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleEmitterBinding MakePsyEventHandlerBinding(const SPsyEventHandlerDesc* _pDesc) noexcept;`
+- `psy` `void ExecutePsyLocationEventGenerator(const void* _pModulePayload, SParticleSimContext& _roCtx, const SSpanChunk& _roChunk) noexcept;`
+- `psy` `[[nodiscard]] inline SParticleModuleBinding MakePsyLocationEventGeneratorBinding(const SPsyLocationEventGeneratorDesc* _pDesc) noexcept;`
+- `psy` `[[nodiscard]] bool BindSubEmitterHandlers(CParticleSystemAsset& _roAsset) noexcept;`
+
+## `include/psy/PsyTypes.h`
+- `psy` `inline constexpr size_t kPsyCacheLineBytes = 64u;`
+- `psy` `inline constexpr size_t kPsyChannelAlignment = 64u;`
+- `psy` `[[nodiscard]] constexpr size_t AlignUp64(size_t _uBytes) noexcept;`
+- `psy` `using ChannelId = uint16_t;`
+- `psy` `inline constexpr ChannelId kInvalidChannelId = 0xFFFFu;`
+- `psy` `inline constexpr uint32_t kMaxChannelIds = 128u;`
+- `psy` `inline constexpr uint32_t kMaxActiveChannelsPerStore = 64u;`
+- `psy` `inline constexpr size_t kMaxChannelNameCapacity = 48u;`
+- `psy` `inline constexpr uint32_t kInvalidParticleId = 0u;`
+- `psy` `inline constexpr uint32_t kFirstParticleId = 1u;`
+- `psy` `inline constexpr uint32_t kDefaultRibbonId = 0u;`
+- `psy` `enum class EAttributeNamespace : uint8_t`
+  - `System, Set, Particle`
+- `psy` `enum class EChannelScalarType : uint8_t`
+  - `Float32, UInt32, Int32`
+- `psy` `[[nodiscard]] constexpr size_t GetScalarTypeByteSize(EChannelScalarType _eType) noexcept;`
+- `psy` `enum class ECompactionMode : uint8_t`
+  - `OverwriteAndPop, RingBufferFIFO`
+- `psy` `enum class EOverflowPolicy : uint8_t`
+  - `DropNew, RecycleOldest`
+- `psy` `inline constexpr uint32_t kParticleFlagNone = 0u;`
+- `psy` `inline constexpr uint32_t kParticleFlagVisible = 1u << 0u;`
+- `psy` `inline constexpr uint32_t kParticleFlagHiddenDead = 1u << 1u;`
+- `psy` `enum class EBuiltInChannel : ChannelId`
+  - `ParticleId, RibbonId, Flags, Age, Lifetime, PosX, PosY, PosZ, VelX, VelY, ... (+27)`
+- `psy` `[[nodiscard]] constexpr ChannelId ToChannelId(EBuiltInChannel _eChannel) noexcept;`
+- `psy` `struct SSpanRange`
+  - `uint32_t m_uOffset = 0u;`
+  - `uint32_t m_uCount = 0u;`
+- `psy` `using SpanRange = SSpanRange;`
+- `psy` `struct SActiveSpans`
+  - `static constexpr uint32_t kMaxSpans = 2u;`
+  - `SSpanRange m_aoSpans[kMaxSpans];`
+  - `uint32_t m_uSpanCount = 0u;`
+  - `[[nodiscard]] constexpr uint32_t TotalCount() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsEmpty() const noexcept;`
+- `psy` `using ActiveSpans = SActiveSpans;`
+- `psy` `struct SSpanChunk`
+  - `uint32_t m_uOffset = 0u;`
+  - `uint32_t m_uCount = 0u;`
+  - `uint32_t m_uSpanIndex = 0u;`
+  - `uint32_t m_uChunkIndex = 0u;`
+- `psy` `struct SSpanChunkCursor`
+  - `SActiveSpans m_oSpans;`
+  - `uint32_t m_uChunkSize = 128u;`
+  - `uint32_t m_uCurrentSpan = 0u;`
+  - `uint32_t m_uConsumedInSpan = 0u;`
+  - `uint32_t m_uEmittedChunks = 0u;`
+  - `constexpr SSpanChunkCursor() noexcept = default;`
+  - `constexpr SSpanChunkCursor(const SActiveSpans& _roSpans, uint32_t _uChunkSize = 128u);`
+  - `[[nodiscard]] constexpr bool Next(SSpanChunk& _roOutChunk) noexcept;`
+
+## `include/psy/TransientBuffer.h`
+- `psy` `inline constexpr uint32_t kTransientChunkSize64 = 64u;`
+- `psy` `inline constexpr uint32_t kTransientChunkSize128 = 128u;`
+- `psy` `inline constexpr uint32_t kDefaultTransientChunkSize = kTransientChunkSize128;`
+- `psy` `inline constexpr uint32_t kDefaultTransientLaneCount = 8u;`
+- `psy` `template <typename TElement, uint32_t uChunkCapacity = kDefaultTransientChunkSize> struct alignas(kPsyChannelAlignment) STransientChunk`
+  - `static constexpr uint32_t kCapacity = uChunkCapacity;`
+  - `static constexpr size_t kSizeBytes = static_cast<size_t>(uChunkCapacity) * sizeof(TElement);`
+  - `alignas(kPsyChannelAlignment) TElement m_aValues[uChunkCapacity];`
+  - `[[nodiscard]] constexpr TElement* Data() noexcept;`
+  - `[[nodiscard]] constexpr const TElement* Data() const noexcept;`
+  - `[[nodiscard]] constexpr TElement& operator[](uint32_t _uIdx) noexcept;`
+  - `[[nodiscard]] constexpr const TElement& operator[](uint32_t _uIdx) const noexcept;`
+  - `constexpr void Fill(TElement _oValue, uint32_t _uCount = uChunkCapacity) noexcept;`
+  - `void LoadFrom(const TElement* _pChannelBase, uint32_t _uStorageOffset, uint32_t _uCount) noexcept;`
+  - `void StoreTo(TElement* _pChannelBase, uint32_t _uStorageOffset, uint32_t _uCount) const noexcept;`
+- `psy` `using STransientFloatChunk64 = STransientChunk<float, kTransientChunkSize64>;`
+- `psy` `using STransientUIntChunk64 = STransientChunk<uint32_t, kTransientChunkSize64>;`
+- `psy` `using STransientIntChunk64 = STransientChunk<int32_t, kTransientChunkSize64>;`
+- `psy` `using STransientFloatChunk128 = STransientChunk<float, kTransientChunkSize128>;`
+- `psy` `using STransientUIntChunk128 = STransientChunk<uint32_t, kTransientChunkSize128>;`
+- `psy` `using STransientIntChunk128 = STransientChunk<int32_t, kTransientChunkSize128>;`
+- `psy` `using STransientFloatChunk = STransientFloatChunk128;`
+- `psy` `using STransientUIntChunk = STransientUIntChunk128;`
+- `psy` `using STransientIntChunk = STransientIntChunk128;`
+- `psy` `template <uint32_t uChunkCapacity = kDefaultTransientChunkSize, uint32_t uMaxLanes = kDefaultTransientLaneCount> struct alignas(kPsyChannelAlignment) STransientScratchPad`
+  - `static constexpr uint32_t kChunkCapacity = uChunkCapacity;`
+  - `static constexpr uint32_t kMaxLanes = uMaxLanes;`
+  - `static constexpr uint32_t kInvalidLane = 0xFFFFFFFFu;`
+  - `static constexpr size_t kLaneByteSize = static_cast<size_t>(uChunkCapacity) * sizeof(uint32_t);`
+  - `struct alignas(kPsyChannelAlignment) SLaneStorage;`
+  - `SLaneStorage m_aoLanes[uMaxLanes];`
+  - `uint32_t m_uAcquiredLaneCount = 0u;`
+  - `static void* operator new(size_t) = delete;`
+  - `static void* operator new[](size_t) = delete;`
+  - `static void* operator new(size_t, std::align_val_t) = delete;`
+  - `static void* operator new[](size_t, std::align_val_t) = delete;`
+  - `constexpr void ResetLanes() noexcept;`
+  - `[[nodiscard]] constexpr uint32_t AcquireLane() noexcept;`
+  - `[[nodiscard]] float* GetFloatLane(uint32_t _uLaneIndex) noexcept;`
+  - `[[nodiscard]] const float* GetFloatLane(uint32_t _uLaneIndex) const noexcept;`
+  - `[[nodiscard]] uint32_t* GetUIntLane(uint32_t _uLaneIndex) noexcept;`
+  - `[[nodiscard]] const uint32_t* GetUIntLane(uint32_t _uLaneIndex) const noexcept;`
+  - `[[nodiscard]] int32_t* GetIntLane(uint32_t _uLaneIndex) noexcept;`
+  - `[[nodiscard]] const int32_t* GetIntLane(uint32_t _uLaneIndex) const noexcept;`
+- `psy` `using STransientScratchPad64 = STransientScratchPad<kTransientChunkSize64, kDefaultTransientLaneCount>;`
+- `psy` `using STransientScratchPad128 = STransientScratchPad<kTransientChunkSize128, kDefaultTransientLaneCount>;`
+
+## `include/psy/VfxBlackboard.h`
+- `psy` `using ParamId = uint32_t;`
+- `psy` `inline constexpr ParamId kInvalidParamId = 0u;`
+- `psy` `inline constexpr uint32_t kMaxBlackboardEntries = 64u;`
+- `psy` `[[nodiscard]] constexpr ParamId HashParamName(std::string_view _svName) noexcept;`
+- `psy` `enum class EBlackboardValueType : uint8_t`
+  - `Float, Vec2, Vec3, Vec4, UInt32`
+- `psy` `struct alignas(16) SBlackboardEntry`
+  - `uint32_t m_auBits[4];`
+  - `ParamId m_uId = kInvalidParamId;`
+  - `EBlackboardValueType m_eType = EBlackboardValueType::Float;`
+  - `uint8_t m_auPad[11];`
+- `psy` `class alignas(16) CVfxBlackboard`
+  - `static constexpr uint32_t kCapacity = kMaxBlackboardEntries;`
+  - `CVfxBlackboard() noexcept = default;`
+  - `explicit CVfxBlackboard(const CVfxBlackboard* _pParent);`
+  - `void SetParent(const CVfxBlackboard* _pParent) noexcept;`
+  - `[[nodiscard]] const CVfxBlackboard* GetParent() const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] uint32_t Size() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Capacity() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `bool SetFloat(ParamId _uId, float _fValue) noexcept;`
+  - `bool SetVec2(ParamId _uId, const core::math::Vec2& _rv2Value) noexcept;`
+  - `bool SetVec3(ParamId _uId, const core::math::Vec3& _rv3Value) noexcept;`
+  - `bool SetVec4(ParamId _uId, const core::math::Vec4& _rv4Value) noexcept;`
+  - `bool SetUInt(ParamId _uId, uint32_t _uValue) noexcept;`
+  - `bool Remove(ParamId _uId) noexcept;`
+  - `[[nodiscard]] bool Has(ParamId _uId, bool _bSearchParent = true) const noexcept;`
+  - `[[nodiscard]] const SBlackboardEntry* FindEntry(ParamId _uId, bool _bSearchParent = true) const noexcept;`
+  - `[[nodiscard]] bool TryGetFloat(ParamId _uId, float& _rfOutValue) const noexcept;`
+  - `[[nodiscard]] bool TryGetVec2(ParamId _uId, core::math::Vec2& _rv2OutValue) const noexcept;`
+  - `[[nodiscard]] bool TryGetVec3(ParamId _uId, core::math::Vec3& _rv3OutValue) const noexcept;`
+  - `[[nodiscard]] bool TryGetVec4(ParamId _uId, core::math::Vec4& _rv4OutValue) const noexcept;`
+  - `[[nodiscard]] bool TryGetUInt(ParamId _uId, uint32_t& _ruOutValue) const noexcept;`
+  - `[[nodiscard]] float GetFloat(ParamId _uId, float _fFallback = 0.0f) const noexcept;`
+  - `[[nodiscard]] core::math::Vec2 GetVec2(ParamId _uId, const core::math::Vec2& _rv2Fallback = core::math::Vec2::Zero()) const noexcept;`
+  - `// ... (+4 miembros públicos más)`
+- `psy` `using VfxBlackboard = CVfxBlackboard;`
+
+## `src/psy/PsyExpressionMath.h`
+- `psy::detail` `inline constexpr float kExprTanLimit = 1.0e6f;`
+- `psy::detail` `[[nodiscard]] inline float ExprDiv(float _fA, float _fB) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprSqrt(float _fA) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprInvSafe(float _fA) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprFract(float _fA) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprTan(float _fA) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprPow(float _fA, float _fB) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprMin(float _fA, float _fB) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprMax(float _fA, float _fB) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprStep(float _fEdge, float _fX) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprClamp(float _fX, float _fLo, float _fHi) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprLerp(float _fA, float _fB, float _fT) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprSmoothStep(float _fA, float _fB, float _fX) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprBool(bool _bValue) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprSelect(float _fCond, float _fB, float _fC) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float ExprSanitize(float _fValue) noexcept;`
+- `psy::detail` `[[nodiscard]] inline float EvalExprOpScalar(EExprOp _eOp, float _fA, float _fB, float _fC) noexcept;`

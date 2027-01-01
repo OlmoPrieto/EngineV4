@@ -1,0 +1,920 @@
+# API del módulo `physics` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/physics/CapsuleController.h`
+- `physics` `struct SCapsuleControllerConfig`
+  - `float m_fRadius = 0.35f;`
+  - `float m_fTotalHeight = 1.8f;`
+  - `float m_fSkinWidth = 0.02f;`
+  - `float m_fMaxSlopeAngleRadians = 0.80f;`
+  - `float m_fGravity = -18.0f;`
+  - `float m_fMoveSpeed = 4.0f;`
+  - `float m_fJumpSpeed = 6.5f;`
+  - `float m_fGroundSnapDistance = 0.30f;`
+  - `std::uint32_t m_uMaxSlideIterations = 4u;`
+- `physics` `struct SCapsuleMoveResult`
+  - `bool m_bGrounded = false;`
+  - `bool m_bHitWall = false;`
+  - `bool m_bHitCeiling = false;`
+  - `std::uint32_t m_uSweepCount = 0u;`
+  - `core::math::Vec3 m_v3GroundNormal = core::math::Vec3::UnitY();`
+  - `core::math::Vec3 m_v3GroundPoint = core::math::Vec3::Zero();`
+  - `PhysicsBodyHandle m_hGroundBody = PhysicsBodyHandle::Invalid();`
+- `physics` `class CCapsuleCharacterController`
+  - `explicit CCapsuleCharacterController(const SCapsuleControllerConfig &rConfig = SCapsuleControllerConfig;`
+  - `) noexcept;`
+  - `void SetConfig(const SCapsuleControllerConfig &rConfig) noexcept;`
+  - `[[nodiscard]] const SCapsuleControllerConfig &GetConfig() const noexcept;`
+  - `void SetBasePosition(const core::math::Vec3 &v3BasePosition) noexcept;`
+  - `SCapsuleMoveResult Move(const CPhysicsWorld &rWorld, const core::math::Vec3 &v3DesiredHorizontalVel, bool bJumpRequested, float fDeltaTime, const SQueryFilter &rFilter = SQueryFilter::Default()) noexcept;`
+  - `[[nodiscard]] SCapsule GetWorldCapsule() const noexcept;`
+  - `[[nodiscard]] const core::math::Vec3 &GetBasePosition() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 GetCenterPosition() const noexcept;`
+  - `[[nodiscard]] const core::math::Vec3 &GetVelocity() const noexcept;`
+  - `[[nodiscard]] bool IsGrounded() const noexcept;`
+  - `[[nodiscard]] const core::math::Vec3 &GetGroundNormal() const noexcept;`
+  - `[[nodiscard]] const core::math::Vec3 &GetGroundPoint() const noexcept;`
+  - `[[nodiscard]] PhysicsBodyHandle GetGroundBody() const noexcept;`
+
+## `include/physics/CollisionLayer.h`
+- `physics` `using CollisionMask = uint32_t;`
+- `physics` `inline constexpr CollisionMask kCollisionMaskNone = 0u;`
+- `physics` `inline constexpr CollisionMask kCollisionMaskAll = 0xFFFFFFFFu;`
+- `physics` `enum class ECollisionLayer : uint32_t`
+  - `None, Default, Static, Dynamic, Character, Trigger, Debris, Projectile, Terrain, User0, ... (+4)`
+- `physics` `using CollisionLayer = ECollisionLayer;`
+- `physics` `[[nodiscard]] constexpr CollisionMask ToMask(ECollisionLayer _eLayer) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator|(ECollisionLayer _eLhs, ECollisionLayer _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator|(CollisionMask _uLhs, ECollisionLayer _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator|(ECollisionLayer _eLhs, CollisionMask _uRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator&(ECollisionLayer _eLhs, ECollisionLayer _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator&(CollisionMask _uLhs, ECollisionLayer _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator&(ECollisionLayer _eLhs, CollisionMask _uRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr CollisionMask operator~(ECollisionLayer _eLayer) noexcept;`
+- `physics` `struct CollisionFilter`
+  - `CollisionMask m_uCategoryBits = ToMask(ECollisionLayer::Default);`
+  - `CollisionMask m_uMaskBits = kCollisionMaskAll;`
+  - `constexpr CollisionFilter() noexcept = default;`
+  - `constexpr CollisionFilter(CollisionMask _uCategoryBits, CollisionMask _uMaskBits);`
+  - `constexpr CollisionFilter(ECollisionLayer _eCategory, CollisionMask _uMaskBits = kCollisionMaskAll);`
+  - `[[nodiscard]] static constexpr CollisionFilter Default() noexcept;`
+  - `[[nodiscard]] static constexpr CollisionFilter All() noexcept;`
+  - `[[nodiscard]] static constexpr CollisionFilter None() noexcept;`
+  - `[[nodiscard]] static constexpr CollisionFilter FromLayer(ECollisionLayer _eCategory, CollisionMask _uMaskBits = kCollisionMaskAll) noexcept;`
+  - `[[nodiscard]] constexpr bool Matches(const CollisionFilter& _oOther) const noexcept;`
+  - `[[nodiscard]] constexpr bool MatchesMask(CollisionMask _uQueryMask) const noexcept;`
+  - `[[nodiscard]] static constexpr CollisionFilter Union(const CollisionFilter& _oLhs, const CollisionFilter& _oRhs) noexcept;`
+  - `[[nodiscard]] constexpr bool operator==(const CollisionFilter& _oRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator!=(const CollisionFilter& _oRhs) const noexcept;`
+- `physics` `[[nodiscard]] constexpr bool ShouldCollide(const CollisionFilter& _oLhs, const CollisionFilter& _oRhs) noexcept;`
+
+## `include/physics/CollisionShapes.h`
+- `physics` `enum class EColliderType : uint8_t`
+  - `Sphere, AABB, Capsule`
+- `physics` `using ColliderType = EColliderType;`
+- `physics` `using SAABB = core::math::AABB;`
+- `physics` `using AABB = core::math::AABB;`
+- `physics` `struct alignas(16) SSphere`
+  - `core::math::Vec3 m_v3Center = core::math::Vec3::Zero();`
+  - `float m_fRadius = 0.5f;`
+  - `constexpr SSphere() noexcept = default;`
+  - `constexpr SSphere(const core::math::Vec3& _v3Center, float _fRadius);`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeBounds() const noexcept;`
+  - `[[nodiscard]] bool operator==(const SSphere& _oRhs) const noexcept;`
+  - `[[nodiscard]] bool operator!=(const SSphere& _oRhs) const noexcept;`
+- `physics` `using Sphere = SSphere;`
+- `physics` `struct alignas(16) SCapsule`
+  - `core::math::Vec3 m_v3PointA = core::math::Vec3(0.0f, -0.5f, 0.0f);`
+  - `core::math::Vec3 m_v3PointB = core::math::Vec3(0.0f, 0.5f, 0.0f);`
+  - `float m_fRadius = 0.5f;`
+  - `uint32_t m_uReserved = 0u;`
+  - `constexpr SCapsule() noexcept = default;`
+  - `constexpr SCapsule(const core::math::Vec3& _v3PointA, const core::math::Vec3& _v3PointB, float _fRadius);`
+  - `[[nodiscard]] static SCapsule FromCenterSegmentHeight(const core::math::Vec3& _v3Center, float _fSegmentHeight, float _fRadius) noexcept;`
+  - `[[nodiscard]] static SCapsule FromBaseTotalHeight(const core::math::Vec3& _v3BasePoint, float _fTotalHeight, float _fRadius) noexcept;`
+  - `[[nodiscard]] core::math::Vec3 Center() const noexcept;`
+  - `[[nodiscard]] float SegmentLength() const noexcept;`
+  - `[[nodiscard]] float SegmentLengthSquared() const noexcept;`
+  - `[[nodiscard]] bool IsDegenerate(float _fEpsilon = core::math::kEpsilon) const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeBounds() const noexcept;`
+  - `[[nodiscard]] bool operator==(const SCapsule& _oRhs) const noexcept;`
+  - `[[nodiscard]] bool operator!=(const SCapsule& _oRhs) const noexcept;`
+- `physics` `using Capsule = SCapsule;`
+- `physics` `struct alignas(16) SCollisionPrimitive`
+  - `union UShapeData { ... };`
+  - `UShapeData m_uData;`
+  - `EColliderType m_eType = EColliderType::Sphere;`
+  - `uint8_t m_auReserved[15];`
+  - `constexpr SCollisionPrimitive() noexcept = default;`
+  - `[[nodiscard]] static constexpr SCollisionPrimitive FromSphere(const SSphere& _oSphere) noexcept;`
+  - `[[nodiscard]] static constexpr SCollisionPrimitive FromAABB(const SAABB& _oBox) noexcept;`
+  - `[[nodiscard]] static constexpr SCollisionPrimitive FromCapsule(const SCapsule& _oCapsule) noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeBounds() const noexcept;`
+- `physics` `using CollisionPrimitive = SCollisionPrimitive;`
+- `physics` `[[nodiscard]] bool IsValidAABB(const SAABB& _oBox) noexcept;`
+- `physics` `[[nodiscard]] SAABB ComputeBounds(const SAABB& _oBox) noexcept;`
+
+## `include/physics/ContactManifold.h`
+- `physics` `inline constexpr uint32_t kMaxManifoldPoints = 4u;`
+- `physics` `inline constexpr float kContactEpsilon = 1.0e-5f;`
+- `physics` `inline constexpr float kDegenerateAxisEpsilonSq = 1.0e-12f;`
+- `physics` `inline constexpr core::math::Vec3 kDefaultSeparationNormal = core::math::Vec3::UnitY();`
+- `physics` `struct alignas(16) SContactPoint`
+  - `core::math::Vec3 m_v3PositionOnA = core::math::Vec3::Zero();`
+  - `float m_fPenetration = 0.0f;`
+  - `core::math::Vec3 m_v3PositionOnB = core::math::Vec3::Zero();`
+  - `uint32_t m_uFeatureId = 0u;`
+  - `core::math::Vec3 m_v3WorldPosition = core::math::Vec3::Zero();`
+  - `uint32_t m_uReserved = 0u;`
+  - `constexpr SContactPoint() noexcept = default;`
+  - `constexpr SContactPoint(const core::math::Vec3& _v3PositionOnA, const core::math::Vec3& _v3PositionOnB, const core::math::Vec3& _v3WorldPosition, float _fPenetration, uint32_t _uFeatureId = 0u);`
+- `physics` `using ContactPoint = SContactPoint;`
+- `physics` `struct alignas(16) SContactManifold`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Zero();`
+  - `uint32_t m_uPointCount = 0u;`
+  - `SContactPoint m_aPoints[kMaxManifoldPoints];`
+  - `constexpr SContactManifold() noexcept = default;`
+  - `constexpr void Clear() noexcept;`
+  - `[[nodiscard]] constexpr bool HasContact() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsEmpty() const noexcept;`
+  - `constexpr bool AddPoint(const SContactPoint& _oPoint) noexcept;`
+  - `[[nodiscard]] constexpr float GetDeepestPenetration() const noexcept;`
+  - `constexpr void Flip() noexcept;`
+- `physics` `using ContactManifold = SContactManifold;`
+
+## `include/physics/ContactSolver.h`
+- `physics` `inline constexpr uint32_t kInvalidSolverBodyIndex = 0xFFFFFFFFu;`
+- `physics` `inline constexpr uint32_t kInvalidContactFeatureId = 0xFFFFFFFFu;`
+- `physics` `inline constexpr float kDefaultRestitutionVelocityThreshold = 1.0f;`
+- `physics` `inline constexpr float kDefaultMaxDepenetrationVelocity = 5.0f;`
+- `physics` `inline constexpr float kDefaultPositionSteeringFactor = 0.2f;`
+- `physics` `inline constexpr float kDefaultMaxPositionCorrection = 0.02f;`
+- `physics` `inline constexpr float kDefaultWarmStartFactor = 0.9f;`
+- `physics` `inline constexpr float kDefaultWarmStartMatchDistanceSq = 0.0004f;`
+- `physics` `inline constexpr float kDefaultWarmStartNormalDotThreshold = 0.7f;`
+- `physics` `inline constexpr float kEffectiveMassEpsilon = 1.0e-10f;`
+- `physics` `inline constexpr float kBoxSatFaceAxisRelativeBias = 0.95f;`
+- `physics` `inline constexpr float kBoxSatFaceAxisAbsoluteBias = 1.0e-3f;`
+- `physics` `[[nodiscard]] constexpr uint64_t MakeBodyPairKey(PhysicsBodyHandle _hBodyA, PhysicsBodyHandle _hBodyB) noexcept;`
+- `physics` `[[nodiscard]] inline float CombineFriction(float _fFrictionA, float _fFrictionB) noexcept;`
+- `physics` `[[nodiscard]] constexpr float CombineRestitution(float _fRestitutionA, float _fRestitutionB) noexcept;`
+- `physics` `void ComputeContactTangentBasis(const core::math::Vec3& _v3UnitNormal, core::math::Vec3& _rv3OutTangent1, core::math::Vec3& _rv3OutTangent2) noexcept;`
+- `physics` `struct alignas(16) SOrientedBox`
+  - `core::math::Quat m_qRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3Center = core::math::Vec3::Zero();`
+  - `float m_fReserved0 = 0.0f;`
+  - `core::math::Vec3 m_v3HalfExtents = core::math::Vec3(0.5f, 0.5f, 0.5f);`
+  - `float m_fReserved1 = 0.0f;`
+  - `constexpr SOrientedBox() noexcept = default;`
+  - `constexpr SOrientedBox(const core::math::Vec3& _v3Center, const core::math::Vec3& _v3HalfExtents, const core::math::Quat& _qRotation = core::math::Quat::Identity());`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeBounds() const noexcept;`
+- `physics` `using OrientedBox = SOrientedBox;`
+- `physics` `[[nodiscard]] bool TestSphereBox(const SSphere& _oSphereA, const SOrientedBox& _oBoxB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestBoxSphere(const SOrientedBox& _oBoxA, const SSphere& _oSphereB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestCapsuleBox(const SCapsule& _oCapsuleA, const SOrientedBox& _oBoxB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestBoxCapsule(const SOrientedBox& _oBoxA, const SCapsule& _oCapsuleB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestBoxBox(const SOrientedBox& _oBoxA, const SOrientedBox& _oBoxB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool GenerateBodyShapeManifold(const SBodyShape& _oShapeA, const core::math::Vec3& _v3PosA, const core::math::Quat& _qRotA, const SConvexHull* _pHullA, const SBodyShape& _oShapeB, const core::math::Vec3& _v3PosB, const core::math::Quat& _qRotB, const SConvexHull* _pHullB, SContactManifold& _roOutManifold) noexcept;`
+- `physics` `struct alignas(16) SBodyContactManifold`
+  - `SContactManifold m_oManifold;`
+  - `uint64_t m_uPairKey = 0ull;`
+  - `PhysicsBodyHandle m_hBodyA = PhysicsBodyHandle::Invalid();`
+  - `PhysicsBodyHandle m_hBodyB = PhysicsBodyHandle::Invalid();`
+  - `uint32_t m_uDenseIndexA = 0u;`
+  - `uint32_t m_uDenseIndexB = 0u;`
+  - `float m_fCombinedFriction = 0.0f;`
+  - `float m_fCombinedRestitution = 0.0f;`
+- `physics` `using BodyContactManifold = SBodyContactManifold;`
+- `physics` `struct alignas(16) SContactSolverConfig`
+  - `uint32_t m_uVelocityIterations = 8u;`
+  - `uint32_t m_uPositionIterations = 3u;`
+  - `float m_fBaumgarteBeta = 0.2f;`
+  - `float m_fPenetrationSlop = 0.005f;`
+  - `float m_fRestitutionVelocityThreshold = kDefaultRestitutionVelocityThreshold;`
+  - `float m_fMaxDepenetrationVelocity = kDefaultMaxDepenetrationVelocity;`
+  - `float m_fPositionSteeringFactor = kDefaultPositionSteeringFactor;`
+  - `float m_fMaxPositionCorrection = kDefaultMaxPositionCorrection;`
+  - `float m_fWarmStartFactor = kDefaultWarmStartFactor;`
+  - `float m_fWarmStartMatchDistanceSq = kDefaultWarmStartMatchDistanceSq;`
+  - `float m_fWarmStartNormalDotThreshold = kDefaultWarmStartNormalDotThreshold;`
+  - `bool m_bEnableWarmStarting = true;`
+  - `uint8_t m_auReserved[3];`
+- `physics` `using ContactSolverConfig = SContactSolverConfig;`
+- `physics` `struct alignas(16) SSolverBody`
+  - `core::math::Vec3 m_v3LinearVelocity = core::math::Vec3::Zero();`
+  - `float m_fInvMass = 0.0f;`
+  - `core::math::Vec3 m_v3AngularVelocity = core::math::Vec3::Zero();`
+  - `uint32_t m_uDenseBodyIndex = 0u;`
+  - `core::math::Vec3 m_v3WorldInvInertiaDiag = core::math::Vec3::Zero();`
+  - `float m_fWorldInvInertiaXY = 0.0f;`
+  - `float m_fWorldInvInertiaXZ = 0.0f;`
+  - `float m_fWorldInvInertiaYZ = 0.0f;`
+  - `uint32_t m_uRotationLockFlags = 0u;`
+  - `uint32_t m_uReserved = 0u;`
+  - `[[nodiscard]] constexpr core::math::Vec3 MultiplyWorldInvInertia(const core::math::Vec3& _v3AngularImpulse) const noexcept;`
+- `physics` `using SolverBody = SSolverBody;`
+- `physics` `struct alignas(16) SSolverContactPoint`
+  - `core::math::Vec3 m_v3LeverArmA = core::math::Vec3::Zero();`
+  - `float m_fNormalEffectiveMass = 0.0f;`
+  - `core::math::Vec3 m_v3LeverArmB = core::math::Vec3::Zero();`
+  - `float m_fTangentEffectiveMass1 = 0.0f;`
+  - `core::math::Vec3 m_v3LocalAnchorA = core::math::Vec3::Zero();`
+  - `float m_fTangentEffectiveMass2 = 0.0f;`
+  - `core::math::Vec3 m_v3LocalAnchorB = core::math::Vec3::Zero();`
+  - `float m_fVelocityBias = 0.0f;`
+  - `core::math::Vec3 m_v3WorldPosition = core::math::Vec3::Zero();`
+  - `float m_fInitialPenetration = 0.0f;`
+  - `core::math::Vec3 m_v3InitialSeparationVec = core::math::Vec3::Zero();`
+  - `float m_fNormalImpulse = 0.0f;`
+  - `float m_fTangentImpulse1 = 0.0f;`
+  - `float m_fTangentImpulse2 = 0.0f;`
+  - `uint32_t m_uFeatureId = 0u;`
+  - `bool m_bWarmStarted = false;`
+  - `uint8_t m_auReserved0[3];`
+  - `uint32_t m_auReserved1[4];`
+- `physics` `using SolverContactPoint = SSolverContactPoint;`
+- `physics` `struct alignas(16) SSolverContactConstraint`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Zero();`
+  - `float m_fFriction = 0.0f;`
+  - `core::math::Vec3 m_v3Tangent1 = core::math::Vec3::Zero();`
+  - `float m_fRestitution = 0.0f;`
+  - `core::math::Vec3 m_v3Tangent2 = core::math::Vec3::Zero();`
+  - `uint32_t m_uPointCount = 0u;`
+  - `uint64_t m_uPairKey = 0ull;`
+  - `uint32_t m_uSolverBodyA = kInvalidSolverBodyIndex;`
+  - `uint32_t m_uSolverBodyB = kInvalidSolverBodyIndex;`
+  - `PhysicsBodyHandle m_hBodyA = PhysicsBodyHandle::Invalid();`
+  - `PhysicsBodyHandle m_hBodyB = PhysicsBodyHandle::Invalid();`
+  - `uint32_t m_uDenseBodyA = 0u;`
+  - `uint32_t m_uDenseBodyB = 0u;`
+  - `SSolverContactPoint m_aPoints[kMaxManifoldPoints];`
+- `physics` `using SolverContactConstraint = SSolverContactConstraint;`
+- `physics` `struct alignas(16) SCachedContactPoint`
+  - `core::math::Vec3 m_v3WorldPosition = core::math::Vec3::Zero();`
+  - `float m_fNormalImpulse = 0.0f;`
+  - `core::math::Vec3 m_v3WorldTangentImpulse = core::math::Vec3::Zero();`
+  - `uint32_t m_uFeatureId = kInvalidContactFeatureId;`
+- `physics` `using CachedContactPoint = SCachedContactPoint;`
+- `physics` `struct alignas(16) SCachedContactManifold`
+  - `uint64_t m_uPairKey = 0ull;`
+  - `PhysicsBodyHandle m_hBodyA = PhysicsBodyHandle::Invalid();`
+  - `PhysicsBodyHandle m_hBodyB = PhysicsBodyHandle::Invalid();`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Zero();`
+  - `uint32_t m_uPointCount = 0u;`
+  - `SCachedContactPoint m_aPoints[kMaxManifoldPoints];`
+- `physics` `using CachedContactManifold = SCachedContactManifold;`
+- `physics` `struct SContactSolverStats`
+  - `uint32_t m_uManifoldCount = 0u;`
+  - `uint32_t m_uContactPointCount = 0u;`
+  - `uint32_t m_uWarmStartedPointCount = 0u;`
+  - `uint32_t m_uSolverBodyCount = 0u;`
+  - `uint32_t m_uVelocityIterationsExecuted = 0u;`
+  - `uint32_t m_uPositionIterationsExecuted = 0u;`
+  - `float m_fMaxPenetration = 0.0f;`
+  - `float m_fTotalNormalImpulse = 0.0f;`
+- `physics` `using ContactSolverStats = SContactSolverStats;`
+- `physics` `class CContactSolver`
+  - `CContactSolver() noexcept = default;`
+  - `~CContactSolver() noexcept = default;`
+  - `CContactSolver(const CContactSolver&) = delete;`
+  - `CContactSolver& operator=(const CContactSolver&) = delete;`
+  - `CContactSolver(CContactSolver&&) noexcept = default;`
+  - `CContactSolver& operator=(CContactSolver&&) noexcept = default;`
+  - `void Reserve(uint32_t _uBodyCapacity, uint32_t _uManifoldCapacity);`
+  - `void Clear() noexcept;`
+  - `void ResetWarmStartCache() noexcept;`
+  - `void BuildConstraints(const CRigidBodyPool& _rBodies, const SBodyContactManifold* _pManifolds, uint32_t _uManifoldCount, float _fFixedDt, const SContactSolverConfig& _oConfig);`
+  - `void WarmStart(const SContactSolverConfig& _oConfig) noexcept;`
+  - `void SolveVelocities(CRigidBodyPool& _rBodies, const SContactSolverConfig& _oConfig);`
+  - `void SolvePositions(CRigidBodyPool& _rBodies, const SContactSolverConfig& _oConfig) noexcept;`
+  - `[[nodiscard]] const SContactSolverStats& GetLastStats() const noexcept;`
+  - `[[nodiscard]] const std::vector<SSolverContactConstraint>& GetConstraints() const noexcept;`
+  - `[[nodiscard]] const std::vector<SCachedContactManifold>& GetWarmStartCache() const noexcept;`
+- `physics` `using ContactSolver = CContactSolver;`
+
+## `include/physics/ConvexHull.h`
+- `physics` `inline constexpr uint32_t kMaxConvexHullVertices = 64u;`
+- `physics` `inline constexpr float kConvexVertexWeldEpsilon = 1.0e-5f;`
+- `physics` `inline constexpr uint32_t kInvalidSupportVertexId = 0xFFFFFFFFu;`
+- `physics` `struct alignas(16) SConvexTransform`
+  - `core::math::Quat m_qRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `float m_fReserved0 = 0.0f;`
+  - `core::math::Vec3 m_v3Scale = core::math::Vec3::One();`
+  - `float m_fReserved1 = 0.0f;`
+  - `constexpr SConvexTransform() noexcept = default;`
+  - `constexpr SConvexTransform(const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation, const core::math::Vec3& _v3Scale = core::math::Vec3::One());`
+  - `[[nodiscard]] static constexpr SConvexTransform Identity() noexcept;`
+  - `[[nodiscard]] static constexpr SConvexTransform FromPosition(const core::math::Vec3& _v3Position) noexcept;`
+  - `[[nodiscard]] static SConvexTransform FromPositionRotation(const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation) noexcept;`
+  - `[[nodiscard]] static SConvexTransform FromTRS(const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation, const core::math::Vec3& _v3Scale) noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 TransformPoint(const core::math::Vec3& _v3LocalPoint) const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 InverseTransformSupportDirection(const core::math::Vec3& _v3WorldDirection) const noexcept;`
+  - `[[nodiscard]] bool operator==(const SConvexTransform& _oRhs) const noexcept;`
+  - `[[nodiscard]] bool operator!=(const SConvexTransform& _oRhs) const noexcept;`
+- `physics` `using ConvexTransform = SConvexTransform;`
+- `physics` `struct alignas(16) SConvexHullView`
+  - `const core::math::Vec3* m_pVertices = nullptr;`
+  - `uint32_t m_uVertexCount = 0u;`
+  - `float m_fMargin = 0.0f;`
+  - `core::math::Vec3 m_v3Centroid = core::math::Vec3::Zero();`
+  - `uint32_t m_uReserved = 0u;`
+  - `constexpr SConvexHullView() noexcept = default;`
+  - `constexpr SConvexHullView(const core::math::Vec3* _pVertices, uint32_t _uVertexCount, const core::math::Vec3& _v3Centroid, float _fMargin = 0.0f);`
+  - `[[nodiscard]] static SConvexHullView FromVertices(const core::math::Vec3* _pVertices, uint32_t _uVertexCount, float _fMargin = 0.0f) noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeLocalSupport(const core::math::Vec3& _v3LocalDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeWorldSupport(const SConvexTransform& _oTransform, const core::math::Vec3& _v3WorldDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+  - `[[nodiscard]] SAABB ComputeLocalBounds() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeWorldBounds(const SConvexTransform& _oTransform) const noexcept;`
+- `physics` `using ConvexHullView = SConvexHullView;`
+- `physics` `struct alignas(16) SConvexHull`
+  - `core::math::Vec3 m_av3Vertices[kMaxConvexHullVertices];`
+  - `SAABB m_oLocalBounds;`
+  - `core::math::Vec3 m_v3Centroid = core::math::Vec3::Zero();`
+  - `uint32_t m_uVertexCount = 0u;`
+  - `float m_fMargin = 0.0f;`
+  - `uint32_t m_uReserved = 0u;`
+  - `constexpr SConvexHull() noexcept = default;`
+  - `[[nodiscard]] static SConvexHull FromPoints(const core::math::Vec3* _pPoints, uint32_t _uCount, float _fMargin = 0.0f, float _fWeldEpsilon = kConvexVertexWeldEpsilon) noexcept;`
+  - `[[nodiscard]] static SConvexHull MakeBox(const core::math::Vec3& _v3HalfExtents, float _fMargin = 0.0f) noexcept;`
+  - `[[nodiscard]] static SConvexHull MakeTetrahedron(const core::math::Vec3& _v3A, const core::math::Vec3& _v3B, const core::math::Vec3& _v3C, const core::math::Vec3& _v3D, float _fMargin = 0.0f) noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] SConvexHullView GetView() const& noexcept;`
+  - `SConvexHullView GetView() && = delete;`
+  - `[[nodiscard]] SAABB ComputeLocalBounds() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeWorldBounds(const SConvexTransform& _oTransform) const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeLocalSupport(const core::math::Vec3& _v3LocalDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeWorldSupport(const SConvexTransform& _oTransform, const core::math::Vec3& _v3WorldDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+- `physics` `using ConvexHull = SConvexHull;`
+- `physics` `struct alignas(16) STransformedConvexHull`
+  - `SConvexHullView m_oHull;`
+  - `SConvexTransform m_oTransform;`
+  - `constexpr STransformedConvexHull() noexcept = default;`
+  - `constexpr STransformedConvexHull(const SConvexHullView& _oHull, const SConvexTransform& _oTransform = SConvexTransform::Identity());`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 GetWorldCenter() const noexcept;`
+  - `[[nodiscard]] SAABB ComputeBounds() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeSupport(const core::math::Vec3& _v3WorldDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+- `physics` `using TransformedConvexHull = STransformedConvexHull;`
+- `physics` `using ConvexSupportFn = core::math::Vec3 (*)(const void* _pShapeContext, const core::math::Vec3& _v3WorldDirection, uint32_t* _puOutVertexId) noexcept;`
+- `physics` `struct alignas(16) SConvexSupportProxy`
+  - `ConvexSupportFn m_pfncSupport = nullptr;`
+  - `const void* m_pShapeContext = nullptr;`
+  - `core::math::Vec3 m_v3Center = core::math::Vec3::Zero();`
+  - `bool m_bIsValid = false;`
+  - `uint8_t m_auReserved[3];`
+  - `constexpr SConvexSupportProxy() noexcept = default;`
+  - `constexpr SConvexSupportProxy(ConvexSupportFn _pfncSupport, const void* _pShapeContext, const core::math::Vec3& _v3Center, bool _bIsValid = true);`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3 ComputeSupport(const core::math::Vec3& _v3WorldDirection, uint32_t* _puOutVertexId = nullptr) const noexcept;`
+- `physics` `using ConvexSupportProxy = SConvexSupportProxy;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SConvexHullView& _oWorldHull) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SConvexHullView&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SConvexHull& _oWorldHull) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SConvexHull&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const STransformedConvexHull& _oTransformedHull) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(STransformedConvexHull&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SSphere& _oSphere) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SSphere&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SAABB& _oBox) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SAABB&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SCapsule& _oCapsule) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SCapsule&&) = delete;`
+- `physics` `[[nodiscard]] SConvexSupportProxy MakeSupportProxy(const SCollisionPrimitive& _oPrimitive) noexcept;`
+- `physics` `SConvexSupportProxy MakeSupportProxy(SCollisionPrimitive&&) = delete;`
+
+## `include/physics/DynamicBVH.h`
+- `physics` `using ProxyId = int32_t;`
+- `physics` `inline constexpr int32_t kNullNode = -1;`
+- `physics` `inline constexpr ProxyId kNullProxy = kNullNode;`
+- `physics` `inline constexpr uint32_t kBVHNodeFlagNone = 0u;`
+- `physics` `inline constexpr uint32_t kBVHNodeFlagMoved = 1u << 0u;`
+- `physics` `struct BVHConfig`
+  - `float m_fFatMargin = 0.1f;`
+  - `float m_fDisplacementMultiplier = 2.0f;`
+  - `uint32_t m_uInitialProxyCapacity = 256u;`
+- `physics` `struct alignas(16) BVHNode`
+  - `core::math::AABB m_oFatBounds;`
+  - `CollisionFilter m_oFilter = CollisionFilter::None();`
+  - `int32_t m_iParent = kNullNode;`
+  - `int32_t m_iChild1 = kNullNode;`
+  - `int32_t m_iChild2 = kNullNode;`
+  - `int32_t m_iHeight = -1;`
+  - `uint64_t m_uUserData = 0ull;`
+  - `uint32_t m_uFlags = kBVHNodeFlagNone;`
+  - `uint32_t m_uReserved = 0u;`
+  - `[[nodiscard]] constexpr bool IsLeaf() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsFree() const noexcept;`
+- `physics` `struct BVHOverlapPair`
+  - `ProxyId m_iProxyA = kNullProxy;`
+  - `ProxyId m_iProxyB = kNullProxy;`
+  - `constexpr BVHOverlapPair() noexcept = default;`
+  - `constexpr BVHOverlapPair(ProxyId _iProxyA, ProxyId _iProxyB);`
+  - `[[nodiscard]] constexpr bool operator==(const BVHOverlapPair& _oRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator!=(const BVHOverlapPair& _oRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator<(const BVHOverlapPair& _oRhs) const noexcept;`
+- `physics` `struct BVHRayInput`
+  - `core::math::Vec3 m_v3Origin = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3(0.0f, 0.0f, -1.0f);`
+  - `float m_fMaxDistance = 10000.0f;`
+  - `CollisionMask m_uLayerMask = kCollisionMaskAll;`
+- `physics` `struct alignas(16) SBVHRayHit`
+  - `core::math::Vec3 m_v3Point = core::math::Vec3::Zero();`
+  - `float m_fDistance = 0.0f;`
+  - `uint64_t m_uUserData = 0ull;`
+  - `ProxyId m_iProxyId = kNullProxy;`
+  - `uint8_t m_bHit = 0u;`
+  - `uint8_t m_auReserved[3];`
+  - `constexpr SBVHRayHit() noexcept = default;`
+  - `constexpr void Reset() noexcept;`
+  - `[[nodiscard]] constexpr bool HasHit() const noexcept;`
+- `physics` `using BVHRayHit = SBVHRayHit;`
+- `physics` `using BVHQueryCallbackFn = bool (*)(ProxyId _iProxyId, void* _pUserContext) noexcept;`
+- `physics` `using BVHPairCallbackFn = bool (*)(ProxyId _iProxyA, ProxyId _iProxyB, void* _pUserContext) noexcept;`
+- `physics` `using BVHRayCallbackFn = float (*)(ProxyId _iProxyId, float _fMaxDistance, void* _pUserContext) noexcept;`
+- `physics` `class CDynamicBVH`
+  - `static constexpr uint32_t kDefaultParallelRayBatchSize = 32u;`
+  - `explicit CDynamicBVH(const BVHConfig& _oConfig = BVHConfig;`
+  - `);`
+  - `~CDynamicBVH() noexcept = default;`
+  - `CDynamicBVH(const CDynamicBVH&) = delete;`
+  - `CDynamicBVH& operator=(const CDynamicBVH&) = delete;`
+  - `CDynamicBVH(CDynamicBVH&&) noexcept = default;`
+  - `CDynamicBVH& operator=(CDynamicBVH&&) noexcept = default;`
+  - `void Reserve(uint32_t _uProxyCapacity);`
+  - `void Clear() noexcept;`
+  - `void SetConfig(const BVHConfig& _oConfig) noexcept;`
+  - `[[nodiscard]] const BVHConfig& GetConfig() const noexcept;`
+  - `[[nodiscard]] ProxyId CreateProxy(const core::math::AABB& _oTightBounds, const CollisionFilter& _oFilter = CollisionFilter::Default(), uint64_t _uUserData = 0ull);`
+  - `void DestroyProxy(ProxyId _iProxyId) noexcept;`
+  - `bool UpdateProxy(ProxyId _iProxyId, const core::math::AABB& _oTightBounds, const core::math::Vec3& _v3Displacement = core::math::Vec3::Zero(), bool _bForceReinsert = false);`
+  - `void SetProxyFilter(ProxyId _iProxyId, const CollisionFilter& _oFilter) noexcept;`
+  - `void SetProxyUserData(ProxyId _iProxyId, uint64_t _uUserData) noexcept;`
+  - `[[nodiscard]] bool IsValidProxy(ProxyId _iProxyId) const noexcept;`
+  - `[[nodiscard]] const core::math::AABB& GetFatAABB(ProxyId _iProxyId) const noexcept;`
+  - `[[nodiscard]] CollisionFilter GetProxyFilter(ProxyId _iProxyId) const noexcept;`
+  - `[[nodiscard]] uint64_t GetProxyUserData(ProxyId _iProxyId) const noexcept;`
+  - `void QueryAABBRaw(const core::math::AABB& _oQueryBounds, const CollisionFilter& _oFilter, BVHQueryCallbackFn _pfncCallback, void* _pUserContext) const noexcept;`
+  - `void QueryAABBRaw(const core::math::AABB& _oQueryBounds, CollisionMask _uLayerMask, BVHQueryCallbackFn _pfncCallback, void* _pUserContext) const noexcept;`
+  - `template <typename TCallback> void QueryAABB(const core::math::AABB& _oQueryBounds, const CollisionFilter& _oFilter, TCallback&& _fnCallback) const noexcept;`
+  - `// ... (+25 miembros públicos más)`
+- `physics` `using DynamicBVH = CDynamicBVH;`
+- `physics` `template <typename TCallback> inline void CDynamicBVH::QueryAABB(const core::math::AABB& _oQueryBounds, const CollisionFilter& _oFilter, TCallback&& _fnCallback) const noexcept;`
+- `physics` `template <typename TCallback> inline void CDynamicBVH::QueryAABB(const core::math::AABB& _oQueryBounds, CollisionMask _uLayerMask, TCallback&& _fnCallback) const noexcept;`
+- `physics` `template <typename TCallback> inline void CDynamicBVH::QueryAABB(const core::math::AABB& _oQueryBounds, TCallback&& _fnCallback) const noexcept;`
+- `physics` `template <typename TCallback> inline void CDynamicBVH::QueryPairs(TCallback&& _fnCallback) const noexcept;`
+- `physics` `template < typename TCallback, std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int>> inline void CDynamicBVH::QueryRay(const BVHRayInput& _oRay, TCallback&& _fnCallback) const noexcept;`
+- `physics` `template < typename TCallback, std::enable_if_t<std::is_invocable_v<TCallback&, ProxyId, float>, int>> inline void CDynamicBVH::QuerySweptAABB(const BVHRayInput& _oRay, const core::math::Vec3& _v3HalfExtents, TCallback&& _fnCallback) const noexcept;`
+
+## `include/physics/EPA.h`
+- `physics` `inline constexpr uint32_t kDefaultEPAMaxIterations = 64u;`
+- `physics` `inline constexpr uint32_t kMaxEPAVertices = 72u;`
+- `physics` `inline constexpr uint32_t kMaxEPAFaces = 192u;`
+- `physics` `inline constexpr uint32_t kMaxEPAHorizonEdges = 128u;`
+- `physics` `inline constexpr uint16_t kInvalidEPAVertexIndex = 0xFFFFu;`
+- `physics` `inline constexpr uint16_t kInvalidEPAFaceIndex = 0xFFFFu;`
+- `physics` `inline constexpr float kDefaultEPAAbsoluteConvergenceEpsilon = 1.0e-4f;`
+- `physics` `inline constexpr float kDefaultEPARelativeConvergenceEpsilon = 1.0e-3f;`
+- `physics` `inline constexpr float kDefaultEPATouchingEpsilon = kContactEpsilon;`
+- `physics` `inline constexpr float kDefaultEPADuplicateVertexEpsilonSq = 1.0e-10f;`
+- `physics` `inline constexpr float kDefaultEPAMinFaceAreaEpsilonSq = 1.0e-12f;`
+- `physics` `inline constexpr float kDefaultEPAVisibilityEpsilon = 1.0e-7f;`
+- `physics::EEPAFaceFlags` `inline constexpr uint32_t None = 0u;`
+- `physics::EEPAFaceFlags` `inline constexpr uint32_t Active = 1u << 0u;`
+- `physics::EEPAFaceFlags` `inline constexpr uint32_t OriginProjectionInside = 1u << 1u;`
+- `physics` `enum class EEPAStatus : uint8_t`
+  - `Converged, Touching, MaxIterations, PolytopeFull, DegenerateHull, NotIntersecting, InvalidInput`
+- `physics` `using EPAStatus = EEPAStatus;`
+- `physics` `struct SEPAConfig`
+  - `float m_fAbsoluteConvergenceEpsilon = kDefaultEPAAbsoluteConvergenceEpsilon;`
+  - `float m_fRelativeConvergenceEpsilon = kDefaultEPARelativeConvergenceEpsilon;`
+  - `float m_fTouchingEpsilon = kDefaultEPATouchingEpsilon;`
+  - `float m_fDuplicateVertexEpsilonSq = kDefaultEPADuplicateVertexEpsilonSq;`
+  - `float m_fMinFaceAreaEpsilonSq = kDefaultEPAMinFaceAreaEpsilonSq;`
+  - `uint32_t m_uMaxIterations = kDefaultEPAMaxIterations;`
+- `physics` `using EPAConfig = SEPAConfig;`
+- `physics` `struct alignas(16) SEPAFace`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Zero();`
+  - `float m_fPlaneDistance = 0.0f;`
+  - `float m_fClosestDistanceSq = 0.0f;`
+  - `float m_fBarycentricU = 1.0f;`
+  - `float m_fBarycentricV = 0.0f;`
+  - `uint32_t m_uFlags = EEPAFaceFlags::None;`
+  - `uint16_t m_auVertexIndices[3];`
+  - `uint16_t m_auAdjacentFaces[3];`
+  - `uint8_t m_auAdjacentEdges[3];`
+  - `uint8_t m_uVisitedStamp = 0u;`
+  - `[[nodiscard]] constexpr bool IsActive() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsOriginProjectionInside() const noexcept;`
+- `physics` `using EPAFace = SEPAFace;`
+- `physics` `struct SEPAHorizonEdge`
+  - `uint16_t m_uVertexA = kInvalidEPAVertexIndex;`
+  - `uint16_t m_uVertexB = kInvalidEPAVertexIndex;`
+  - `uint16_t m_uSurvivingFace = kInvalidEPAFaceIndex;`
+  - `uint8_t m_uSurvivingEdge = 0u;`
+  - `uint8_t m_uReserved = 0u;`
+- `physics` `using EPAHorizonEdge = SEPAHorizonEdge;`
+- `physics` `struct alignas(16) SEPAHorizon`
+  - `SEPAHorizonEdge m_aEdges[kMaxEPAHorizonEdges];`
+  - `uint32_t m_uEdgeCount = 0u;`
+  - `uint32_t m_auReserved[3];`
+  - `constexpr void Clear() noexcept;`
+- `physics` `using EPAHorizon = SEPAHorizon;`
+- `physics` `struct alignas(16) SEPAPolytope`
+  - `SGJKVertex m_aVertices[kMaxEPAVertices];`
+  - `SEPAFace m_aFaces[kMaxEPAFaces];`
+  - `uint16_t m_auFreeFaces[kMaxEPAFaces];`
+  - `core::math::Vec3 m_v3InteriorPoint = core::math::Vec3::Zero();`
+  - `uint32_t m_uVertexCount = 0u;`
+  - `uint32_t m_uFacePoolHighWater = 0u;`
+  - `uint32_t m_uActiveFaceCount = 0u;`
+  - `uint32_t m_uFreeFaceCount = 0u;`
+  - `uint8_t m_uCurrentVisitStamp = 0u;`
+  - `uint8_t m_auReserved[3];`
+  - `constexpr SEPAPolytope() noexcept = default;`
+  - `constexpr void Clear() noexcept;`
+  - `[[nodiscard]] bool ContainsVertex(const core::math::Vec3& _v3MinkowskiPoint, uint32_t _uVertexIdA, uint32_t _uVertexIdB, float _fEpsilonSq = kDefaultEPADuplicateVertexEpsilonSq) const noexcept;`
+- `physics` `using EPAPolytope = SEPAPolytope;`
+- `physics` `struct alignas(16) SEPAResult`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Zero();`
+  - `float m_fPenetrationDepth = 0.0f;`
+  - `core::math::Vec3 m_v3ContactPointA = core::math::Vec3::Zero();`
+  - `uint32_t m_uFeatureId = 0u;`
+  - `core::math::Vec3 m_v3ContactPointB = core::math::Vec3::Zero();`
+  - `uint32_t m_uIterations = 0u;`
+  - `core::math::Vec3 m_v3WorldContactPoint = core::math::Vec3::Zero();`
+  - `EEPAStatus m_eStatus = EEPAStatus::InvalidInput;`
+  - `bool m_bValid = false;`
+  - `uint8_t m_uPolytopeVertexCount = 0u;`
+  - `uint8_t m_uPolytopeFaceCount = 0u;`
+  - `[[nodiscard]] constexpr bool IsValid() const noexcept;`
+  - `[[nodiscard]] constexpr explicit operator bool() const noexcept;`
+- `physics` `using EPAResult = SEPAResult;`
+- `physics` `[[nodiscard]] bool InitializeEPAPolytope(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const SGJKSimplex& _oInitialSimplex, const SEPAConfig& _oConfig, SEPAPolytope& _oOutPolytope, SEPAResult* _pOutEarlyResult = nullptr) noexcept;`
+- `physics` `[[nodiscard]] uint16_t FindClosestEPAFace(const SEPAPolytope& _oPolytope) noexcept;`
+- `physics` `[[nodiscard]] bool ExpandEPAPolytope(SEPAPolytope& _oIoPolytope, uint16_t _uEntryFaceIndex, const SGJKVertex& _oNewVertex, SEPAHorizon& _oOutHorizon, const SEPAConfig& _oConfig = SEPAConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputeEPA(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const SGJKSimplex& _oInitialSimplex, const SEPAConfig& _oConfig = SEPAConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputeEPA(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const SGJKResult& _oGJKResult, const SEPAConfig& _oConfig = SEPAConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexHullView& _oHullA, const SConvexHullView& _oHullB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexHull& _oHullA, const SConvexHull& _oHullB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexHull& _oHullA, const SConvexTransform& _oTransformA, const SConvexHull& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SCollisionPrimitive& _oPrimitiveB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SEPAResult ComputePenetrationGJKEPA(const SCollisionPrimitive& _oPrimitiveA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool PopulateManifoldFromEPA(const SEPAResult& _oEPAResult, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestConvexSupportPair(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, SContactManifold& _oOutManifold, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool TestConvexHullPair(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, SContactManifold& _oOutManifold, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool TestConvexHullPair(const SConvexHull& _oHullA, const SConvexTransform& _oTransformA, const SConvexHull& _oHullB, const SConvexTransform& _oTransformB, SContactManifold& _oOutManifold, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool TestConvexHullPrimitive(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SCollisionPrimitive& _oPrimitiveB, SContactManifold& _oOutManifold, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool TestPrimitiveConvexHull(const SCollisionPrimitive& _oPrimitiveA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, SContactManifold& _oOutManifold, const SGJKConfig& _oGJKConfig = SGJKConfig;`
+
+## `include/physics/GJK.h`
+- `physics` `inline constexpr uint32_t kMaxSimplexVertices = 4u;`
+- `physics` `inline constexpr uint32_t kDefaultGJKMaxIterations = 64u;`
+- `physics` `inline constexpr float kDefaultGJKIntersectionEpsilonSq = kContactEpsilon * kContactEpsilon;`
+- `physics` `inline constexpr float kDefaultGJKRelativeProgressEpsilon = 1.0e-4f;`
+- `physics` `inline constexpr float kDefaultGJKDuplicatePointEpsilonSq = 1.0e-12f;`
+- `physics` `struct alignas(16) SGJKVertex`
+  - `core::math::Vec3 m_v3Point = core::math::Vec3::Zero();`
+  - `float m_fBarycentric = 0.0f;`
+  - `core::math::Vec3 m_v3SupportA = core::math::Vec3::Zero();`
+  - `uint32_t m_uVertexIdA = kInvalidSupportVertexId;`
+  - `core::math::Vec3 m_v3SupportB = core::math::Vec3::Zero();`
+  - `uint32_t m_uVertexIdB = kInvalidSupportVertexId;`
+  - `constexpr SGJKVertex() noexcept = default;`
+  - `constexpr SGJKVertex(const core::math::Vec3& _v3SupportA, const core::math::Vec3& _v3SupportB, uint32_t _uVertexIdA = kInvalidSupportVertexId, uint32_t _uVertexIdB = kInvalidSupportVertexId, float _fBarycentric = 0.0f);`
+- `physics` `using GJKVertex = SGJKVertex;`
+- `physics` `struct alignas(16) SGJKSimplex`
+  - `SGJKVertex m_aVertices[kMaxSimplexVertices];`
+  - `uint32_t m_uCount = 0u;`
+  - `uint32_t m_auReserved[3];`
+  - `constexpr SGJKSimplex() noexcept = default;`
+  - `constexpr void Clear() noexcept;`
+  - `[[nodiscard]] constexpr bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsFullTetrahedron() const noexcept;`
+  - `constexpr bool PushVertex(const SGJKVertex& _oVertex) noexcept;`
+  - `[[nodiscard]] bool ContainsSupportPair(uint32_t _uVertexIdA, uint32_t _uVertexIdB) const noexcept;`
+  - `[[nodiscard]] bool ContainsPointApprox(const core::math::Vec3& _v3Point, float _fEpsilonSq = kDefaultGJKDuplicatePointEpsilonSq) const noexcept;`
+  - `void ComputeWitnessPoints(core::math::Vec3& _v3OutClosestMinkowski, core::math::Vec3& _v3OutClosestPointA, core::math::Vec3& _v3OutClosestPointB) const noexcept;`
+- `physics` `using GJKSimplex = SGJKSimplex;`
+- `physics` `enum class EGJKStatus : uint8_t`
+  - `Separated, Intersecting, MaxIterations, DegenerateSimplex, InvalidInput`
+- `physics` `using GJKStatus = EGJKStatus;`
+- `physics` `struct SGJKConfig`
+  - `float m_fIntersectionEpsilonSq = kDefaultGJKIntersectionEpsilonSq;`
+  - `float m_fRelativeProgressEpsilon = kDefaultGJKRelativeProgressEpsilon;`
+  - `float m_fDuplicatePointEpsilonSq = kDefaultGJKDuplicatePointEpsilonSq;`
+  - `uint32_t m_uMaxIterations = kDefaultGJKMaxIterations;`
+  - `bool m_bComputeClosestPoints = true;`
+  - `uint8_t m_auReserved[3];`
+- `physics` `using GJKConfig = SGJKConfig;`
+- `physics` `struct alignas(16) SGJKResult`
+  - `SGJKSimplex m_oSimplex;`
+  - `core::math::Vec3 m_v3ClosestPointA = core::math::Vec3::Zero();`
+  - `float m_fDistanceSquared = 0.0f;`
+  - `core::math::Vec3 m_v3ClosestPointB = core::math::Vec3::Zero();`
+  - `uint32_t m_uIterations = 0u;`
+  - `core::math::Vec3 m_v3SeparatingAxis = core::math::Vec3::Zero();`
+  - `EGJKStatus m_eStatus = EGJKStatus::InvalidInput;`
+  - `bool m_bIntersecting = false;`
+  - `uint8_t m_auReserved[2];`
+  - `[[nodiscard]] constexpr bool IsIntersecting() const noexcept;`
+  - `[[nodiscard]] constexpr explicit operator bool() const noexcept;`
+- `physics` `using GJKResult = SGJKResult;`
+- `physics` `[[nodiscard]] SGJKVertex ComputeMinkowskiSupport(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const core::math::Vec3& _v3Direction) noexcept;`
+- `physics` `void SolveSimplexClosestToOrigin(SGJKSimplex& _oIoSimplex, core::math::Vec3& _v3OutClosestToOrigin, bool& _bOutContainsOrigin, float _fOriginEpsilonSq = kDefaultGJKIntersectionEpsilonSq) noexcept;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexHullView& _oHullA, const SConvexHullView& _oHullB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexHull& _oHullA, const SConvexHull& _oHullB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexHull& _oHullA, const SConvexTransform& _oTransformA, const SConvexHull& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SCollisionPrimitive& _oPrimitiveB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] SGJKResult IntersectGJK(const SCollisionPrimitive& _oPrimitiveA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB, const SGJKConfig& _oConfig = SGJKConfig;`
+- `physics` `[[nodiscard]] bool TestGJK(const SConvexSupportProxy& _oShapeA, const SConvexSupportProxy& _oShapeB) noexcept;`
+- `physics` `[[nodiscard]] bool TestGJK(const SConvexHullView& _oHullA, const SConvexTransform& _oTransformA, const SConvexHullView& _oHullB, const SConvexTransform& _oTransformB) noexcept;`
+- `physics` `[[nodiscard]] bool TestGJK(const SConvexHull& _oHullA, const SConvexTransform& _oTransformA, const SConvexHull& _oHullB, const SConvexTransform& _oTransformB) noexcept;`
+
+## `include/physics/Narrowphase.h`
+- `physics` `struct SSegmentClosestResult`
+  - `core::math::Vec3 m_v3PointOnA = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3PointOnB = core::math::Vec3::Zero();`
+  - `float m_fParamA = 0.0f;`
+  - `float m_fParamB = 0.0f;`
+  - `float m_fDistanceSquared = 0.0f;`
+- `physics` `struct SSegmentAABBClosestResult`
+  - `core::math::Vec3 m_v3PointOnSegment = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3PointOnAABB = core::math::Vec3::Zero();`
+  - `float m_fSegmentParam = 0.0f;`
+  - `float m_fDistanceSquared = 0.0f;`
+- `physics` `[[nodiscard]] core::math::Vec3 ClosestPointOnAABB(const core::math::Vec3& _v3Point, const SAABB& _oBox) noexcept;`
+- `physics` `[[nodiscard]] core::math::Vec3 ClosestPointOnSegment(const core::math::Vec3& _v3Point, const core::math::Vec3& _v3SegA, const core::math::Vec3& _v3SegB, float* _pfOutParam = nullptr) noexcept;`
+- `physics` `[[nodiscard]] SSegmentClosestResult ClosestSegmentSegment(const core::math::Vec3& _v3SegA0, const core::math::Vec3& _v3SegA1, const core::math::Vec3& _v3SegB0, const core::math::Vec3& _v3SegB1) noexcept;`
+- `physics` `[[nodiscard]] SSegmentAABBClosestResult ClosestSegmentAABB(const core::math::Vec3& _v3SegA, const core::math::Vec3& _v3SegB, const SAABB& _oBox) noexcept;`
+- `physics` `[[nodiscard]] float DistanceSquaredPointAABB(const core::math::Vec3& _v3Point, const SAABB& _oBox) noexcept;`
+- `physics` `[[nodiscard]] float DistanceSquaredPointSegment(const core::math::Vec3& _v3Point, const core::math::Vec3& _v3SegA, const core::math::Vec3& _v3SegB) noexcept;`
+- `physics` `[[nodiscard]] bool TestSphereSphere(const SSphere& _oSphereA, const SSphere& _oSphereB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestSphereAABB(const SSphere& _oSphereA, const SAABB& _oBoxB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestAABBAABB(const SAABB& _oBoxA, const SAABB& _oBoxB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestCapsuleSphere(const SCapsule& _oCapsuleA, const SSphere& _oSphereB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestCapsuleAABB(const SCapsule& _oCapsuleA, const SAABB& _oBoxB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestCapsuleCapsule(const SCapsule& _oCapsuleA, const SCapsule& _oCapsuleB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestAABBSphere(const SAABB& _oBoxA, const SSphere& _oSphereB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestSphereCapsule(const SSphere& _oSphereA, const SCapsule& _oCapsuleB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestAABBCapsule(const SAABB& _oBoxA, const SCapsule& _oCapsuleB, SContactManifold& _oOutManifold) noexcept;`
+- `physics` `[[nodiscard]] bool TestPrimitivePair(const SCollisionPrimitive& _oPrimitiveA, const SCollisionPrimitive& _oPrimitiveB, SContactManifold& _oOutManifold) noexcept;`
+
+## `include/physics/PhysicsBody.h`
+- `physics` `using PhysicsBodyHandle = scene::PhysicsBodyHandle;`
+- `physics` `using PhysicsBodyTag = scene::PhysicsBodyTag;`
+- `physics` `inline constexpr uint16_t kInvalidConvexHullIndex = 0xFFFFu;`
+- `physics` `inline constexpr float kDefaultFixedTimeStep = 1.0f / 60.0f;`
+- `physics` `inline constexpr float kDefaultGravityY = -9.81f;`
+- `physics` `enum class EBodyType : uint8_t`
+  - `Static, Kinematic, Dynamic`
+- `physics` `using BodyType = EBodyType;`
+- `physics` `enum class EBodyShapeType : uint8_t`
+  - `Sphere, Box, Capsule, ConvexHull`
+- `physics` `using BodyShapeType = EBodyShapeType;`
+- `physics` `enum class EBodyFlags : uint32_t`
+  - `None, Enabled, Sleeping, UseGravity, IsTrigger, LockRotationX, LockRotationY, LockRotationZ, LockRotationAll`
+- `physics` `using BodyFlags = EBodyFlags;`
+- `physics` `[[nodiscard]] constexpr uint32_t ToBodyFlags(EBodyFlags _eFlags) noexcept;`
+- `physics` `[[nodiscard]] constexpr uint32_t operator|(EBodyFlags _eLhs, EBodyFlags _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr uint32_t operator|(uint32_t _uLhs, EBodyFlags _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr uint32_t operator|(EBodyFlags _eLhs, uint32_t _uRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr uint32_t operator&(uint32_t _uLhs, EBodyFlags _eRhs) noexcept;`
+- `physics` `[[nodiscard]] constexpr uint32_t operator~(EBodyFlags _eFlags) noexcept;`
+- `physics` `struct alignas(16) SBodyShape`
+  - `core::math::Vec3 m_v3LocalOffset = core::math::Vec3::Zero();`
+  - `float m_fRadius = 0.5f;`
+  - `core::math::Vec3 m_v3HalfExtents = core::math::Vec3(0.5f, 0.5f, 0.5f);`
+  - `uint16_t m_uConvexHullIndex = kInvalidConvexHullIndex;`
+  - `EBodyShapeType m_eType = EBodyShapeType::Sphere;`
+  - `uint8_t m_uReserved = 0u;`
+  - `constexpr SBodyShape() noexcept = default;`
+  - `[[nodiscard]] static constexpr SBodyShape MakeSphere(float _fRadius, const core::math::Vec3& _v3LocalOffset = core::math::Vec3::Zero()) noexcept;`
+  - `[[nodiscard]] static constexpr SBodyShape MakeBox(const core::math::Vec3& _v3HalfExtents, const core::math::Vec3& _v3LocalOffset = core::math::Vec3::Zero()) noexcept;`
+  - `[[nodiscard]] static constexpr SBodyShape MakeCapsule(float _fHalfSegmentHeight, float _fRadius, const core::math::Vec3& _v3LocalOffset = core::math::Vec3::Zero()) noexcept;`
+  - `[[nodiscard]] static constexpr SBodyShape MakeConvexHull(uint16_t _uConvexHullIndex, const core::math::Vec3& _v3LocalOffset = core::math::Vec3::Zero()) noexcept;`
+  - `[[nodiscard]] constexpr float GetCapsuleHalfHeight() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `physics` `using BodyShape = SBodyShape;`
+- `physics` `struct alignas(16) SPhysicsMaterial`
+  - `float m_fFriction = 0.5f;`
+  - `float m_fRestitution = 0.0f;`
+  - `float m_fLinearDamping = 0.01f;`
+  - `float m_fAngularDamping = 0.05f;`
+  - `constexpr SPhysicsMaterial() noexcept = default;`
+  - `constexpr SPhysicsMaterial(float _fFriction, float _fRestitution, float _fLinearDamping = 0.01f, float _fAngularDamping = 0.05f);`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `physics` `using PhysicsMaterial = SPhysicsMaterial;`
+- `physics` `struct SPhysicsBodyDesc`
+  - `EBodyType m_eType = EBodyType::Dynamic;`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `core::math::Quat m_qRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3LinearVelocity = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3AngularVelocity = core::math::Vec3::Zero();`
+  - `SBodyShape m_oShape = SBodyShape::MakeSphere(0.5f);`
+  - `SPhysicsMaterial m_oMaterial = SPhysicsMaterial;`
+  - `CollisionFilter m_oFilter = CollisionFilter::Default();`
+  - `float m_fMass = 1.0f;`
+  - `float m_fGravityScale = 1.0f;`
+  - `uint32_t m_uFlags = ToBodyFlags(EBodyFlags::Enabled) | ToBodyFlags(EBodyFlags::UseGravity);`
+  - `ecs::Entity m_hEntity = ecs::Entity::Invalid();`
+- `physics` `using PhysicsBodyDesc = SPhysicsBodyDesc;`
+- `physics` `[[nodiscard]] core::math::Vec3 ComputeLocalInertiaDiagonal(const SBodyShape& _oShape, float _fMass, const SConvexHull* _pConvexHull = nullptr) noexcept;`
+- `physics` `[[nodiscard]] core::math::Vec3 ComputeLocalInverseInertiaDiagonal(EBodyType _eType, const SBodyShape& _oShape, float _fMass, uint32_t _uFlags, const SConvexHull* _pConvexHull = nullptr) noexcept;`
+- `physics` `[[nodiscard]] core::math::AABB ComputeBodyWorldBounds(const SBodyShape& _oShape, const core::math::Vec3& _v3Position, const core::math::Quat& _qRotation, const SConvexHull* _pConvexHull = nullptr) noexcept;`
+
+## `include/physics/PhysicsQueries.h`
+- `physics` `inline constexpr float kDefaultQueryMaxDistance = 10000.0f;`
+- `physics` `inline constexpr uint32_t kDefaultConvexCastMaxIterations = 64u;`
+- `physics` `inline constexpr float kDefaultConvexCastTolerance = 1.0e-4f;`
+- `physics` `inline constexpr uint32_t kQueryHitFlagNone = 0u;`
+- `physics` `inline constexpr uint32_t kQueryHitFlagInitialOverlap = 1u << 0u;`
+- `physics` `inline constexpr uint32_t kQueryHitFlagTrigger = 1u << 1u;`
+- `physics` `struct SQueryFilter`
+  - `CollisionMask m_uLayerMask = kCollisionMaskAll;`
+  - `PhysicsBodyHandle m_hIgnoreBody = PhysicsBodyHandle::Invalid();`
+  - `bool m_bHitTriggers = false;`
+  - `bool m_bHitInitialOverlap = true;`
+  - `uint8_t m_auReserved[2];`
+  - `constexpr SQueryFilter() noexcept = default;`
+  - `constexpr SQueryFilter(CollisionMask _uLayerMask, PhysicsBodyHandle _hIgnoreBody = PhysicsBodyHandle::Invalid(), bool _bHitTriggers = false, bool _bHitInitialOverlap = true);`
+  - `[[nodiscard]] static constexpr SQueryFilter Default() noexcept;`
+  - `[[nodiscard]] static constexpr SQueryFilter All() noexcept;`
+  - `[[nodiscard]] static constexpr SQueryFilter FromLayer(ECollisionLayer _eLayer, PhysicsBodyHandle _hIgnoreBody = PhysicsBodyHandle::Invalid(), bool _bHitTriggers = false, bool _bHitInitialOverlap = true) noexcept;`
+  - `[[nodiscard]] constexpr bool MatchesBody(PhysicsBodyHandle _hBody, const CollisionFilter& _oBodyFilter, uint32_t _uBodyFlags) const noexcept;`
+- `physics` `using QueryFilter = SQueryFilter;`
+- `physics` `struct alignas(16) SRay`
+  - `core::math::Vec3 m_v3Origin = core::math::Vec3::Zero();`
+  - `float m_fMaxDistance = kDefaultQueryMaxDistance;`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3(0.0f, 0.0f, -1.0f);`
+  - `float m_fReserved = 0.0f;`
+  - `constexpr SRay() noexcept = default;`
+  - `constexpr SRay(const core::math::Vec3& _v3Origin, const core::math::Vec3& _v3Direction, float _fMaxDistance = kDefaultQueryMaxDistance);`
+  - `[[nodiscard]] static SRay FromSegment(const core::math::Vec3& _v3Start, const core::math::Vec3& _v3End) noexcept;`
+  - `[[nodiscard]] core::math::Vec3 PointAt(float _fDistance) const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `physics` `using Ray = SRay;`
+- `physics` `struct alignas(16) SCapsuleSweep`
+  - `SCapsule m_oCapsule;`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3(0.0f, -1.0f, 0.0f);`
+  - `float m_fMaxDistance = 1.0f;`
+  - `float m_fSkinWidth = 0.0f;`
+  - `uint32_t m_auReserved[3];`
+  - `constexpr SCapsuleSweep() noexcept = default;`
+  - `constexpr SCapsuleSweep(const SCapsule& _oCapsule, const core::math::Vec3& _v3Direction, float _fMaxDistance, float _fSkinWidth = 0.0f);`
+  - `[[nodiscard]] static SCapsuleSweep FromDisplacement(const SCapsule& _oCapsule, const core::math::Vec3& _v3Displacement, float _fSkinWidth = 0.0f) noexcept;`
+  - `[[nodiscard]] SCapsule ComputeSweptCapsule(float _fDistance) const noexcept;`
+  - `void ComputeBroadphaseOriginAndExtents(core::math::Vec3& _rv3OutOrigin, core::math::Vec3& _rv3OutHalfExtents) const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `physics` `using CapsuleSweep = SCapsuleSweep;`
+- `physics` `struct alignas(16) SRaycastHit`
+  - `core::math::Vec3 m_v3Point = core::math::Vec3::Zero();`
+  - `float m_fDistance = 0.0f;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::UnitY();`
+  - `float m_fFraction = 0.0f;`
+  - `PhysicsBodyHandle m_hBody = PhysicsBodyHandle::Invalid();`
+  - `ecs::Entity m_hEntity = ecs::Entity::Invalid();`
+  - `ProxyId m_iProxyId = kNullProxy;`
+  - `CollisionMask m_uLayerBits = kCollisionMaskNone;`
+  - `uint32_t m_uFlags = kQueryHitFlagNone;`
+  - `uint32_t m_auReserved[3];`
+  - `constexpr SRaycastHit() noexcept = default;`
+  - `constexpr void Reset() noexcept;`
+  - `[[nodiscard]] constexpr bool IsInitialOverlap() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsTrigger() const noexcept;`
+- `physics` `using RaycastHit = SRaycastHit;`
+- `physics` `struct alignas(16) SSweepHit`
+  - `core::math::Vec3 m_v3Point = core::math::Vec3::Zero();`
+  - `float m_fDistance = 0.0f;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::UnitY();`
+  - `float m_fFraction = 0.0f;`
+  - `float m_fPenetrationDepth = 0.0f;`
+  - `PhysicsBodyHandle m_hBody = PhysicsBodyHandle::Invalid();`
+  - `ecs::Entity m_hEntity = ecs::Entity::Invalid();`
+  - `ProxyId m_iProxyId = kNullProxy;`
+  - `CollisionMask m_uLayerBits = kCollisionMaskNone;`
+  - `uint32_t m_uFlags = kQueryHitFlagNone;`
+  - `uint32_t m_auReserved[2];`
+  - `constexpr SSweepHit() noexcept = default;`
+  - `constexpr void Reset() noexcept;`
+  - `[[nodiscard]] constexpr bool IsInitialOverlap() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsTrigger() const noexcept;`
+  - `[[nodiscard]] SCapsule ComputeSweptCapsule(const SCapsule& _oStartCapsule, const core::math::Vec3& _v3UnitDirection) const noexcept;`
+- `physics` `using SweepHit = SSweepHit;`
+- `physics` `using CapsuleSweepHit = SSweepHit;`
+- `physics` `using RaycastHitCallbackFn = bool (*)(const SRaycastHit& _oHit, void* _pUserContext) noexcept;`
+- `physics` `using SweepHitCallbackFn = bool (*)(const SSweepHit& _oHit, void* _pUserContext) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastSphere(const SRay& _oRay, const SSphere& _oSphere, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastAABB(const SRay& _oRay, const SAABB& _oBox, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastOrientedBox(const SRay& _oRay, const SOrientedBox& _oBox, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastCapsule(const SRay& _oRay, const SCapsule& _oCapsule, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastConvexHull(const SRay& _oRay, const STransformedConvexHull& _oHull, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool RaycastBodyShape(const SRay& _oRay, const SBodyShape& _oShape, const core::math::Vec3& _v3BodyPosition, const core::math::Quat& _qBodyRotation, const SConvexHull* _pConvexHull, SRaycastHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool ConvexCastGJK(const SConvexSupportProxy& _oMovingA, const core::math::Vec3& _v3DisplacementA, const SConvexSupportProxy& _oStaticB, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true, uint32_t _uMaxIterations = kDefaultConvexCastMaxIterations) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleSphere(const SCapsuleSweep& _oSweep, const SSphere& _oSphere, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleAABB(const SCapsuleSweep& _oSweep, const SAABB& _oBox, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleOrientedBox(const SCapsuleSweep& _oSweep, const SOrientedBox& _oBox, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleCapsule(const SCapsuleSweep& _oSweep, const SCapsule& _oTargetCapsule, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleConvexHull(const SCapsuleSweep& _oSweep, const STransformedConvexHull& _oHull, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+- `physics` `[[nodiscard]] bool SweepCapsuleBodyShape(const SCapsuleSweep& _oSweep, const SBodyShape& _oShape, const core::math::Vec3& _v3BodyPosition, const core::math::Quat& _qBodyRotation, const SConvexHull* _pConvexHull, SSweepHit& _roOutHit, bool _bHitInitialOverlap = true) noexcept;`
+
+## `include/physics/PhysicsWorld.h`
+- `physics` `struct SPhysicsWorldConfig`
+  - `core::math::Vec3 m_v3Gravity = core::math::Vec3(0.0f, kDefaultGravityY, 0.0f);`
+  - `float m_fFixedTimeStep = kDefaultFixedTimeStep;`
+  - `float m_fMaxFrameDeltaTime = 0.25f;`
+  - `uint32_t m_uMaxSubSteps = 4u;`
+  - `uint32_t m_uInitialBodyCapacity = 256u;`
+  - `uint32_t m_uInitialConvexHullCapacity = 32u;`
+  - `BVHConfig m_oBVHConfig = BVHConfig;`
+  - `uint32_t m_uVelocitySolverIterations = 8u;`
+  - `uint32_t m_uPositionSolverIterations = 3u;`
+  - `float m_fBaumgarteBeta = 0.2f;`
+  - `float m_fPenetrationSlop = 0.005f;`
+  - `float m_fRestitutionVelocityThreshold = kDefaultRestitutionVelocityThreshold;`
+  - `float m_fMaxDepenetrationVelocity = kDefaultMaxDepenetrationVelocity;`
+  - `float m_fPositionSteeringFactor = kDefaultPositionSteeringFactor;`
+  - `float m_fMaxPositionCorrection = kDefaultMaxPositionCorrection;`
+  - `float m_fWarmStartFactor = kDefaultWarmStartFactor;`
+  - `bool m_bEnableWarmStarting = true;`
+- `physics` `using PhysicsWorldConfig = SPhysicsWorldConfig;`
+- `physics` `struct SPhysicsStepStats`
+  - `uint32_t m_uSubStepsExecuted = 0u;`
+  - `uint32_t m_uActiveBodyCount = 0u;`
+  - `uint32_t m_uDynamicBodyCount = 0u;`
+  - `uint32_t m_uBroadphasePairCount = 0u;`
+  - `uint32_t m_uContactManifoldCount = 0u;`
+  - `uint32_t m_uContactPointCount = 0u;`
+  - `uint32_t m_uWarmStartedPointCount = 0u;`
+  - `float m_fMaxPenetration = 0.0f;`
+  - `float m_fInterpolationAlpha = 0.0f;`
+- `physics` `using PhysicsStepStats = SPhysicsStepStats;`
+- `physics` `class CPhysicsWorld`
+  - `static constexpr uint32_t kDefaultParallelRayBatchSize = 32u;`
+  - `explicit CPhysicsWorld(const SPhysicsWorldConfig& _oConfig = SPhysicsWorldConfig;`
+  - `);`
+  - `~CPhysicsWorld() noexcept = default;`
+  - `CPhysicsWorld(const CPhysicsWorld&) = delete;`
+  - `CPhysicsWorld& operator=(const CPhysicsWorld&) = delete;`
+  - `CPhysicsWorld(CPhysicsWorld&&) noexcept = default;`
+  - `CPhysicsWorld& operator=(CPhysicsWorld&&) noexcept = default;`
+  - `void Reserve(uint32_t _uBodyCapacity, uint32_t _uConvexHullCapacity = 32u);`
+  - `void Clear() noexcept;`
+  - `void SetConfig(const SPhysicsWorldConfig& _oConfig) noexcept;`
+  - `[[nodiscard]] const SPhysicsWorldConfig& GetConfig() const noexcept;`
+  - `void SetGravity(const core::math::Vec3& _v3Gravity) noexcept;`
+  - `[[nodiscard]] const core::math::Vec3& GetGravity() const noexcept;`
+  - `void SetFixedTimeStep(float _fFixedTimeStep) noexcept;`
+  - `[[nodiscard]] float GetFixedTimeStep() const noexcept;`
+  - `[[nodiscard]] uint16_t RegisterConvexHull(const SConvexHull& _oHull);`
+  - `[[nodiscard]] const SConvexHull* GetConvexHull(uint16_t _uIndex) const noexcept;`
+  - `[[nodiscard]] uint32_t GetConvexHullCount() const noexcept;`
+  - `[[nodiscard]] PhysicsBodyHandle CreateBody(const SPhysicsBodyDesc& _oDesc);`
+  - `bool DestroyBody(PhysicsBodyHandle _hBody) noexcept;`
+  - `[[nodiscard]] bool IsValidBody(PhysicsBodyHandle _hBody) const noexcept;`
+  - `[[nodiscard]] uint32_t GetBodyCount() const noexcept;`
+  - `bool SetPosition(PhysicsBodyHandle _hBody, const core::math::Vec3& _v3Position) noexcept;`
+  - `// ... (+85 miembros públicos más)`
+- `physics` `using PhysicsWorld = CPhysicsWorld;`
+- `physics` `template < typename TCallback, std::enable_if_t<std::is_invocable_v<TCallback&, const SRaycastHit&>, int>> inline uint32_t CPhysicsWorld::RaycastAll(const SRay& _oRay, TCallback&& _fnCallback, const SQueryFilter& _oFilter) const noexcept;`
+- `physics` `template < typename TCallback, std::enable_if_t<std::is_invocable_v<TCallback&, const SSweepHit&>, int>> inline uint32_t CPhysicsWorld::SweepCapsuleAll(const SCapsuleSweep& _oSweep, TCallback&& _fnCallback, const SQueryFilter& _oFilter) const noexcept;`
+
+## `include/physics/RigidBodyPool.h`
+- `physics` `class CRigidBodyPool`
+  - `static constexpr uint32_t kMaxBodies = core::containers::kMaxHandleSlots;`
+  - `CRigidBodyPool() noexcept = default;`
+  - `~CRigidBodyPool() noexcept = default;`
+  - `CRigidBodyPool(const CRigidBodyPool&) = delete;`
+  - `CRigidBodyPool& operator=(const CRigidBodyPool&) = delete;`
+  - `CRigidBodyPool(CRigidBodyPool&&) noexcept = default;`
+  - `CRigidBodyPool& operator=(CRigidBodyPool&&) noexcept = default;`
+  - `void Reserve(uint32_t _uCapacity);`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] PhysicsBodyHandle Allocate(const SPhysicsBodyDesc& _oDesc, const core::math::Vec3& _v3LocalInvInertia, uint32_t* _pOutDenseIndex = nullptr);`
+  - `bool Free(PhysicsBodyHandle _hBody, ProxyId* _pOutRemovedProxy = nullptr) noexcept;`
+  - `[[nodiscard]] bool IsValid(PhysicsBodyHandle _hBody) const noexcept;`
+  - `[[nodiscard]] bool TryGetDenseIndex(PhysicsBodyHandle _hBody, uint32_t& _ruOutDenseIndex) const noexcept;`
+  - `[[nodiscard]] PhysicsBodyHandle GetHandleAt(uint32_t _uDenseIndex) const noexcept;`
+  - `[[nodiscard]] uint32_t Size() const noexcept;`
+  - `[[nodiscard]] uint32_t Capacity() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] uint32_t FreeSlotCount() const noexcept;`
+  - `[[nodiscard]] const PhysicsBodyHandle* DenseHandles() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3* Positions() noexcept;`
+  - `[[nodiscard]] const core::math::Vec3* Positions() const noexcept;`
+  - `[[nodiscard]] core::math::Quat* Rotations() noexcept;`
+  - `[[nodiscard]] const core::math::Quat* Rotations() const noexcept;`
+  - `[[nodiscard]] core::math::Vec3* PrevPositions() noexcept;`
+  - `// ... (+31 miembros públicos más)`
+- `physics` `using RigidBodyPool = CRigidBodyPool;`

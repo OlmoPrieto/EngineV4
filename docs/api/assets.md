@@ -1,0 +1,398 @@
+# API del módulo `assets` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/assets/AnimationClip.h`
+- `assets` `enum class EAnimationInterpolation : uint8_t`
+  - `Step, Linear, CubicSpline`
+- `assets` `struct VectorTrack`
+  - `EAnimationInterpolation m_eInterpolation = EAnimationInterpolation::Linear;`
+  - `std::vector<float> m_vctTimes;`
+  - `std::vector<core::math::Vec3> m_vctValues;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] uint32_t KeyframeCount() const noexcept;`
+  - `[[nodiscard]] float Duration() const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] core::math::Vec3 Sample(float _fTimeSeconds, const core::math::Vec3& _v3Default) const noexcept;`
+- `assets` `struct QuatTrack`
+  - `EAnimationInterpolation m_eInterpolation = EAnimationInterpolation::Linear;`
+  - `std::vector<float> m_vctTimes;`
+  - `std::vector<core::math::Quat> m_vctValues;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] uint32_t KeyframeCount() const noexcept;`
+  - `[[nodiscard]] float Duration() const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] core::math::Quat Sample(float _fTimeSeconds, const core::math::Quat& _qDefault) const noexcept;`
+- `assets` `struct AnimationChannel`
+  - `int32_t m_iJointIndex = kInvalidJointIndex;`
+  - `std::string m_sJointName;`
+  - `VectorTrack m_oTranslation;`
+  - `QuatTrack m_oRotation;`
+  - `VectorTrack m_oScale;`
+  - `[[nodiscard]] bool HasAnyTrack() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] float ComputeMaxTime() const noexcept;`
+  - `void Clear() noexcept;`
+- `assets` `struct AnimationClip`
+  - `std::string m_sName;`
+  - `float m_fDurationSeconds = 0.0f;`
+  - `std::vector<AnimationChannel> m_vctChannels;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] uint32_t ChannelCount() const noexcept;`
+  - `void Clear() noexcept;`
+  - `void RecalculateDuration() noexcept;`
+  - `uint32_t BindToSkeleton(const SkeletonAsset& _rSkeleton) noexcept;`
+  - `[[nodiscard]] float NormalizeTime(float _fTimeSeconds, bool _bLoop = true) const noexcept;`
+  - `void SamplePose(const SkeletonAsset& _rSkeleton, float _fTimeSeconds, JointTransform* _pOutLocalPoses, uint32_t _uJointCount, bool _bLoop = true) const noexcept;`
+  - `void SamplePose(const SkeletonAsset& _rSkeleton, float _fTimeSeconds, std::vector<JointTransform>& _rOutLocalPoses, bool _bLoop = true) const;`
+  - `void EvaluateModelMatrices(const SkeletonAsset& _rSkeleton, float _fTimeSeconds, JointTransform* _pScratchLocalPoses, core::math::Mat4* _pOutModelMatrices, uint32_t _uJointCount, bool _bLoop = true) const noexcept;`
+  - `void EvaluateSkinningMatrices(const SkeletonAsset& _rSkeleton, float _fTimeSeconds, JointTransform* _pScratchLocalPoses, core::math::Mat4* _pOutSkinningMatrices, uint32_t _uJointCount, bool _bLoop = true) const noexcept;`
+
+## `include/assets/AnimationImporter.h`
+- `assets` `struct SkeletalImportResult`
+  - `SkeletonAsset m_oSkeleton;`
+  - `std::vector<AnimationClip> m_vctClips;`
+  - `[[nodiscard]] bool HasSkeleton() const noexcept;`
+  - `[[nodiscard]] bool HasClips() const noexcept;`
+  - `void Clear() noexcept;`
+- `assets` `class ISkeletalImporter`
+  - `virtual ~ISkeletalImporter() noexcept = default;`
+  - `ISkeletalImporter(const ISkeletalImporter&) = delete;`
+  - `ISkeletalImporter& operator=(const ISkeletalImporter&) = delete;`
+  - `[[nodiscard]] virtual bool ImportFile(std::string_view _sFilePath, SkeletalImportResult& _rOutResult) = 0;`
+  - `[[nodiscard]] virtual bool ImportSkeleton(std::string_view _sFilePath, SkeletonAsset& _rOutSkeleton);`
+  - `[[nodiscard]] virtual bool ImportClips(std::string_view _sFilePath, std::vector<AnimationClip>& _rOutClips, const SkeletonAsset* _pSkeleton = nullptr);`
+
+## `include/assets/AssetLoader.h`
+- `assets` `struct AssetLoadContext`
+  - `AssetID m_uAssetId = kInvalidAssetID;`
+  - `std::string_view m_sVirtualPath;`
+  - `std::string_view m_sResolvedPath;`
+  - `std::string_view m_sExtension;`
+  - `CAssetManager* m_pAssetManager = nullptr;`
+- `assets` `template <typename TAsset> class IAssetLoader`
+  - `virtual ~IAssetLoader() noexcept = default;`
+  - `IAssetLoader(const IAssetLoader&) = delete;`
+  - `IAssetLoader& operator=(const IAssetLoader&) = delete;`
+  - `[[nodiscard]] virtual bool Load(const AssetLoadContext& _rContext, TAsset& _rOutAsset) = 0;`
+  - `[[nodiscard]] virtual bool FinalizeUpload(const AssetLoadContext& _rContext, TAsset& _rAsset);`
+  - `virtual void OnBeforeHotSwap(TAsset& _rOldAsset, TAsset& _rNewAsset) noexcept;`
+  - `virtual void Unload(TAsset& _rAsset) noexcept;`
+
+## `include/assets/AssetManager.h`
+- `assets` `template <typename TAsset> using AssetUploadCallback = bool (*)(const AssetLoadContext& _rContext, TAsset& _rAsset, void* _pUserData);`
+- `assets` `class CAssetManager`
+  - `CAssetManager() noexcept = default;`
+  - `~CAssetManager() noexcept;`
+  - `CAssetManager(const CAssetManager&) = delete;`
+  - `CAssetManager& operator=(const CAssetManager&) = delete;`
+  - `CAssetManager(CAssetManager&& _oOther) noexcept;`
+  - `CAssetManager& operator=(CAssetManager&& _oOther) noexcept;`
+  - `void SetAssetRoot(std::string_view _sRootPath);`
+  - `[[nodiscard]] std::string_view GetAssetRoot() const noexcept;`
+  - `[[nodiscard]] std::string ResolvePath(std::string_view _sVirtualPath) const;`
+  - `void SetJobSystem(core::jobs::CJobSystem* _pJobSystem) noexcept;`
+  - `[[nodiscard]] core::jobs::CJobSystem* GetJobSystem() const noexcept;`
+  - `template <typename TAsset> void SetUploadCallback(AssetUploadCallback<TAsset> _pfncCallback, void* _pUserData = nullptr);`
+  - `template <typename TAsset> bool RegisterLoader(std::string_view _sExtension, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
+  - `template <typename TAsset> bool RegisterLoader(std::initializer_list<std::string_view> _lstExtensions, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
+  - `bool UnregisterLoader(std::string_view _sExtension);`
+  - `[[nodiscard]] bool HasLoaderForExtension(std::string_view _sExtension) const;`
+  - `[[nodiscard]] AssetTypeId GetLoaderAssetType(std::string_view _sExtension) const;`
+  - `[[nodiscard]] uint32_t RegisteredLoaderExtensionCount() const noexcept;`
+  - `template <typename TAsset> void Reserve(uint32_t _uCapacity);`
+  - `template <typename TAsset> [[nodiscard]] AssetHandle<TAsset> Load(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus = nullptr);`
+  - `template <typename TAsset> [[nodiscard]] AssetHandle<TAsset> LoadAsync(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus = nullptr);`
+  - `template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType> [[nodiscard]] bool ReloadAsync(core::containers::Handle<TTag> _hAsset, EAssetLoadStatus* _pOutStatus = nullptr);`
+  - `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int> = 0> [[nodiscard]] bool ReloadAsync(AssetHandle<TAsset> _hAsset, EAssetLoadStatus* _pOutStatus = nullptr);`
+  - `template <typename TTag, typename TAsset = typename AssetTagTraits<TTag>::AssetType> [[nodiscard]] bool TrySwapLoadedAsset(core::containers::Handle<TTag> _hAsset, TAsset&& _rNewAsset) noexcept;`
+  - `// ... (+32 miembros públicos más)`
+- `assets` `using AssetManager = CAssetManager;`
+- `assets` `template <typename TAsset> void CAssetManager::DestroyStorageFn(void* _pStorage) noexcept;`
+- `assets` `template <typename TAsset> bool CAssetManager::UnloadRawFn(void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept;`
+- `assets` `template <typename TAsset> void CAssetManager::UnloadAllFn(void* _pStorage) noexcept;`
+- `assets` `template <typename TAsset> uint32_t CAssetManager::LoadedCountFn(const void* _pStorage) noexcept;`
+- `assets` `template <typename TAsset> bool CAssetManager::IsRawLoadedFn(const void* _pStorage, core::containers::RawHandle _hRawHandle) noexcept;`
+- `assets` `template <typename TAsset> void CAssetManager::DestroyPayloadFn(void* _pPayload) noexcept;`
+- `assets` `template <typename TAsset> void CAssetManager::ApplyUploadFn(CAssetManager* _pManager, SPendingUpload& _rUpload) noexcept;`
+- `assets` `template <typename TAsset> void CAssetManager::DecodeJobFn(void* _pData, uint32_t _uThreadSlot);`
+- `assets` `template <typename TAsset> CAssetManager::TypedAssetStorage<TAsset>& CAssetManager::GetOrCreateStorage();`
+- `assets` `template <typename TAsset> CAssetManager::TypedAssetStorage<TAsset>* CAssetManager::TryGetStorage() noexcept;`
+- `assets` `template <typename TAsset> const CAssetManager::TypedAssetStorage<TAsset>* CAssetManager::TryGetStorage() const noexcept;`
+- `assets` `template <typename TAsset> bool CAssetManager::RegisterLoader(std::string_view _sExtension, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
+- `assets` `template <typename TAsset> bool CAssetManager::RegisterLoader(std::initializer_list<std::string_view> _lstExtensions, std::unique_ptr<IAssetLoader<TAsset>> _pLoader);`
+- `assets` `template <typename TAsset> void CAssetManager::Reserve(uint32_t _uCapacity);`
+- `assets` `template <typename TAsset> void CAssetManager::SetUploadCallback(AssetUploadCallback<TAsset> _pfncCallback, void* _pUserData);`
+- `assets` `template <typename TAsset> AssetHandle<TAsset> CAssetManager::Load(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus);`
+- `assets` `template <typename TAsset> AssetHandle<TAsset> CAssetManager::LoadAsync(std::string_view _sVirtualPath, EAssetLoadStatus* _pOutStatus);`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::ReloadAsync(core::containers::Handle<TTag> _hAsset, EAssetLoadStatus* _pOutStatus);`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::ReloadAsync(AssetHandle<TAsset> _hAsset, EAssetLoadStatus* _pOutStatus);`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::TrySwapLoadedAsset(core::containers::Handle<TTag> _hAsset, TAsset&& _rNewAsset) noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::TrySwapLoadedAsset(AssetHandle<TAsset> _hAsset, TAsset&& _rNewAsset) noexcept;`
+- `assets` `template <typename TTag, typename TAsset> TAsset* CAssetManager::Get(core::containers::Handle<TTag> _hAsset) noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> TAsset* CAssetManager::Get(AssetHandle<TAsset> _hAsset) noexcept;`
+- `assets` `template <typename TTag, typename TAsset> const TAsset* CAssetManager::Get(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> const TAsset* CAssetManager::Get(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> EAssetState CAssetManager::GetAssetState(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> EAssetState CAssetManager::GetAssetState(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::IsLoading(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::IsLoading(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::IsFailed(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::IsFailed(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::IsLoaded(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::IsLoaded(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset> AssetHandle<TAsset> CAssetManager::FindHandle(AssetID _uAssetId) const noexcept;`
+- `assets` `template <typename TAsset> AssetHandle<TAsset> CAssetManager::FindHandle(std::string_view _sVirtualPath) const;`
+- `assets` `template <typename TTag, typename TAsset> AssetID CAssetManager::GetAssetId(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> AssetID CAssetManager::GetAssetId(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> std::string_view CAssetManager::GetVirtualPath(core::containers::Handle<TTag> _hAsset) const noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> std::string_view CAssetManager::GetVirtualPath(AssetHandle<TAsset> _hAsset) const noexcept;`
+- `assets` `template <typename TTag, typename TAsset> bool CAssetManager::Unload(core::containers::Handle<TTag> _hAsset) noexcept;`
+- `assets` `template <typename TAsset, std::enable_if_t<!std::is_same_v<TAsset, typename AssetHandleTraits<TAsset>::TagType>, int>> bool CAssetManager::Unload(AssetHandle<TAsset> _hAsset) noexcept;`
+- `assets` `template <typename TAsset> uint32_t CAssetManager::LoadedCount() const noexcept;`
+
+## `include/assets/AssetTypes.h`
+- `assets` `using AssetID = scene::AssetId;`
+- `assets` `using AssetId = AssetID;`
+- `assets` `inline constexpr AssetID kInvalidAssetID = scene::kInvalidAssetId;`
+- `assets` `inline constexpr AssetId kInvalidAssetId = kInvalidAssetID;`
+- `assets` `using AssetTypeId = uint32_t;`
+- `assets` `inline constexpr AssetTypeId kInvalidAssetTypeId = 0u;`
+- `assets` `inline constexpr std::string_view kExtGltf = ".gltf";`
+- `assets` `inline constexpr std::string_view kExtGlb = ".glb";`
+- `assets` `inline constexpr std::string_view kExtFbx = ".fbx";`
+- `assets` `inline constexpr std::string_view kExtObj = ".obj";`
+- `assets` `inline constexpr std::string_view kExtMat = ".mat";`
+- `assets` `inline constexpr std::string_view kExtPsy = ".psy";`
+- `assets` `inline constexpr std::string_view kExtPng = ".png";`
+- `assets` `inline constexpr std::string_view kExtJpg = ".jpg";`
+- `assets` `inline constexpr std::string_view kExtJpeg = ".jpeg";`
+- `assets` `inline constexpr std::string_view kExtTga = ".tga";`
+- `assets` `inline constexpr std::string_view kExtBmp = ".bmp";`
+- `assets` `inline constexpr std::string_view kExtKtx2 = ".ktx2";`
+- `assets` `inline constexpr std::string_view kExtDds = ".dds";`
+- `assets` `enum class EAssetLoadStatus : uint8_t`
+  - `Success, InvalidPath, LoaderNotFound, TypeMismatch, LoadFailed, PoolFull`
+- `assets` `enum class EAssetState : uint8_t`
+  - `Unloaded, Loading, Loaded, Failed`
+- `assets` `template <typename TAsset> struct AssetHandleTraits`
+  - `using TagType = TAsset;`
+- `assets` `template <typename TTag> struct AssetTagTraits`
+  - `using AssetType = TTag;`
+- `assets::detail` `[[nodiscard]] AssetTypeId AllocateAssetTypeId() noexcept;`
+- `assets` `template <typename TAsset> struct AssetType`
+  - `[[nodiscard]] static AssetTypeId Id() noexcept;`
+- `assets` `[[nodiscard]] std::string NormalizeAssetPath(std::string_view _sVirtualPath);`
+- `assets` `[[nodiscard]] std::string NormalizeAssetExtension(std::string_view _sExtension);`
+- `assets` `[[nodiscard]] std::string ExtractAssetExtension(std::string_view _sVirtualPath);`
+- `assets` `[[nodiscard]] AssetID HashNormalizedAssetPath(std::string_view _sNormalizedPath) noexcept;`
+- `assets` `[[nodiscard]] AssetID HashAssetPath(std::string_view _sVirtualPath);`
+
+## `include/assets/FbxAnimationImporter.h`
+- `assets` `class CFbxAnimationImporter final : public ISkeletalImporter`
+  - `CFbxAnimationImporter() noexcept = default;`
+  - `~CFbxAnimationImporter() noexcept override = default;`
+  - `[[nodiscard]] bool ImportFile(std::string_view _sFilePath, SkeletalImportResult& _rOutResult) override;`
+  - `[[nodiscard]] bool ImportFromMemory(const uint8_t* _pData, size_t _uSizeBytes, SkeletalImportResult& _rOutResult);`
+
+## `include/assets/FbxMeshImporter.h`
+- `assets` `class CFbxMeshImporter final : public IMeshImporter`
+  - `CFbxMeshImporter() noexcept = default;`
+  - `~CFbxMeshImporter() noexcept override = default;`
+  - `[[nodiscard]] bool ImportFile(std::string_view _sFilePath, MeshAsset& _rOutMesh) override;`
+
+## `include/assets/GltfAnimationImporter.h`
+- `assets` `class CGltfAnimationImporter final : public ISkeletalImporter`
+  - `CGltfAnimationImporter() noexcept = default;`
+  - `~CGltfAnimationImporter() noexcept override = default;`
+  - `[[nodiscard]] bool ImportFile(std::string_view _sFilePath, SkeletalImportResult& _rOutResult) override;`
+  - `[[nodiscard]] bool ImportFromMemory(const uint8_t* _pData, size_t _uSizeBytes, SkeletalImportResult& _rOutResult);`
+
+## `include/assets/GltfMeshImporter.h`
+- `assets` `class CGltfMeshImporter final : public IMeshImporter`
+  - `CGltfMeshImporter() noexcept = default;`
+  - `~CGltfMeshImporter() noexcept override = default;`
+  - `[[nodiscard]] bool ImportFile(std::string_view _sFilePath, MeshAsset& _rOutMesh) override;`
+
+## `include/assets/MaterialAsset.h`
+- `assets` `inline constexpr uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;`
+- `assets` `inline constexpr uint32_t kMaterialSchemaVersion = 1u;`
+- `assets` `enum class EMaterialAlphaMode : uint8_t`
+  - `Opaque, Mask, Blend`
+- `assets` `[[nodiscard]] std::string_view AlphaModeToString(EMaterialAlphaMode _eMode) noexcept;`
+- `assets` `[[nodiscard]] bool TryParseAlphaMode(std::string_view _sMode, EMaterialAlphaMode& _rOutMode) noexcept;`
+- `assets` `struct MaterialTextureSlot`
+  - `std::string m_sPath;`
+  - `AssetID m_uAssetId = kInvalidAssetID;`
+  - `uint32_t m_uBindlessIndex = kInvalidBindlessIndex;`
+  - `[[nodiscard]] bool HasTexturePath() const noexcept;`
+  - `[[nodiscard]] bool HasBindlessIndex() const noexcept;`
+  - `void SetPath(std::string_view _sVirtualPath);`
+  - `void Clear() noexcept;`
+- `assets` `struct MaterialAsset`
+  - `uint32_t m_uSchemaVersion = kMaterialSchemaVersion;`
+  - `std::string m_sName;`
+  - `MaterialTextureSlot m_oAlbedoMap;`
+  - `MaterialTextureSlot m_oMetallicMap;`
+  - `MaterialTextureSlot m_oRoughnessMap;`
+  - `MaterialTextureSlot m_oNormalMap;`
+  - `MaterialTextureSlot m_oEmissiveMap;`
+  - `core::math::Vec4 m_v4AlbedoFactor = core::math::Vec4(1.0f, 1.0f, 1.0f, 1.0f);`
+  - `float m_fMetallicFactor = 0.0f;`
+  - `float m_fRoughnessFactor = 1.0f;`
+  - `float m_fNormalScale = 1.0f;`
+  - `core::math::Vec3 m_v3EmissiveFactor = core::math::Vec3::Zero();`
+  - `EMaterialAlphaMode m_eAlphaMode = EMaterialAlphaMode::Opaque;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `bool m_bDoubleSided = false;`
+  - `void Reset() noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+
+## `include/assets/MaterialLoader.h`
+- `assets` `class CMaterialLoader final : public IAssetLoader<MaterialAsset>`
+  - `CMaterialLoader() noexcept = default;`
+  - `~CMaterialLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _rContext, MaterialAsset& _rOutMaterial) override;`
+  - `void Unload(MaterialAsset& _rMaterial) noexcept override;`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _sFilePath, MaterialAsset& _rOutMaterial, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromJsonString(std::string_view _sJsonText, MaterialAsset& _rOutMaterial, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SerializeToJsonString(const MaterialAsset& _rMaterial, std::string& _rOutJsonText, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool SaveToFile(std::string_view _sFilePath, const MaterialAsset& _rMaterial, std::string* _pOutError = nullptr);`
+
+## `include/assets/MeshAsset.h`
+- `assets` `inline constexpr uint32_t kMaxVertexBoneInfluences = 4u;`
+- `assets` `struct MeshVertex`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `core::math::Vec2 m_v2Uv = core::math::Vec2::Zero();`
+  - `core::math::Vec4 m_v4Tangent = core::math::Vec4(1.0f, 0.0f, 0.0f, 1.0f);`
+- `assets` `struct alignas(16) MeshSkinData`
+  - `core::math::Vec4 m_v4Weights = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);`
+  - `uint16_t m_auJoints[kMaxVertexBoneInfluences];`
+  - `uint32_t m_auPad[2];`
+  - `void NormalizeWeights() noexcept;`
+- `assets` `struct alignas(16) SkinnedMeshVertex`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `core::math::Vec2 m_v2Uv = core::math::Vec2::Zero();`
+  - `core::math::Vec4 m_v4Tangent = core::math::Vec4(1.0f, 0.0f, 0.0f, 1.0f);`
+  - `uint16_t m_auJoints[kMaxVertexBoneInfluences];`
+  - `uint32_t m_auPad[2];`
+  - `core::math::Vec4 m_v4Weights = core::math::Vec4(1.0f, 0.0f, 0.0f, 0.0f);`
+- `assets` `struct MeshSubmesh`
+  - `uint32_t m_uFirstIndex = 0u;`
+  - `uint32_t m_uIndexCount = 0u;`
+  - `uint32_t m_uBaseVertex = 0u;`
+  - `uint32_t m_uMaterialSlot = 0u;`
+  - `core::math::AABB m_oLocalBounds = core::math::AABB::Empty();`
+- `assets` `struct MeshAsset`
+  - `std::vector<MeshVertex> m_vctVertices;`
+  - `std::vector<MeshSkinData> m_vctSkinData;`
+  - `std::vector<uint32_t> m_vctIndices;`
+  - `std::vector<MeshSubmesh> m_vctSubmeshes;`
+  - `core::math::AABB m_oLocalBounds = core::math::AABB::Empty();`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool HasSkinning() const noexcept;`
+  - `[[nodiscard]] uint32_t VertexCount() const noexcept;`
+  - `[[nodiscard]] uint32_t IndexCount() const noexcept;`
+  - `[[nodiscard]] uint32_t TriangleCount() const noexcept;`
+  - `[[nodiscard]] uint32_t SubmeshCount() const noexcept;`
+  - `void Clear() noexcept;`
+  - `void NormalizeSkinWeights() noexcept;`
+  - `void BuildSkinnedVertices(std::vector<SkinnedMeshVertex>& _rOutVertices) const;`
+  - `void RecalculateBounds() noexcept;`
+  - `void GenerateMissingNormals() noexcept;`
+  - `void GenerateMissingTangents() noexcept;`
+  - `void Finalize() noexcept;`
+
+## `include/assets/MeshImporter.h`
+- `assets` `class IMeshImporter : public IAssetLoader<MeshAsset>`
+  - `~IMeshImporter() noexcept override = default;`
+  - `[[nodiscard]] virtual bool ImportFile(std::string_view _sFilePath, MeshAsset& _rOutMesh) = 0;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _rContext, MeshAsset& _rOutAsset) override;`
+  - `void Unload(MeshAsset& _rAsset) noexcept override;`
+
+## `include/assets/ObjMeshImporter.h`
+- `assets` `class CObjMeshImporter final : public IMeshImporter`
+  - `CObjMeshImporter() noexcept = default;`
+  - `~CObjMeshImporter() noexcept override = default;`
+  - `[[nodiscard]] bool ImportFile(std::string_view _sFilePath, MeshAsset& _rOutMesh) override;`
+
+## `include/assets/SkeletonAsset.h`
+- `assets` `inline constexpr int32_t kInvalidJointIndex = -1;`
+- `assets` `inline constexpr uint32_t kMaxSkinningJoints = 256u;`
+- `assets` `struct alignas(16) JointTransform`
+  - `core::math::Quat m_qRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3Translation = core::math::Vec3::Zero();`
+  - `float m_fPad0 = 0.0f;`
+  - `core::math::Vec3 m_v3Scale = core::math::Vec3::One();`
+  - `float m_fPad1 = 0.0f;`
+  - `[[nodiscard]] static constexpr JointTransform Identity() noexcept;`
+  - `[[nodiscard]] core::math::Mat4 ToMat4() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+- `assets` `struct SkeletonAsset`
+  - `std::string m_sName;`
+  - `std::vector<std::string> m_vctJointNames;`
+  - `std::vector<int32_t> m_vctParentIndices;`
+  - `std::vector<JointTransform> m_vctBindLocalPoses;`
+  - `std::vector<core::math::Mat4> m_vctInverseBindMatrices;`
+  - `std::vector<uint32_t> m_vctTopologicalOrder;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] uint32_t JointCount() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] bool HasValidTopologicalOrder() const noexcept;`
+  - `[[nodiscard]] int32_t FindJointIndex(std::string_view _sJointName) const noexcept;`
+  - `void Clear() noexcept;`
+  - `void Reserve(uint32_t _uJointCount);`
+  - `[[nodiscard]] bool BuildTopologicalOrder();`
+  - `[[nodiscard]] bool Finalize();`
+  - `void ComputeModelMatrices(const JointTransform* _pLocalPoses, core::math::Mat4* _pOutModelMatrices, uint32_t _uJointCount) const noexcept;`
+  - `void ComputeBindPoseModelMatrices(core::math::Mat4* _pOutModelMatrices, uint32_t _uJointCount) const noexcept;`
+  - `void ComputeSkinningMatrices(const core::math::Mat4* _pModelMatrices, core::math::Mat4* _pOutSkinningMatrices, uint32_t _uJointCount) const noexcept;`
+  - `void ComputeSkinningPalette(const JointTransform* _pLocalPoses, core::math::Mat4* _pOutSkinningMatrices, uint32_t _uJointCount) const noexcept;`
+
+## `include/assets/TextureAsset.h`
+- `assets` `enum class ETextureColorSpace : uint8_t`
+  - `Linear, Srgb`
+- `assets` `enum class ETexturePixelFormat : uint8_t`
+  - `RGBA8, BC7, ASTC_4x4, ASTC_6x6, ASTC_8x8`
+- `assets` `[[nodiscard]] constexpr bool IsCompressedPixelFormat(ETexturePixelFormat _eFormat) noexcept;`
+- `assets` `[[nodiscard]] constexpr uint32_t GetPixelFormatBlockWidth(ETexturePixelFormat _eFormat) noexcept;`
+- `assets` `[[nodiscard]] constexpr uint32_t GetPixelFormatBlockHeight(ETexturePixelFormat _eFormat) noexcept;`
+- `assets` `[[nodiscard]] constexpr uint32_t GetPixelFormatBlockBytes(ETexturePixelFormat _eFormat) noexcept;`
+- `assets` `[[nodiscard]] constexpr size_t CalculateMipByteSize(ETexturePixelFormat _eFormat, uint32_t _uWidth, uint32_t _uHeight) noexcept;`
+- `assets` `struct TextureMipLevel`
+  - `uint32_t m_uWidth = 0u;`
+  - `uint32_t m_uHeight = 0u;`
+  - `std::vector<uint8_t> m_vctRgba;`
+  - `[[nodiscard]] bool IsValid(ETexturePixelFormat _eFormat = ETexturePixelFormat::RGBA8) const noexcept;`
+  - `[[nodiscard]] size_t ExpectedByteSize(ETexturePixelFormat _eFormat = ETexturePixelFormat::RGBA8) const noexcept;`
+- `assets` `struct TextureAsset`
+  - `uint32_t m_uWidth = 0u;`
+  - `uint32_t m_uHeight = 0u;`
+  - `ETextureColorSpace m_eColorSpace = ETextureColorSpace::Srgb;`
+  - `ETexturePixelFormat m_ePixelFormat = ETexturePixelFormat::RGBA8;`
+  - `std::vector<TextureMipLevel> m_vctMipLevels;`
+  - `uint32_t m_uBindlessIndex = kInvalidBindlessIndex;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `[[nodiscard]] bool IsCompressed() const noexcept;`
+  - `[[nodiscard]] uint32_t MipCount() const noexcept;`
+  - `[[nodiscard]] bool HasBindlessIndex() const noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] bool GenerateMipmaps() noexcept;`
+  - `[[nodiscard]] static uint32_t CalculateMipCount(uint32_t _uWidth, uint32_t _uHeight) noexcept;`
+  - `[[nodiscard]] static TextureAsset CreateSolidRGBA(uint8_t _uR, uint8_t _uG, uint8_t _uB, uint8_t _uA, ETextureColorSpace _eColorSpace = ETextureColorSpace::Linear);`
+
+## `include/assets/TextureLoader.h`
+- `assets` `class CTextureLoader final : public IAssetLoader<TextureAsset>`
+  - `explicit CTextureLoader(ETextureColorSpace _eDefaultColorSpace = ETextureColorSpace::Srgb, bool _bGenerateMipmaps = true) noexcept;`
+  - `~CTextureLoader() noexcept override = default;`
+  - `[[nodiscard]] bool Load(const AssetLoadContext& _rContext, TextureAsset& _rOutTexture) override;`
+  - `void Unload(TextureAsset& _rTexture) noexcept override;`
+  - `[[nodiscard]] static bool LoadFromFile(std::string_view _sFilePath, TextureAsset& _rOutTexture, ETextureColorSpace _eColorSpace = ETextureColorSpace::Srgb, bool _bGenerateMipmaps = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool LoadFromMemory(const uint8_t* _pData, size_t _uByteSize, TextureAsset& _rOutTexture, ETextureColorSpace _eColorSpace = ETextureColorSpace::Srgb, bool _bGenerateMipmaps = true, std::string* _pOutError = nullptr);`
+  - `[[nodiscard]] static bool RegisterDefaultExtensions(CAssetManager& _rManager, ETextureColorSpace _eDefaultColorSpace = ETextureColorSpace::Srgb, bool _bGenerateMipmaps = true);`

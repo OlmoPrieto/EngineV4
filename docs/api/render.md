@@ -1,0 +1,1242 @@
+# API del módulo `render` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/render/AnimationDemo.h`
+- `render` `class CAnimationDemo`
+  - `struct SCharacterEntry { ... };`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] COrbitCamera &GetCamera() noexcept;`
+  - `[[nodiscard]] const COrbitCamera &GetCamera() const noexcept;`
+  - `[[nodiscard]] const SSkinningEvalStats &GetLastSkinningStats() const noexcept;`
+
+## `include/render/BindlessTable.h`
+- `render` `class CBindlessSlotAllocator`
+  - `bool Initialize(std::uint32_t uCapacity = kMaxBindlessTextures);`
+  - `void Reset();`
+  - `std::uint32_t Allocate();`
+  - `bool Free(std::uint32_t uIndex);`
+  - `bool IsOccupied(std::uint32_t uIndex) const;`
+  - `std::uint32_t Capacity() const;`
+  - `std::uint32_t Used() const;`
+
+## `include/render/CubeOrbitDemo.h`
+- `render` `class COrbitCamera`
+  - `void Update(float fDeltaSeconds, const IRenderDevice &oDevice, bool bAllowMouseInput = true, bool bAllowKeyboardInput = true);`
+  - `void Orbit(float fDeltaYaw, float fDeltaPitch) noexcept;`
+  - `void SetAngles(float fYawRadians, float fPitchRadians) noexcept;`
+  - `void SetDistance(float fDistance) noexcept;`
+  - `void SetTarget(const core::math::Vec3 &v3Target) noexcept;`
+  - `void SetAutoOrbitEnabled(bool bEnabled) noexcept;`
+  - `bool IsAutoOrbitEnabled() const noexcept;`
+  - `core::math::Vec3 GetEyePosition() const noexcept;`
+  - `core::math::Mat4 GetViewMatrix() const noexcept;`
+  - `core::math::Mat4 GetProjectionMatrix(float fAspectRatio) const noexcept;`
+  - `core::math::Mat4 GetViewProjectionMatrix(float fAspectRatio) const noexcept;`
+  - `float GetYaw() const noexcept;`
+  - `float GetPitch() const noexcept;`
+  - `float GetDistance() const noexcept;`
+  - `float GetFovYRadians() const noexcept;`
+  - `float GetNear() const noexcept;`
+  - `float GetFar() const noexcept;`
+- `render` `class CCubeOrbitDemo`
+  - `struct SVertex { ... };`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);`
+  - `COrbitCamera &GetCamera() noexcept;`
+  - `const COrbitCamera &GetCamera() const noexcept;`
+  - `const CRenderGraph &GetRenderGraph() const noexcept;`
+  - `std::uint32_t GetDrawCount() const noexcept;`
+  - `const CViewport &GetViewport() const noexcept;`
+  - `ecs::CRegistry &GetRegistry() noexcept;`
+  - `const ecs::CRegistry &GetRegistry() const noexcept;`
+  - `editor::CEditorState &GetEditorState() noexcept;`
+  - `const editor::CEditorState &GetEditorState() const noexcept;`
+  - `assets::CAssetManager &GetAssetManager() noexcept;`
+  - `const assets::CAssetManager &GetAssetManager() const noexcept;`
+  - `editor::CMaterialEditorContext &GetMaterialContext() noexcept;`
+  - `const editor::CMaterialEditorContext &GetMaterialContext() const noexcept;`
+  - `editor::CTransformGizmoState &GetGizmoState() noexcept;`
+  - `const editor::CTransformGizmoState &GetGizmoState() const noexcept;`
+  - `const editor::CTransformGizmo &GetTransformGizmo() const noexcept;`
+  - `const editor::CMetricsPanel &GetMetricsPanel() const noexcept;`
+  - `bool UsesMaterialPipeline() const noexcept;`
+  - `void SetPhysicsDebugEnabled(bool bEnabled) noexcept;`
+  - `[[nodiscard]] bool IsPhysicsDebugEnabled() const noexcept;`
+  - `// ... (+5 miembros públicos más)`
+
+## `include/render/DebugDraw.h`
+- `render` `inline constexpr std::uint32_t kDefaultDebugLineMaxSegments = 16384u;`
+- `render` `struct SDebugLineVertex`
+  - `float m_afPosition[3];`
+  - `std::uint8_t m_auColor[4];`
+- `render` `struct SPhysicsDebugDrawOptions`
+  - `bool m_bDrawBroadphaseAABBs = true;`
+  - `bool m_bDrawColliders = true;`
+  - `bool m_bDrawContacts = true;`
+  - `bool m_bDrawVelocities = true;`
+  - `float m_fVelocityScale = 0.25f;`
+  - `float m_fContactNormalLength = 0.45f;`
+  - `std::uint32_t m_uCircleSegments = 16u;`
+  - `Color m_oStaticColliderColor;`
+  - `Color m_oKinematicColliderColor;`
+  - `Color m_oDynamicColliderColor;`
+  - `Color m_oTriggerColliderColor;`
+  - `Color m_oBroadphaseAABBColor;`
+  - `Color m_oContactNormalColor;`
+  - `Color m_oVelocityVectorColor;`
+- `render` `class CDebugDraw`
+  - `explicit CDebugDraw(std::uint32_t uMaxSegments = kDefaultDebugLineMaxSegments);`
+  - `~CDebugDraw() = default;`
+  - `void Reserve(std::uint32_t uMaxSegments);`
+  - `void Clear() noexcept;`
+  - `bool DrawLine(const core::math::Vec3 &v3From, const core::math::Vec3 &v3To, Color oColor) noexcept;`
+  - `void DrawAABB(const core::math::AABB &rBounds, Color oColor) noexcept;`
+  - `void DrawOBB(const core::math::Vec3 &v3Center, const core::math::Vec3 &v3HalfExtents, const core::math::Quat &qRotation, Color oColor) noexcept;`
+  - `void DrawSphere(const core::math::Vec3 &v3Center, float fRadius, Color oColor, std::uint32_t uSegments = 16u) noexcept;`
+  - `void DrawCapsule(const core::math::Vec3 &v3PointA, const core::math::Vec3 &v3PointB, float fRadius, Color oColor, std::uint32_t uSegments = 16u) noexcept;`
+  - `void DrawCapsule(const physics::SCapsule &rCapsule, Color oColor, std::uint32_t uSegments = 16u) noexcept;`
+  - `void DrawConvexHull(const physics::SConvexHull &rHull, const core::math::Vec3 &v3Position, const core::math::Quat &qRotation, Color oColor) noexcept;`
+  - `void DrawVector(const core::math::Vec3 &v3Origin, const core::math::Vec3 &v3Vector, Color oColor, float fHeadScale = 0.2f) noexcept;`
+  - `void DrawAxes(const core::math::Vec3 &v3Origin, const core::math::Quat &qRotation = core::math::Quat::Identity(), float fLength = 0.5f) noexcept;`
+  - `void DrawGrid(float fHalfExtent, float fStep, float fY = 0.0f, Color oColor = Color;`
+  - `) noexcept;`
+  - `void DrawPhysicsWorld(const physics::CPhysicsWorld &rWorld, const SPhysicsDebugDrawOptions &rOptions = SPhysicsDebugDrawOptions;`
+  - `) noexcept;`
+  - `[[nodiscard]] const std::vector<SDebugLineVertex> &GetVertices() const noexcept;`
+  - `[[nodiscard]] const SDebugLineVertex *GetVertexData() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetVertexCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetSegmentCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetMaxSegments() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetDroppedSegmentCount() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+
+## `include/render/DebugLinePass.h`
+- `render` `struct alignas(16) SDebugLinePushConstants`
+  - `float m_afViewProj[16];`
+- `render` `class CDebugLinePass`
+  - `CDebugLinePass() = default;`
+  - `~CDebugLinePass() = default;`
+  - `CDebugLinePass(const CDebugLinePass &) = delete;`
+  - `CDebugLinePass &operator=(const CDebugLinePass &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::uint32_t uMaxSegments = kDefaultDebugLineMaxSegments, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `void SetViewProjection(const core::math::Mat4 &rViewProj) noexcept;`
+  - `void SetDepthTestEnabled(bool bEnabled) noexcept;`
+  - `[[nodiscard]] bool IsDepthTestEnabled() const noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetMaxSegments() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetLastFrameSegmentCount() const noexcept;`
+  - `RGPassHandle AddToRenderGraph(CRenderGraph &rGraph, RGResourceHandle hColorTarget, RGResourceHandle hDepthTarget, const CDebugDraw &rDebugDraw, const char *pPassName = "DebugLinesPass", EStoreOp eDepthStoreOp = EStoreOp::DontCare);`
+  - `void Execute(IRenderDevice &oDevice, const CDebugDraw &rDebugDraw);`
+
+## `include/render/FrustumCuller.h`
+- `render` `struct alignas(16) SCullFrustum`
+  - `float m_afNormalX[8];`
+  - `float m_afNormalY[8];`
+  - `float m_afNormalZ[8];`
+  - `float m_afDistance[8];`
+  - `float m_afAbsNormalX[8];`
+  - `float m_afAbsNormalY[8];`
+  - `float m_afAbsNormalZ[8];`
+  - `[[nodiscard]] static SCullFrustum FromFrustum(const core::math::Frustum& _rFrustum) noexcept;`
+  - `[[nodiscard]] static SCullFrustum FromViewProj(const core::math::Mat4& _m4ViewProj, bool _bNormalizePlanes = true) noexcept;`
+- `render` `struct SCullBoundsSoA`
+  - `std::vector<float> m_vctCenterX;`
+  - `std::vector<float> m_vctCenterY;`
+  - `std::vector<float> m_vctCenterZ;`
+  - `std::vector<float> m_vctExtentX;`
+  - `std::vector<float> m_vctExtentY;`
+  - `std::vector<float> m_vctExtentZ;`
+  - `void Reserve(std::uint32_t _uCapacity);`
+  - `void Clear() noexcept;`
+  - `void Resize(std::uint32_t _uCount);`
+  - `void Add(const core::math::AABB& _rBox);`
+  - `void AddCenterExtents(const core::math::Vec3& _v3Center, const core::math::Vec3& _v3HalfExtents);`
+  - `void SetFromAABBs(const core::math::AABB* _pBoxes, std::uint32_t _uCount);`
+  - `[[nodiscard]] std::uint32_t Count() const noexcept;`
+  - `[[nodiscard]] bool Empty() const noexcept;`
+  - `[[nodiscard]] const float* CenterX() const noexcept;`
+  - `[[nodiscard]] const float* CenterY() const noexcept;`
+  - `[[nodiscard]] const float* CenterZ() const noexcept;`
+  - `[[nodiscard]] const float* ExtentX() const noexcept;`
+  - `[[nodiscard]] const float* ExtentY() const noexcept;`
+  - `[[nodiscard]] const float* ExtentZ() const noexcept;`
+- `render` `struct SFrustumCullConfig`
+  - `std::uint32_t m_uParallelThreshold = 256u;`
+  - `std::uint32_t m_uParallelBatchSize = 256u;`
+- `render` `struct SFrustumCullStats`
+  - `std::uint32_t m_uTotalCount = 0u;`
+  - `std::uint32_t m_uVisibleCount = 0u;`
+  - `std::uint32_t m_uCulledCount = 0u;`
+  - `bool m_bUsedParallelFor = false;`
+- `render` `class CFrustumCuller`
+  - `CFrustumCuller() = default;`
+  - `~CFrustumCuller() = default;`
+  - `CFrustumCuller(const CFrustumCuller&) = delete;`
+  - `CFrustumCuller& operator=(const CFrustumCuller&) = delete;`
+  - `CFrustumCuller(CFrustumCuller&&) noexcept = default;`
+  - `CFrustumCuller& operator=(CFrustumCuller&&) noexcept = default;`
+  - `void Reserve(std::uint32_t _uMaxItems);`
+  - `void SetConfig(const SFrustumCullConfig& _rConfig) noexcept;`
+  - `[[nodiscard]] const SFrustumCullConfig& GetConfig() const noexcept;`
+  - `SFrustumCullStats CullSoA(const SCullFrustum& _rFrustum, const SCullBoundsSoA& _rBounds, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bBuildVisibleIndices = true);`
+  - `SFrustumCullStats CullAABBs(const SCullFrustum& _rFrustum, const core::math::AABB* _pBoxes, std::uint32_t _uCount, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bBuildVisibleIndices = true);`
+  - `SFrustumCullStats CullAABBs(const core::math::Frustum& _rFrustum, const core::math::AABB* _pBoxes, std::uint32_t _uCount, core::jobs::CJobSystem* _pJobSystem = nullptr, bool _bBuildVisibleIndices = true);`
+  - `static SFrustumCullStats CullSoAToBuffer(const SCullFrustum& _rFrustum, const SCullBoundsSoA& _rBounds, std::uint8_t* _pOutVisibility, core::jobs::CJobSystem* _pJobSystem = nullptr, const SFrustumCullConfig& _rConfig =;`
+  - `) noexcept;`
+  - `static SFrustumCullStats CullAABBsToBuffer(const SCullFrustum& _rFrustum, const core::math::AABB* _pBoxes, std::uint32_t _uCount, std::uint8_t* _pOutVisibility, core::jobs::CJobSystem* _pJobSystem = nullptr, const SFrustumCullConfig& _rConfig =;`
+  - `) noexcept;`
+  - `[[nodiscard]] const std::vector<std::uint8_t>& GetVisibilityFlags() const noexcept;`
+  - `[[nodiscard]] const std::vector<std::uint32_t>& GetVisibleIndices() const noexcept;`
+  - `[[nodiscard]] bool IsVisible(std::uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] const SFrustumCullStats& GetLastStats() const noexcept;`
+
+## `include/render/GameCompat.h`
+- `using Color = render::Color;`
+- `using Vector2 = render::Vec2;`
+- `using Rectangle = render::Rect;`
+- `using SafeAreaInsets = render::SafeAreaInsets;`
+- `using TouchPoint = render::TouchPoint;`
+- `using Texture2D = render::Texture;`
+- `using RenderTexture2D = render::RenderTexture;`
+- `using Image = render::ImageData;`
+- `using Font = render::Font;`
+- `using render::BLACK;`
+- `using render::BLANK;`
+- `using render::BeginDrawing;`
+- `using render::BeginScissorMode;`
+- `using render::BeginTextureMode;`
+- `using render::BLUE;`
+- `using render::CheckCollisionPointRec;`
+- `using render::ClearBackground;`
+- `using render::CloseWindow;`
+- `using render::DARKGRAY;`
+- `using render::DrawCircle;`
+- `using render::DrawCircleLines;`
+- `using render::DrawCircleV;`
+- `using render::DrawEllipse;`
+- `using render::DrawEllipseLines;`
+- `using render::DrawLine;`
+- `using render::DrawLineDashed;`
+- `using render::DrawLineEx;`
+- `using render::DrawLineStrip;`
+- `using render::DrawPoly;`
+- `using render::DrawPolyline;`
+- `using render::DrawPolyLines;`
+- `using render::DrawPolyLinesEx;`
+- `using render::DrawRectangle;`
+- `using render::DrawRectangleLines;`
+- `using render::DrawRectangleLinesEx;`
+- `using render::DrawRectangleRec;`
+- `using render::DrawRectangleRounded;`
+- `using render::DrawRectangleRoundedLinesEx;`
+- `using render::DrawRing;`
+- `using render::DrawText;`
+- `using render::DrawTextEx;`
+- `using render::DrawTexture;`
+- `using render::DrawTexturePro;`
+- `using render::DrawTriangle;`
+- `using render::DrawTriangleLines;`
+- `using render::EndDrawing;`
+- `using render::EndScissorMode;`
+- `using render::EndTextureMode;`
+- `using render::GenImageColor;`
+- `using render::GetCharPressed;`
+- `using render::GetClipboardText;`
+- `using render::GetFontDefault;`
+- `using render::GetFrameTime;`
+- `using render::GetMousePosition;`
+- `using render::GetMouseX;`
+- `using render::GetMouseY;`
+- `using render::GetSafeAreaInsets;`
+- `using render::GetScreenHeight;`
+- `using render::GetScreenWidth;`
+- `using render::GetTime;`
+- `using render::GetTouch;`
+- `using render::GetTouchCount;`
+- `using render::GRAY;`
+- `using render::GOLD;`
+- `using render::GREEN;`
+- `using render::InitWindow;`
+- `using render::IsKeyDown;`
+- `using render::IsKeyPressed;`
+- `using render::IsMouseButtonDown;`
+- `using render::IsMouseButtonPressed;`
+- `using render::IsMouseButtonReleased;`
+- `using render::IsWindowReady;`
+- `using render::KEY_BACKSPACE;`
+- `using render::KEY_DELETE;`
+- `using render::KEY_ESCAPE;`
+- `using render::KEY_LEFT;`
+- `using render::KEY_LEFT_CONTROL;`
+- `using render::KEY_P;`
+- `using render::KEY_R;`
+- `using render::KEY_RIGHT;`
+- `using render::KEY_RIGHT_CONTROL;`
+- `using render::KEY_V;`
+- `using render::LIGHTGRAY;`
+- `using render::LoadRenderTexture;`
+- `using render::LoadTexture;`
+- `using render::LoadTextureFromImage;`
+- `using render::MeasureText;`
+- `using render::MeasureTextEx;`
+- `using render::MOUSE_BUTTON_LEFT;`
+- `using render::MOUSE_BUTTON_MIDDLE;`
+- `using render::MOUSE_BUTTON_RIGHT;`
+- `using render::PURPLE;`
+- `using render::RED;`
+- `using render::SetClipboardText;`
+- `using render::SetTargetFPS;`
+- `using render::SetTextureFilter;`
+- `using render::SKYBLUE;`
+- `using render::TEXTURE_FILTER_BILINEAR;`
+- `using render::TEXTURE_FILTER_POINT;`
+- `using render::UnloadImage;`
+- `using render::UnloadTexture;`
+- `using render::WHITE;`
+- `using render::WindowShouldClose;`
+- `using render::YELLOW;`
+- `inline void DrawTexture(Texture2D oTexture, Vector2 v2Position, Color oColor = WHITE);`
+
+## `include/render/ImGuiPass.h`
+- `render` `struct SImGuiPassConfig`
+  - `bool m_bEnableDocking = true;`
+  - `bool m_bEnableKeyboardNav = true;`
+  - `bool m_bShowDemoWindow = false;`
+  - `bool m_bApplyDarkTheme = true;`
+  - `const char *m_pIniFilename = nullptr;`
+- `render` `class CImGuiPass`
+  - `using UiCallback = std::function<void()>;`
+  - `CImGuiPass() = default;`
+  - `~CImGuiPass() = default;`
+  - `CImGuiPass(const CImGuiPass &) = delete;`
+  - `CImGuiPass &operator=(const CImGuiPass &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice, const SImGuiPassConfig &oConfig =;`
+  - `);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool BeginFrame(IRenderDevice &oDevice, float fDeltaSeconds = 0.0f);`
+  - `void EndFrameIfUnused();`
+  - `RGPassHandle AddToRenderGraph(CRenderGraph &oGraph, RGResourceHandle hBackbuffer, const char *pPassName = "ImGuiPass", RGResourceHandle hSampledColor =;`
+  - `);`
+  - `void SetUiCallback(UiCallback fnCallback);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] bool IsFrameActive() const noexcept;`
+  - `[[nodiscard]] bool IsDockingEnabled() const noexcept;`
+  - `[[nodiscard]] bool WantCaptureMouse() const noexcept;`
+  - `[[nodiscard]] bool WantCaptureKeyboard() const noexcept;`
+  - `void SetShowDemoWindow(bool bShow) noexcept;`
+  - `[[nodiscard]] bool GetShowDemoWindow() const noexcept;`
+  - `[[nodiscard]] std::uint64_t GetRenderedFrameCount() const noexcept;`
+  - `[[nodiscard]] ImGuiContext *GetContext() const noexcept;`
+
+## `include/render/LightSyncSystem.h`
+- `render` `struct SLightSyncConfig`
+  - `core::math::Vec3 m_v3AmbientColor = core::math::Vec3(0.18f, 0.22f, 0.30f);`
+  - `float m_fAmbientIntensity = 0.14f;`
+  - `bool m_bPrioritizeNearestPointLights = false;`
+  - `core::math::Vec3 m_v3ReferencePosition = core::math::Vec3::Zero();`
+- `render` `struct SLightSyncStats`
+  - `std::uint32_t m_uActiveDirectionalLights = 0u;`
+  - `std::uint32_t m_uTotalDirectionalLights = 0u;`
+  - `std::uint32_t m_uUploadedPointLights = 0u;`
+  - `std::uint32_t m_uTotalPointLights = 0u;`
+  - `std::uint32_t m_uDroppedPointLights = 0u;`
+- `render` `class CLightSyncSystem`
+  - `static SLightSyncStats SyncFromRegistry(const ecs::CRegistry &rRegistry, SGpuLightSceneData &rOutLightScene, const SLightSyncConfig &rConfig =;`
+  - `) noexcept;`
+
+## `include/render/MaterialBindlessSystem.h`
+- `render` `inline constexpr std::uint32_t kGpuMaterialAlphaModeMask = 0x3u;`
+- `render` `inline constexpr std::uint32_t kGpuMaterialDoubleSidedBit = 1u << 2u;`
+- `render` `inline constexpr std::uint32_t kPbrMaterialTextureSlotCount = 5u;`
+- `render` `struct SMaterialTextureSet`
+  - `Texture m_aTextures[kPbrMaterialTextureSlotCount];`
+- `render` `struct alignas(16) SGpuMaterialData`
+  - `float m_afAlbedoFactor[4];`
+  - `float m_afEmissiveFactor[3];`
+  - `float m_fMetallicFactor = 0.0f;`
+  - `float m_fRoughnessFactor = 1.0f;`
+  - `float m_fNormalScale = 1.0f;`
+  - `float m_fAlphaCutoff = 0.5f;`
+  - `std::uint32_t m_uFlags = 0u;`
+  - `std::uint32_t m_uAlbedoTexIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_uMetallicTexIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_uRoughnessTexIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_uNormalTexIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_uEmissiveTexIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_auPad[3];`
+- `render` `class CMaterialBindlessSystem`
+  - `CMaterialBindlessSystem() = default;`
+  - `~CMaterialBindlessSystem() = default;`
+  - `CMaterialBindlessSystem(const CMaterialBindlessSystem &) = delete;`
+  - `CMaterialBindlessSystem &operator=(const CMaterialBindlessSystem &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `Texture UploadTexture(IRenderDevice &oDevice, assets::TextureAsset &rTextureAsset, assets::AssetID uCacheKey = assets::kInvalidAssetID);`
+  - `bool ResolveMaterial(IRenderDevice &oDevice, const assets::CAssetManager &rAssetManager, assets::MaterialAsset &rMaterial, SGpuMaterialData &rOutGpuData, std::string *pOutError = nullptr, SMaterialTextureSet *pOutTextures = nullptr);`
+  - `[[nodiscard]] SGpuMaterialData BuildGpuMaterialData(const assets::MaterialAsset &rMaterial) const noexcept;`
+  - `[[nodiscard]] Texture GetDefaultWhiteTexture() const noexcept;`
+  - `[[nodiscard]] Texture GetDefaultNormalTexture() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetUploadedTextureCount() const noexcept;`
+
+## `include/render/MaterialMeshDemo.h`
+- `render` `class CMaterialMeshDemo`
+  - `struct alignas(16) SPushConstants;`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::string_view sAssetRoot, std::string_view sMeshVirtualPath, std::string_view sMaterialVirtualPath, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] COrbitCamera &GetCamera() noexcept;`
+  - `[[nodiscard]] const COrbitCamera &GetCamera() const noexcept;`
+  - `[[nodiscard]] const CRenderGraph &GetRenderGraph() const noexcept;`
+  - `[[nodiscard]] const CMaterialBindlessSystem &GetMaterialSystem() const noexcept;`
+  - `[[nodiscard]] const assets::MaterialAsset &GetResolvedMaterial() const noexcept;`
+  - `[[nodiscard]] const SGpuMaterialData &GetGpuMaterialData() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetMeshVertexCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetMeshIndexCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetDrawCount() const noexcept;`
+
+## `include/render/PbrPass.h`
+- `render` `inline constexpr std::uint32_t kPbrMaxMaterialsPerFrame = 256u;`
+- `render` `inline constexpr std::uint32_t kPbrMaxDrawsPerFrame = 256u;`
+- `render` `struct SPbrDrawItem`
+  - `BufferRange m_oVertices;`
+  - `BufferRange m_oIndices;`
+  - `IndexType m_eIndexType = IndexType::U32;`
+  - `std::uint32_t m_uIndexCount = 0u;`
+  - `std::int32_t m_iBaseVertex = 0;`
+  - `core::math::Mat4 m_m4WorldMatrix = core::math::Mat4::Identity();`
+  - `std::uint32_t m_uMaterialIndex = 0u;`
+  - `assets::EMaterialAlphaMode m_eAlphaMode = assets::EMaterialAlphaMode::Opaque;`
+  - `bool m_bDoubleSided = false;`
+  - `std::uint32_t m_uSkinningOffset = 0u;`
+  - `std::uint32_t m_uSkinningJointCount = 0u;`
+  - `bool m_bSkinned = false;`
+  - `SMaterialTextureSet m_oTextures;`
+  - `core::math::AABB m_oWorldBounds;`
+  - `bool m_bHasWorldBounds = false;`
+- `render` `[[nodiscard]] assets::MeshAsset GenerateUvSphereMesh(float fRadius = 0.75f, std::uint32_t uLongitudeSegments = 32u, std::uint32_t uLatitudeSegments = 16u);`
+- `render` `[[nodiscard]] assets::MeshAsset GeneratePlaneMesh(float fWidth = 24.0f, float fDepth = 24.0f, std::uint32_t uSubdivisionsX = 1u, std::uint32_t uSubdivisionsZ = 1u);`
+- `render` `class CPbrPass`
+  - `CPbrPass() = default;`
+  - `~CPbrPass() = default;`
+  - `CPbrPass(const CPbrPass &) = delete;`
+  - `CPbrPass &operator=(const CPbrPass &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `void BeginPass(const SGpuLightSceneData &rLightScene, const core::math::Mat4 &rViewProj, const core::math::Vec3 &rCameraPos) noexcept;`
+  - `void SetDirectionalShadowData(const SGpuDirectionalShadowData &rShadowData, Texture oShadowDepthFallback =;`
+  - `) noexcept;`
+  - `void SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept;`
+  - `void SetFrustumCullingEnabled(bool bEnabled, core::jobs::CJobSystem *pJobSystem = nullptr) noexcept;`
+  - `[[nodiscard]] bool IsFrustumCullingEnabled() const noexcept;`
+  - `[[nodiscard]] std::uint32_t AddMaterial(const SGpuMaterialData &rMaterial) noexcept;`
+  - `bool SubmitDraw(const SPbrDrawItem &rItem) noexcept;`
+  - `void AddToRenderGraph(CRenderGraph &rGraph, RGResourceHandle hColorTarget, RGResourceHandle hDepthTarget, ELoadOp eColorLoadOp = ELoadOp::Clear, Color oClearColor = Color;`
+  - `, ELoadOp eDepthLoadOp = ELoadOp::Clear, const char *pPassName = "PbrPass", RGResourceHandle hShadowDepthRead;`
+  - `, EStoreOp eDepthStoreOp = EStoreOp::DontCare);`
+  - `void Execute(IRenderDevice &oDevice);`
+  - `[[nodiscard]] std::uint32_t GetSubmittedMaterialCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetSubmittedDrawCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetLastFrameDrawCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetLastFrameSubmittedDrawCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetLastFrameCulledDrawCount() const noexcept;`
+  - `// ... (+3 miembros públicos más)`
+
+## `include/render/PbrSphereDemo.h`
+- `render` `class CPbrSphereDemo`
+  - `struct SSphereEntry { ... };`
+  - `struct SPointLightOrbit { ... };`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, std::string_view sAssetRoot, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] COrbitCamera &GetCamera() noexcept;`
+  - `[[nodiscard]] const COrbitCamera &GetCamera() const noexcept;`
+  - `[[nodiscard]] const CRenderGraph &GetRenderGraph() const noexcept;`
+  - `[[nodiscard]] const CPbrPass &GetPbrPass() const noexcept;`
+  - `[[nodiscard]] const CShadowDepthPass &GetShadowPass() const noexcept;`
+  - `[[nodiscard]] const SGpuLightSceneData &GetLightScene() const noexcept;`
+  - `[[nodiscard]] const SLightSyncStats &GetLightSyncStats() const noexcept;`
+  - `[[nodiscard]] const ecs::CRegistry &GetRegistry() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetPointLightCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetSphereCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetTotalDrawCount() const noexcept;`
+
+## `include/render/PbrTypes.h`
+- `render` `inline constexpr std::uint32_t kPbrInstanceStorageSlot = 0u;`
+- `render` `inline constexpr std::uint32_t kPbrMaterialStorageSlot = 1u;`
+- `render` `inline constexpr std::uint32_t kPbrLightStorageSlot = 2u;`
+- `render` `inline constexpr std::uint32_t kPbrShadowStorageSlot = 3u;`
+- `render` `inline constexpr std::uint32_t kPbrSkinningStorageSlot = 4u;`
+- `render` `inline constexpr std::uint32_t kPbrReservedStorageSlot = kPbrShadowStorageSlot;`
+- `render` `inline constexpr std::uint32_t kPbrMaxPointLights = 64u;`
+- `render` `inline constexpr float kPbrMinRoughness = 0.04f;`
+- `render` `inline constexpr std::uint32_t kGpuLightSceneDirectionalEnabledBit = 1u << 0u;`
+- `render` `inline constexpr std::uint32_t kGpuDirectionalShadowEnabledBit = 1u << 0u;`
+- `render` `inline constexpr std::uint32_t kGpuDirectionalShadowPcf3x3Bit = 1u << 1u;`
+- `render` `struct alignas(16) SPbrPushConstants`
+  - `float m_afViewProj[16];`
+  - `float m_afCameraPos[3];`
+  - `std::uint32_t m_uMaterialIndex = 0u;`
+  - `std::uint32_t m_uSkinningOffset = 0u;`
+  - `std::uint32_t m_uSkinningJointCount = 0u;`
+  - `std::uint32_t m_auPad[2];`
+- `render` `struct alignas(16) SGpuDirectionalLight`
+  - `float m_afDirectionIntensity[4];`
+  - `float m_afColorFlags[4];`
+- `render` `struct alignas(16) SGpuPointLight`
+  - `float m_afPositionRadius[4];`
+  - `float m_afColorIntensity[4];`
+- `render` `struct alignas(16) SGpuLightSceneData`
+  - `SGpuDirectionalLight m_oDirectionalLight;`
+  - `float m_afAmbientColorIntensity[4];`
+  - `std::uint32_t m_uPointLightCount = 0u;`
+  - `std::uint32_t m_uFlags = kGpuLightSceneDirectionalEnabledBit;`
+  - `std::uint32_t m_uReserved0 = 0u;`
+  - `std::uint32_t m_uReserved1 = 0u;`
+  - `SGpuPointLight m_aPointLights[kPbrMaxPointLights];`
+- `render` `struct alignas(16) SGpuDirectionalShadowData`
+  - `float m_afLightViewProj[16];`
+  - `float m_afBiasAndTexelSize[4];`
+  - `std::uint32_t m_uShadowMapBindlessIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t m_uFlags = 0u;`
+  - `std::uint32_t m_uShadowMapWidth = 0u;`
+  - `std::uint32_t m_uShadowMapHeight = 0u;`
+- `render` `[[nodiscard]] inline constexpr SGpuDirectionalShadowData MakeDisabledDirectionalShadowData() noexcept;`
+- `render` `inline void SetDirectionalLight(SGpuLightSceneData &rScene, const core::math::Vec3 &v3DirectionToLight, const core::math::Vec3 &v3Color, float fIntensity, bool bEnabled = true) noexcept;`
+- `render` `inline bool SetPointLight(SGpuLightSceneData &rScene, std::uint32_t uIndex, const core::math::Vec3 &v3Position, float fRadius, const core::math::Vec3 &v3Color, float fIntensity) noexcept;`
+- `render` `inline bool AddPointLight(SGpuLightSceneData &rScene, const core::math::Vec3 &v3Position, float fRadius, const core::math::Vec3 &v3Color, float fIntensity) noexcept;`
+- `render` `[[nodiscard]] inline SGpuLightSceneData MakeDefaultPbrLightScene() noexcept;`
+- `render` `[[nodiscard]] inline float DistributionGGX(float fNdotH, float fRoughness) noexcept;`
+- `render` `[[nodiscard]] inline float GeometrySchlickGGX(float fNdotX, float fRoughness) noexcept;`
+- `render` `[[nodiscard]] inline float GeometrySmith(float fNdotV, float fNdotL, float fRoughness) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 FresnelSchlick(float fCosTheta, const core::math::Vec3 &v3F0) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 EvaluatePbrDirectBRDF(const core::math::Vec3 &v3Normal, const core::math::Vec3 &v3ViewDir, const core::math::Vec3 &v3LightDir, const core::math::Vec3 &v3LightRadiance, const core::math::Vec3 &v3Albedo, float fMetallic, float fRoughness) noexcept;`
+- `render` `[[nodiscard]] inline float ComputePointLightAttenuation(float fDistanceSq, float fRadius) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 EvaluatePointLightBRDF(const SGpuPointLight &rLight, const core::math::Vec3 &v3WorldPos, const core::math::Vec3 &v3Normal, const core::math::Vec3 &v3ViewDir, const core::math::Vec3 &v3Albedo, float fMetallic, float fRoughness) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 EvaluatePbrSceneLighting(const SGpuLightSceneData &rScene, const core::math::Vec3 &v3WorldPos, const core::math::Vec3 &v3Normal, const core::math::Vec3 &v3ViewDir, const core::math::Vec3 &v3Albedo, float fMetallic, float fRoughness, float fDirectionalShadowVisibility = 1.0f) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 ToneMapACES(const core::math::Vec3 &v3Color) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 LinearToSrgb(const core::math::Vec3 &v3Color) noexcept;`
+
+## `include/render/PsyParticleDemo.h`
+- `render` `class CPsyParticleDemo`
+  - `struct SEffectEntry { ... };`
+  - `struct SReferenceProp { ... };`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, const char *pAssetsRoot = "assets", std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool RenderFrame(IRenderDevice &oDevice, float fDeltaSeconds, CImGuiPass *pImGuiPass = nullptr);`
+  - `void SelectEffect(std::uint32_t uEffectIndex, bool bFocusCamera = true) noexcept;`
+  - `void FocusOverviewCamera() noexcept;`
+  - `void SetDebugDrawEnabled(bool bEnabled) noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] bool IsDebugDrawEnabled() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetSelectedEffectIndex() const noexcept;`
+  - `[[nodiscard]] COrbitCamera &GetCamera() noexcept;`
+  - `[[nodiscard]] const COrbitCamera &GetCamera() const noexcept;`
+  - `[[nodiscard]] psy::CParticleSystemEcsSystem &GetPsySystem() noexcept;`
+  - `[[nodiscard]] const psy::CParticleSystemEcsSystem &GetPsySystem() const noexcept;`
+  - `[[nodiscard]] const psy::CPsyRenderPass &GetPsyRenderPass() const noexcept;`
+  - `[[nodiscard]] editor::CParticleInspectorPanel &GetParticleInspector() noexcept;`
+  - `[[nodiscard]] const editor::CMetricsPanel &GetMetricsPanel() const noexcept;`
+  - `[[nodiscard]] const std::vector<SEffectEntry> &GetEffects() const noexcept;`
+
+## `include/render/RenderAPI.h`
+- `render` `bool Initialize(const WindowDesc &oWindowDesc, Backend eBackend = Backend::Vulkan);`
+- `render` `void SelectBackend(Backend eBackend);`
+- `render` `Backend GetSelectedBackend();`
+- `render` `bool InitializeSelected(const WindowDesc &oWindowDesc);`
+- `render` `inline void InitWindow(int iWidth, int iHeight, const char *pTitle);`
+- `render` `void Shutdown();`
+- `render` `inline void CloseWindow();`
+- `render` `Texture LoadTexture(const std::string &sPath);`
+- `render` `Texture CreateTexture(const ImageData &oImage);`
+- `render` `ImageData GenImageColor(int iWidth, int iHeight, Color oColor);`
+- `render` `Texture LoadTextureFromImage(const ImageData &oImage);`
+- `render` `void DestroyTexture(Texture &oTexture);`
+- `render` `void UnloadTexture(Texture &oTexture);`
+- `render` `inline void UnloadImage(ImageData &oImage);`
+- `render` `RenderTexture LoadRenderTexture(int iWidth, int iHeight);`
+- `render` `void UnloadRenderTexture(RenderTexture &oTarget);`
+- `render` `void BeginTextureMode(RenderTexture oTarget);`
+- `render` `void EndTextureMode();`
+- `render` `void ClearBackground(Color oColor);`
+- `render` `void SetTextureFilter(Texture oTexture, Filter eFilter);`
+- `render` `void SetBlendMode(BlendMode eMode);`
+- `render` `Shader LoadShader(const std::string &sVertexSpirv, const std::string &sFragmentSpirv);`
+- `render` `void UseShader(Shader oShader);`
+- `render` `void SetUniform(Shader oShader, const char *pName, float fValue);`
+- `render` `void SetUniform(Shader oShader, const char *pName, const float *afValues, std::uint32_t uCount);`
+- `render` `void DestroyShader(Shader &oShader);`
+- `render` `void SetClipboardText(const char *pText);`
+- `render` `void EndDrawing();`
+- `render` `bool WindowShouldClose();`
+- `render` `void PollEvents();`
+- `render` `void SetTargetFPS(unsigned int uFps);`
+- `render` `float GetFrameTime();`
+- `render` `double GetTime();`
+- `render` `int GetScreenWidth();`
+- `render` `int GetScreenHeight();`
+- `render` `SafeAreaInsets GetSafeAreaInsets();`
+- `render` `Vec2 GetMousePosition();`
+- `render` `int GetMouseX();`
+- `render` `int GetMouseY();`
+- `render` `bool IsKeyPressed(Key eKey);`
+- `render` `bool IsKeyDown(Key eKey);`
+- `render` `bool IsMouseButtonPressed(MouseButton eButton);`
+- `render` `bool IsMouseButtonDown(MouseButton eButton);`
+- `render` `bool IsMouseButtonReleased(MouseButton eButton);`
+- `render` `std::size_t GetTouchCount();`
+- `render` `TouchPoint GetTouch(std::size_t uIndex);`
+- `render` `int GetCharPressed();`
+- `render` `const char *GetClipboardText();`
+- `render` `bool IsWindowReady();`
+- `render` `bool BeginDrawing(Color oClear = Black);`
+- `render` `inline void Clear(Color oColor);`
+- `render` `inline void DrawTriangle();`
+- `render` `inline void DrawRectangle(Rect oRect, Color oColor);`
+- `render` `inline void DrawRectangleRec(Rect oRect, Color oColor);`
+- `render` `inline void DrawRectangle(int iX, int iY, int iWidth, int iHeight, Color oColor);`
+- `render` `inline void DrawRectangleLines(Rect oRect, float fThickness, Color oColor);`
+- `render` `inline void DrawRectangleLines(int iX, int iY, int iWidth, int iHeight, Color oColor);`
+- `render` `inline void DrawRectangleLinesEx(Rect oRect, float fThickness, Color oColor);`
+- `render` `inline void DrawRoundedRectangle(Rect oRect, float fRadius, Color oColor);`
+- `render` `inline void DrawRoundedRectangleLines(Rect oRect, float fRadius, float fBorder, Color oColor);`
+- `render` `inline void DrawRectangleRounded(Rect oRect, float fRadius, int, Color oColor);`
+- `render` `inline void DrawRectangleRoundedLinesEx(Rect oRect, float fRadius, int, float fBorder, Color oColor);`
+- `render` `inline void DrawLine(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor);`
+- `render` `inline void DrawLine(float fX1, float fY1, float fX2, float fY2, Color oColor);`
+- `render` `inline void DrawLineEx(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor);`
+- `render` `void DrawLineDashed(Vec2 v2From, Vec2 v2To, float fThickness, float fDashLength, float fGapLength, Color oColor);`
+- `render` `void DrawPolyline(const Vec2 *av2Points, std::size_t uCount, float fThickness, Color oColor, bool bClosed = false);`
+- `render` `inline void DrawLineStrip(const Vec2 *av2Points, int iPointCount, Color oColor);`
+- `render` `inline void DrawTriangle(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor);`
+- `render` `void DrawTriangleLines(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor, float fThickness = 1.0f);`
+- `render` `void DrawCircle(Vec2 v2Center, float fRadius, Color oColor, int iSegments = 36);`
+- `render` `inline void DrawCircle(int iCenterX, int iCenterY, float fRadius, Color oColor);`
+- `render` `inline void DrawCircleV(Vec2 v2Center, float fRadius, Color oColor);`
+- `render` `void DrawCircleLines(Vec2 v2Center, float fRadius, float fThickness, Color oColor, int iSegments = 36);`
+- `render` `inline void DrawCircleLines(int iCenterX, int iCenterY, float fRadius, Color oColor);`
+- `render` `void DrawRing(Vec2 v2Center, float fInnerRadius, float fOuterRadius, float fStartAngleDeg, float fEndAngleDeg, int iSegments, Color oColor);`
+- `render` `void DrawEllipse(Vec2 v2Center, float fRadiusX, float fRadiusY, Color oColor, int iSegments = 36);`
+- `render` `void DrawEllipseLines(Vec2 v2Center, float fRadiusX, float fRadiusY, float fThickness, Color oColor, int iSegments = 36);`
+- `render` `void DrawPoly(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, Color oColor);`
+- `render` `void DrawPolyLinesEx(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, float fThickness, Color oColor);`
+- `render` `inline void DrawPolyLines(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, Color oColor);`
+- `render` `inline void DrawTexture(Texture oTexture, Rect oDestination, Color oTint = White);`
+- `render` `inline void DrawTexture(Texture oTexture, float fX, float fY, Color oTint);`
+- `render` `inline void DrawTextureEx(Texture oTexture, Vec2 v2Position, float fRotation, float fScale, Color oTint = White);`
+- `render` `inline void DrawTexturePro(Texture oTexture, Rect oSource, Rect oDestination, Color oTint = White);`
+- `render` `inline void DrawTexturePro(Texture oTexture, Rect oSource, Rect oDestination, Vec2 v2Origin, float fRotation, Color oTint = White);`
+- `render` `inline void DrawText(const char *pText, float fX, float fY, float fSize, Color oColor);`
+- `render` `inline void DrawTextEx(Font, const char *pText, Vec2 v2Position, float fSize, float fSpacing, Color oColor);`
+- `render` `inline void BeginScissorMode(int iX, int iY, int iWidth, int iHeight);`
+- `render` `inline void EndScissorMode();`
+- `render` `inline bool CheckCollisionPointRec(Vec2 v2Point, Rect oRect);`
+- `render` `inline Font GetFontDefault();`
+- `render` `inline Vec2 MeasureTextEx(Font, const char *pText, float fSize, float fSpacing);`
+- `render` `inline int MeasureText(const char *pText, int iSize);`
+
+## `include/render/RenderDevice.h`
+- `render` `class IRenderDevice`
+  - `virtual ~IRenderDevice() = default;`
+  - `virtual bool Initialize(const WindowDesc &oWindowDesc) = 0;`
+  - `virtual void Shutdown() = 0;`
+  - `virtual bool BeginFrame(Color oClear) = 0;`
+  - `virtual void EndFrame() = 0;`
+  - `virtual void DrawTriangle() = 0;`
+  - `virtual bool WindowShouldClose() const = 0;`
+  - `virtual void PollEvents() = 0;`
+  - `virtual void CloseWindow();`
+  - `virtual void SetTargetFPS(unsigned int);`
+  - `virtual float GetFrameTime() const;`
+  - `virtual float GetCpuFrameTimeMs() const;`
+  - `virtual float GetGpuFrameTimeMs() const;`
+  - `virtual double GetTime() const;`
+  - `virtual int GetScreenWidth() const;`
+  - `virtual int GetScreenHeight() const;`
+  - `virtual SafeAreaInsets GetSafeAreaInsets() const;`
+  - `virtual Vec2 GetMousePosition() const;`
+  - `virtual bool IsKeyPressed(Key) const;`
+  - `virtual bool IsKeyDown(Key) const;`
+  - `virtual bool IsMouseButtonPressed(MouseButton) const;`
+  - `virtual bool IsMouseButtonDown(MouseButton) const;`
+  - `virtual bool IsMouseButtonReleased(MouseButton) const;`
+  - `virtual std::size_t GetTouchCount() const;`
+  - `// ... (+64 miembros públicos más)`
+- `render` `std::unique_ptr<IRenderDevice> CreateVulkanDevice();`
+- `render` `std::unique_ptr<IRenderDevice> CreateRaylibDevice();`
+- `render` `std::unique_ptr<IRenderDevice> CreateMetalDevice();`
+- `render` `std::unique_ptr<IRenderDevice> CreateHeadlessDevice();`
+- `render` `IRenderDevice &Device();`
+- `render` `void SetDevice(std::unique_ptr<IRenderDevice> spDevice);`
+
+## `include/render/RenderGraph.h`
+- `render` `inline constexpr std::uint32_t kInvalidRGResource = 0xFFFFFFFFu;`
+- `render` `inline constexpr std::uint32_t kInvalidRGPass = 0xFFFFFFFFu;`
+- `render` `struct RGResourceHandle`
+  - `std::uint32_t m_uIndex = kInvalidRGResource;`
+  - `explicit operator bool() const noexcept;`
+  - `bool operator==(const RGResourceHandle &oOther) const noexcept;`
+  - `bool operator!=(const RGResourceHandle &oOther) const noexcept;`
+- `render` `struct RGPassHandle`
+  - `std::uint32_t m_uIndex = kInvalidRGPass;`
+  - `explicit operator bool() const noexcept;`
+  - `bool operator==(const RGPassHandle &oOther) const noexcept;`
+  - `bool operator!=(const RGPassHandle &oOther) const noexcept;`
+- `render` `enum class ERGResourceKind : std::uint8_t`
+  - `ColorTexture, DepthTexture, Backbuffer, Buffer`
+- `render` `struct RGTextureDesc`
+  - `const char *m_pName = nullptr;`
+  - `int m_iWidth = 0;`
+  - `int m_iHeight = 0;`
+  - `ETextureFormat m_eFormat = ETextureFormat::RGBA8Unorm;`
+- `render` `struct RGResourceUsage`
+  - `RGResourceHandle m_hResource;`
+  - `EResourceState m_eState = EResourceState::Undefined;`
+- `render` `struct RGCompiledBarrier`
+  - `RGResourceHandle m_hResource;`
+  - `EResourceState m_eBefore = EResourceState::Undefined;`
+  - `EResourceState m_eAfter = EResourceState::Undefined;`
+- `render` `struct SRGPassTiming`
+  - `static constexpr std::uint32_t kMaxPassNameLength = 64u;`
+  - `char m_acPassName[kMaxPassNameLength];`
+  - `std::uint32_t m_uPassIndex = kInvalidRGPass;`
+  - `float m_fCpuTimeMs = 0.0f;`
+- `render` `class CRGPassContext`
+  - `explicit CRGPassContext(const CRenderGraph &oGraph) noexcept;`
+  - `Texture GetTexture(RGResourceHandle hResource) const noexcept;`
+  - `RenderTexture GetRenderTexture(RGResourceHandle hResource) const noexcept;`
+  - `Buffer GetBuffer(RGResourceHandle hResource) const noexcept;`
+- `render` `class CRGPassBuilder`
+  - `CRGPassBuilder(CRenderGraph &oGraph, std::uint32_t uPassIndex) noexcept;`
+  - `CRGPassBuilder &Read(RGResourceHandle hResource, EResourceState eState = EResourceState::ShaderRead);`
+  - `CRGPassBuilder &Write(RGResourceHandle hResource, EResourceState eState = EResourceState::ColorAttachment);`
+  - `CRGPassBuilder &WriteColor(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Clear, Color oClearColor =;`
+  - `, EStoreOp eStoreOp = EStoreOp::Store);`
+  - `CRGPassBuilder &WriteDepth(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Clear, float fClearDepth = kReverseZClearDepth, EStoreOp eStoreOp = EStoreOp::DontCare);`
+  - `CRGPassBuilder &ReadDepthAttachment(RGResourceHandle hResource, ELoadOp eLoadOp = ELoadOp::Load, EStoreOp eStoreOp = EStoreOp::Store);`
+- `render` `class CRenderGraph`
+  - `using SetupCallback = std::function<void(CRGPassBuilder &)>;`
+  - `using ExecuteCallback = std::function<void(IRenderDevice &, const CRGPassContext &)>;`
+  - `CRenderGraph() = default;`
+  - `~CRenderGraph() = default;`
+  - `CRenderGraph(const CRenderGraph &) = delete;`
+  - `CRenderGraph &operator=(const CRenderGraph &) = delete;`
+  - `CRenderGraph(CRenderGraph &&) noexcept = default;`
+  - `CRenderGraph &operator=(CRenderGraph &&) noexcept = default;`
+  - `void Reset() noexcept;`
+  - `void ReleaseTransientResources(IRenderDevice &oDevice);`
+  - `RGResourceHandle ImportBackbuffer(const char *pName = "Backbuffer", EResourceState eInitialState = EResourceState::Present, EResourceState eFinalState = EResourceState::Present);`
+  - `RGResourceHandle ImportTexture(const char *pName, RenderTexture oTarget, EResourceState eInitialState = EResourceState::ShaderRead, EResourceState eFinalState = EResourceState::Undefined);`
+  - `RGResourceHandle ImportDepthTexture(const char *pName, Texture oDepthTexture =;`
+  - `, EResourceState eInitialState = EResourceState::Undefined, EResourceState eFinalState = EResourceState::Undefined);`
+  - `struct SImportedRenderTarget { ... };`
+  - `SImportedRenderTarget ImportRenderTarget(const char *pName, const SRenderTarget &oTarget);`
+  - `RGResourceHandle ImportBuffer(const char *pName, Buffer oBuffer);`
+  - `RGResourceHandle CreateTransientTexture(const RGTextureDesc &oDesc);`
+  - `RGPassHandle AddPass(const char *pName, const SetupCallback &fnSetup, ExecuteCallback fnExecute);`
+  - `RGPassHandle AddDepthCopyPass(RGResourceHandle hSrcDepth, RGResourceHandle hDstDepth, const char *pPassName = "DepthCopyPass");`
+  - `bool Compile();`
+  - `bool Execute(IRenderDevice &oDevice);`
+  - `bool IsCompiled() const noexcept;`
+  - `std::uint32_t GetResourceCount() const noexcept;`
+  - `// ... (+9 miembros públicos más)`
+- `render` `using RenderGraph = CRenderGraph;`
+
+## `include/render/Rhi3D.h`
+- `render` `enum class DepthFormat : std::uint8_t`
+  - `None, D32Float`
+- `render` `enum class CompareOp : std::uint8_t`
+  - `Never, Less, Equal, LessOrEqual, Greater, NotEqual, GreaterOrEqual, Always`
+- `render` `inline constexpr float kReverseZClearDepth = 0.0f;`
+- `render` `struct DepthState`
+  - `DepthFormat format = DepthFormat::D32Float;`
+  - `bool test = true;`
+  - `bool write = true;`
+  - `CompareOp compare = CompareOp::GreaterOrEqual;`
+- `render` `enum class CullMode : std::uint8_t`
+  - `None, Front, Back`
+- `render` `struct RasterState`
+  - `CullMode cull = CullMode::Back;`
+  - `bool wireframe = false;`
+  - `BlendMode blend = BlendMode::Opaque;`
+  - `float depthBiasConstant = 0.0f;`
+  - `float depthBiasSlope = 0.0f;`
+  - `float depthBiasClamp = 0.0f;`
+- `render` `enum class BufferUsage : std::uint8_t`
+  - `Vertex, Index, Storage`
+- `render` `enum class IndexType : std::uint8_t`
+  - `U16, U32`
+- `render` `inline constexpr std::uint32_t kMaxFramesInFlight = 2;`
+- `render` `inline constexpr std::uint32_t kRingMinAlignment = 256;`
+- `render` `inline constexpr std::uint32_t kMaxStorageBufferSlots = 6u;`
+- `render` `inline constexpr std::uint32_t kMaxBindlessTextures = 4096;`
+- `render` `struct Buffer`
+  - `std::uint64_t id = 0;`
+  - `std::uint32_t size = 0;`
+  - `BufferUsage usage = BufferUsage::Vertex;`
+  - `bool ring = false;`
+  - `explicit operator bool() const;`
+- `render` `struct BufferDesc`
+  - `std::uint32_t size = 0;`
+  - `BufferUsage usage = BufferUsage::Vertex;`
+  - `bool ring = false;`
+  - `const void *initialData = nullptr;`
+- `render` `struct RingAllocation`
+  - `Buffer buffer;`
+  - `std::uint32_t offset = 0;`
+  - `std::uint32_t size = 0;`
+  - `void *pData = nullptr;`
+  - `explicit operator bool() const;`
+- `render` `struct BufferRange`
+  - `Buffer buffer;`
+  - `std::uint32_t offset = 0;`
+  - `std::uint32_t size = 0;`
+- `render` `enum class VertexFormat : std::uint8_t`
+  - `Float1, Float2, Float3, Float4, UByte4Norm, UShort4`
+- `render` `inline constexpr std::uint32_t kMaxVertexAttributes = 8;`
+- `render` `struct VertexAttribute`
+  - `std::uint32_t location = 0;`
+  - `VertexFormat format = VertexFormat::Float3;`
+  - `std::uint32_t offset = 0;`
+- `render` `enum class PrimitiveTopology : std::uint8_t`
+  - `TriangleList, LineList`
+- `render` `struct PipelineDesc3D`
+  - `Shader shader;`
+  - `std::uint32_t vertexStride = 0;`
+  - `std::uint32_t attributeCount = 0;`
+  - `VertexAttribute attributes[kMaxVertexAttributes];`
+  - `DepthState depth;`
+  - `RasterState raster;`
+  - `PrimitiveTopology topology = PrimitiveTopology::TriangleList;`
+  - `bool hasColorAttachment = true;`
+- `render` `struct Pipeline3D`
+  - `std::uint64_t id = 0;`
+  - `explicit operator bool() const;`
+- `render` `struct DrawDesc`
+  - `BufferRange vertices;`
+  - `std::uint32_t vertexCount = 0;`
+  - `std::uint32_t instanceCount = 1;`
+  - `std::uint32_t firstVertex = 0;`
+- `render` `struct DrawIndexedDesc`
+  - `BufferRange vertices;`
+  - `BufferRange indices;`
+  - `IndexType indexType = IndexType::U32;`
+  - `std::uint32_t indexCount = 0;`
+  - `std::uint32_t instanceCount = 1;`
+  - `std::int32_t baseVertex = 0;`
+- `render` `enum class EResourceState : std::uint8_t`
+  - `Undefined, ColorAttachment, DepthAttachment, DepthReadOnly, ShaderRead, TransferSrc, TransferDst, Present`
+- `render` `enum class ELoadOp : std::uint8_t`
+  - `Load, Clear, DontCare`
+- `render` `enum class EStoreOp : std::uint8_t`
+  - `Store, DontCare`
+- `render` `struct RGBarrierDesc`
+  - `Texture m_oTexture;`
+  - `bool m_bIsDepth = false;`
+  - `bool m_bIsBackbuffer = false;`
+  - `EResourceState m_eBefore = EResourceState::Undefined;`
+  - `EResourceState m_eAfter = EResourceState::Undefined;`
+- `render` `struct RGRenderPassDesc`
+  - `bool m_bHasColor = true;`
+  - `bool m_bUseBackbuffer = true;`
+  - `RenderTexture m_oColorTarget;`
+  - `ELoadOp m_eColorLoadOp = ELoadOp::Clear;`
+  - `EStoreOp m_eColorStoreOp = EStoreOp::Store;`
+  - `Color m_oClearColor;`
+  - `bool m_bHasDepth = true;`
+  - `bool m_bDepthReadOnly = false;`
+  - `Texture m_oDepthTarget;`
+  - `ELoadOp m_eDepthLoadOp = ELoadOp::Clear;`
+  - `EStoreOp m_eDepthStoreOp = EStoreOp::DontCare;`
+  - `float m_fClearDepth = kReverseZClearDepth;`
+- `render` `using UiTextureId = std::uint64_t;`
+- `render` `inline constexpr UiTextureId kInvalidUiTextureId = 0u;`
+- `render` `struct SRenderTargetDesc`
+  - `int m_iWidth = 0;`
+  - `int m_iHeight = 0;`
+  - `const char *m_pName = nullptr;`
+- `render` `struct SRenderTarget`
+  - `std::uint64_t m_uId = 0;`
+  - `int m_iWidth = 0;`
+  - `int m_iHeight = 0;`
+  - `RenderTexture m_oColor;`
+  - `Texture m_oDepth;`
+  - `explicit operator bool() const noexcept;`
+- `render` `struct SDepthTextureDesc`
+  - `int m_iWidth = 0;`
+  - `int m_iHeight = 0;`
+  - `DepthFormat m_eFormat = DepthFormat::D32Float;`
+  - `Filter m_eFilter = Filter::Nearest;`
+  - `bool m_bSampleable = true;`
+  - `EResourceState m_eSampledLayout = EResourceState::ShaderRead;`
+  - `const char *m_pName = nullptr;`
+- `render` `struct SRhiBarrierStats`
+  - `std::uint32_t m_uTotalBarriersEmitted = 0u;`
+  - `std::uint32_t m_uDepthAttachmentToShaderReadCount = 0u;`
+  - `std::uint32_t m_uToDepthAttachmentCount = 0u;`
+  - `std::uint32_t m_uDepthOnlyPassesBegun = 0u;`
+  - `std::uint32_t m_uToDepthReadOnlyCount = 0u;`
+  - `std::uint32_t m_uDepthCopyCount = 0u;`
+- `render` `[[nodiscard]] constexpr bool IsDepthAttachmentToShaderReadBarrier(const RGBarrierDesc &oDesc) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsToDepthReadOnlyBarrier(const RGBarrierDesc &oDesc) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsToDepthAttachmentBarrier(const RGBarrierDesc &oDesc) noexcept;`
+
+## `include/render/RingAllocator.h`
+- `render` `class CRingAllocator`
+  - `static constexpr std::uint32_t kInvalidOffset = 0xFFFFFFFFu;`
+  - `bool Initialize(std::uint32_t uCapacityPerFrame, std::uint32_t uFrameCount = kMaxFramesInFlight);`
+  - `void BeginFrame(std::uint32_t uFrameIndex);`
+  - `std::uint32_t Allocate(std::uint32_t uSize, std::uint32_t uAlignment = 16);`
+  - `static std::uint32_t EffectiveAlignment(std::uint32_t uAlignment);`
+  - `std::uint32_t CapacityPerFrame() const;`
+  - `std::uint32_t TotalSize() const;`
+  - `std::uint32_t FrameCount() const;`
+  - `std::uint32_t CurrentFrame() const;`
+  - `std::uint32_t Used() const;`
+  - `std::uint32_t FrameBase() const;`
+
+## `include/render/Shader.h`
+- `render` `struct Shader`
+  - `std::uint64_t id = 0;`
+  - `explicit operator bool() const;`
+- `render` `Shader LoadShader(const std::string &sVertexSpirv, const std::string &sFragmentSpirv);`
+- `render` `void UseShader(Shader oShader);`
+- `render` `void SetUniform(Shader oShader, const char *pName, float fValue);`
+- `render` `void SetUniform(Shader oShader, const char *pName, const float *afValues, std::uint32_t uCount);`
+- `render` `void DestroyShader(Shader &oShader);`
+
+## `include/render/ShadowPass.h`
+- `render` `inline constexpr std::uint32_t kShadowInstanceStorageSlot = 0u;`
+- `render` `inline constexpr std::uint32_t kShadowSkinningStorageSlot = kPbrSkinningStorageSlot;`
+- `render` `inline constexpr std::uint32_t kShadowMaxDrawsPerFrame = 512u;`
+- `render` `inline constexpr int kShadowDefaultResolution = 2048;`
+- `render` `inline constexpr int kShadowMinResolution = 64;`
+- `render` `inline constexpr int kShadowMaxResolution = 8192;`
+- `render` `struct alignas(16) SShadowPushConstants`
+  - `float m_afLightViewProj[16];`
+  - `std::uint32_t m_uSkinningOffset = 0u;`
+  - `std::uint32_t m_uSkinningJointCount = 0u;`
+  - `std::uint32_t m_auPad[2];`
+- `render` `struct SDirectionalShadowFrustumDesc`
+  - `core::math::Vec3 m_v3FocusCenter = core::math::Vec3::Zero();`
+  - `float m_fHalfExtentX = 12.0f;`
+  - `float m_fHalfExtentY = 12.0f;`
+  - `float m_fBackDistance = 25.0f;`
+  - `float m_fForwardDistance = 25.0f;`
+  - `float m_fNearPlane = 0.5f;`
+  - `std::uint32_t m_uShadowMapResolution = static_cast<std::uint32_t>(kShadowDefaultResolution);`
+  - `bool m_bStabilizeTexels = true;`
+- `render` `[[nodiscard]] core::math::Mat4 ComputeDirectionalLightViewProj(const core::math::Vec3 &v3DirectionToLight, const SDirectionalShadowFrustumDesc &rDesc =;`
+- `render` `[[nodiscard]] core::math::Mat4 ComputeDirectionalLightViewProjForBounds(const core::math::Vec3 &v3DirectionToLight, const core::math::AABB &rWorldBounds, float fBackMargin = 10.0f, std::uint32_t uShadowMapResolution = static_cast<std::uint32_t>(kShadowDefaultResolution), bool bStabilizeTexels = true) noexcept;`
+- `render` `[[nodiscard]] core::math::Vec3 ProjectWorldToShadowUvDepth(const core::math::Mat4 &rLightViewProj, const core::math::Vec3 &v3WorldPos) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsShadowUvDepthInFrustum(const core::math::Vec3 &v3UvDepth) noexcept;`
+- `render` `[[nodiscard]] inline core::math::Vec3 ApplyShadowNormalOffsetBias(const core::math::Vec3 &v3WorldPos, const core::math::Vec3 &v3GeomNormal, const core::math::Vec3 &v3DirToLight, float fNormalOffsetBias) noexcept;`
+- `render` `[[nodiscard]] inline float ComputeShadowReceiverDepthBias(float fReceiverDepthBias, float fNdotLGeom) noexcept;`
+- `render` `[[nodiscard]] float EvaluateDirectionalShadowVisibility(const SGpuDirectionalShadowData &rShadowData, const float *pShadowDepthMap, const core::math::Vec3 &v3WorldPos, const core::math::Vec3 &v3GeomNormal, const core::math::Vec3 &v3DirToLight) noexcept;`
+- `render` `struct SShadowPassConfig`
+  - `int m_iResolution = kShadowDefaultResolution;`
+  - `float m_fReceiverDepthBias = 0.0015f;`
+  - `float m_fNormalOffsetBias = 0.025f;`
+  - `float m_fRasterDepthBiasConstant = 0.0f;`
+  - `float m_fRasterDepthBiasSlope = 0.0f;`
+  - `bool m_bEnablePcf3x3 = true;`
+- `render` `struct SShadowDrawItem`
+  - `BufferRange m_oVertices;`
+  - `BufferRange m_oIndices;`
+  - `IndexType m_eIndexType = IndexType::U32;`
+  - `std::uint32_t m_uIndexCount = 0u;`
+  - `std::int32_t m_iBaseVertex = 0;`
+  - `core::math::Mat4 m_m4WorldMatrix = core::math::Mat4::Identity();`
+  - `bool m_bDoubleSided = false;`
+  - `bool m_bCastShadows = true;`
+  - `std::uint32_t m_uSkinningOffset = 0u;`
+  - `std::uint32_t m_uSkinningJointCount = 0u;`
+  - `bool m_bSkinned = false;`
+- `render` `class CShadowDepthPass`
+  - `CShadowDepthPass() = default;`
+  - `~CShadowDepthPass() = default;`
+  - `CShadowDepthPass(const CShadowDepthPass &) = delete;`
+  - `CShadowDepthPass &operator=(const CShadowDepthPass &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice, Backend eBackend, const SShadowPassConfig &rConfig =;`
+  - `, std::string *pOutError = nullptr);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `bool ResizeShadowMap(IRenderDevice &oDevice, int iNewResolution, std::string *pOutError = nullptr);`
+  - `void BeginPass(const core::math::Mat4 &rLightViewProj, bool bDirectionalShadowEnabled = true) noexcept;`
+  - `void BeginPass(const SGpuLightSceneData &rLightScene, const SDirectionalShadowFrustumDesc &rFrustumDesc =;`
+  - `) noexcept;`
+  - `void SetSkinningPalette(const core::math::Mat4 *pMatrices, std::uint32_t uMatrixCount) noexcept;`
+  - `bool SubmitDraw(const SShadowDrawItem &rItem) noexcept;`
+  - `RGResourceHandle AddToRenderGraph(CRenderGraph &rGraph, const char *pPassName = "DirectionalShadowPass");`
+  - `void Execute(IRenderDevice &oDevice);`
+  - `void SetBiasParameters(float fReceiverDepthBias, float fNormalOffsetBias, bool bEnablePcf3x3 = true) noexcept;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] bool IsShadowActive() const noexcept;`
+  - `[[nodiscard]] int GetResolution() const noexcept;`
+  - `[[nodiscard]] Texture GetShadowDepthTexture() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetShadowMapBindlessIndex() const noexcept;`
+  - `[[nodiscard]] const core::math::Mat4 &GetLightViewProj() const noexcept;`
+  - `[[nodiscard]] const SGpuDirectionalShadowData &GetGpuShadowData() const noexcept;`
+  - `[[nodiscard]] const SShadowPassConfig &GetConfig() const noexcept;`
+  - `// ... (+3 miembros públicos más)`
+
+## `include/render/SkinningSystem.h`
+- `render` `inline constexpr std::uint32_t kSkinningStorageSlot = 4u;`
+- `render` `inline constexpr std::uint32_t kSkinningDefaultMaxJointsPerFrame = 8192u;`
+- `render` `struct SSkinningConfig`
+  - `std::uint32_t m_uMaxTotalJointsPerFrame = kSkinningDefaultMaxJointsPerFrame;`
+  - `std::uint32_t m_uMaxJointsPerSkeleton = assets::kMaxSkinningJoints;`
+  - `std::uint32_t m_uParallelBatchSize = 4u;`
+  - `std::uint32_t m_uWorkerSlotCount = 1u;`
+- `render` `struct SSkinningEvalStats`
+  - `std::uint32_t m_uEvaluatedCount = 0u;`
+  - `std::uint32_t m_uTotalJointsUploaded = 0u;`
+  - `std::uint32_t m_uSkippedInvalidCount = 0u;`
+  - `std::uint32_t m_uOverflowDroppedCount = 0u;`
+  - `bool m_bUsedParallelFor = false;`
+- `render` `struct SSkinningEvalTask`
+  - `const assets::SkeletonAsset *m_pSkeleton = nullptr;`
+  - `const assets::AnimationClip *m_pClip = nullptr;`
+  - `float m_fPlaybackTime = 0.0f;`
+  - `std::uint32_t m_uPaletteOffset = 0u;`
+  - `std::uint32_t m_uJointCount = 0u;`
+  - `bool m_bLoop = true;`
+- `render` `struct alignas(16) SCpuSkinnedVertexResult`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `float m_fPad0 = 0.0f;`
+  - `core::math::Vec3 m_v3Normal = core::math::Vec3::Up();`
+  - `float m_fPad1 = 0.0f;`
+  - `core::math::Vec4 m_v4Tangent = core::math::Vec4(1.0f, 0.0f, 0.0f, 1.0f);`
+- `render` `[[nodiscard]] SCpuSkinnedVertexResult EvaluateCpuLinearBlendSkinning(const assets::SkinnedMeshVertex &_rVertex, const core::math::Mat4 *_pPalette, std::uint32_t _uJointCount) noexcept;`
+- `render` `class CSkinningSystem`
+  - `CSkinningSystem() = default;`
+  - `~CSkinningSystem() = default;`
+  - `CSkinningSystem(const CSkinningSystem &) = delete;`
+  - `CSkinningSystem &operator=(const CSkinningSystem &) = delete;`
+  - `CSkinningSystem(CSkinningSystem &&) noexcept = default;`
+  - `CSkinningSystem &operator=(CSkinningSystem &&) noexcept = default;`
+  - `void Initialize(const SSkinningConfig &_rConfig =;`
+  - `);`
+  - `void ClearFrame() noexcept;`
+  - `SSkinningEvalStats Update(ecs::CRegistry &_rRegistry, const assets::CAssetManager &_rAssetManager, float _fDeltaTimeSeconds, core::jobs::CJobSystem *_pJobSystem = nullptr);`
+  - `SSkinningEvalStats EvaluateBatch(const SSkinningEvalTask *_pTasks, std::uint32_t _uTaskCount, std::uint32_t _uTotalJointCount, core::jobs::CJobSystem *_pJobSystem = nullptr);`
+  - `[[nodiscard]] const core::math::Mat4 *GetPaletteData() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetPaletteMatrixCount() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetPaletteByteSize() const noexcept;`
+  - `[[nodiscard]] const SSkinningConfig &GetConfig() const noexcept;`
+  - `[[nodiscard]] const SSkinningEvalStats &GetLastStats() const noexcept;`
+
+## `include/render/Texture.h`
+- `render` `struct ImageData`
+  - `int width = 0;`
+  - `int height = 0;`
+  - `std::vector<std::uint8_t> rgba;`
+- `render` `struct TextureMipData`
+  - `int width = 0;`
+  - `int height = 0;`
+  - `const std::uint8_t *pRgba = nullptr;`
+  - `std::size_t uByteSize = 0;`
+- `render` `struct TextureUploadDesc`
+  - `int width = 0;`
+  - `int height = 0;`
+  - `bool srgb = false;`
+  - `ETextureFormat format = ETextureFormat::RGBA8Unorm;`
+  - `std::uint32_t mipCount = 0;`
+  - `const TextureMipData *pMips = nullptr;`
+- `render` `[[nodiscard]] constexpr ETextureFormat ResolveTextureUploadFormat(const TextureUploadDesc &oDesc) noexcept;`
+- `render` `using Image = ImageData;`
+- `render` `using Texture2D = Texture;`
+- `render` `using RenderTexture2D = RenderTexture;`
+- `render` `bool ReadAssetBytes(const std::string &sPath, std::vector<std::uint8_t> &vctOutBytes);`
+- `render` `ImageData LoadImage(const std::string &sPath);`
+- `render` `Texture CreateTexture(const ImageData &oImage);`
+- `render` `Texture LoadTexture(const std::string &sPath);`
+- `render` `void DestroyTexture(Texture &oTexture);`
+- `render` `void SetTextureFilter(Texture oTexture, Filter eFilter);`
+
+## `include/render/Types.h`
+- `render` `struct Color`
+  - `std::uint8_t r = 255;`
+  - `std::uint8_t g = 255;`
+  - `std::uint8_t b = 255;`
+  - `std::uint8_t a = 255;`
+- `render` `struct Vec2`
+  - `float x = 0.0f;`
+  - `float y = 0.0f;`
+- `render` `struct Rect`
+  - `float x = 0.0f;`
+  - `float y = 0.0f;`
+  - `float width = 0.0f;`
+  - `float height = 0.0f;`
+- `render` `struct SafeAreaInsets`
+  - `float left = 0.0f;`
+  - `float top = 0.0f;`
+  - `float right = 0.0f;`
+  - `float bottom = 0.0f;`
+- `render` `inline constexpr std::size_t kMaxTouches = 8;`
+- `render` `enum class TouchPhase : std::uint8_t`
+  - `Began, Moved, Ended, Cancelled`
+- `render` `struct TouchPoint`
+  - `std::int64_t id = -1;`
+  - `Vec2 position;`
+  - `bool active = false;`
+  - `bool pressed = false;`
+  - `bool released = false;`
+- `render` `inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;`
+- `render` `enum class ETextureFormat : std::uint8_t`
+  - `RGBA8Unorm, RGBA8Srgb, D32Float, BC7Unorm, BC7Srgb, ASTC_4x4_Unorm, ASTC_4x4_Srgb, ASTC_6x6_Unorm, ASTC_6x6_Srgb, ASTC_8x8_Unorm, ... (+1)`
+- `render` `[[nodiscard]] constexpr bool IsBC7TextureFormat(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsAstcTextureFormat(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsCompressedTextureFormat(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr bool IsSrgbTextureFormat(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr std::uint32_t GetTextureBlockWidth(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr std::uint32_t GetTextureBlockHeight(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr std::uint32_t GetTextureBlockBytes(ETextureFormat eFormat) noexcept;`
+- `render` `[[nodiscard]] constexpr std::size_t CalculateTextureMipRowPitch(ETextureFormat eFormat, std::uint32_t uWidth) noexcept;`
+- `render` `[[nodiscard]] constexpr std::size_t CalculateTextureMipByteSize(ETextureFormat eFormat, std::uint32_t uWidth, std::uint32_t uHeight) noexcept;`
+- `render` `struct Texture`
+  - `std::uint64_t id = 0;`
+  - `int width = 0;`
+  - `int height = 0;`
+  - `std::uint32_t bindlessIndex = kInvalidBindlessIndex;`
+  - `std::uint32_t mipLevels = 1;`
+  - `ETextureFormat format = ETextureFormat::RGBA8Unorm;`
+  - `explicit operator bool() const;`
+- `render` `struct RenderTexture`
+  - `std::uint64_t id = 0;`
+  - `Texture texture;`
+  - `explicit operator bool() const;`
+- `render` `struct Font`
+  - `float baseSize = 10.0f;`
+- `render` `using Vector2 = Vec2;`
+- `render` `using Rectangle = Rect;`
+- `render` `struct WindowDesc`
+  - `int width = 800;`
+  - `int height = 600;`
+  - `const char *title = "EngineV4";`
+  - `bool resizable = true;`
+  - `bool validation = false;`
+  - `bool vsync = true;`
+- `render` `enum class Backend : std::uint8_t`
+  - `Vulkan, Raylib, Metal, Headless`
+- `render` `enum class BlendMode : std::uint8_t`
+  - `Alpha, Additive, Opaque, PremultipliedAlpha`
+- `render` `enum class Filter : std::uint8_t`
+  - `Nearest, Linear`
+- `render` `enum class Key : std::uint8_t`
+  - `Escape, Left, Right, Backspace, Delete, LeftControl, RightControl, V, R, P, ... (+1)`
+- `render` `enum class MouseButton : std::uint8_t`
+  - `Left, Right, Middle, Count`
+- `render` `inline constexpr Key KEY_ESCAPE = Key::Escape;`
+- `render` `inline constexpr Key KEY_LEFT = Key::Left;`
+- `render` `inline constexpr Key KEY_RIGHT = Key::Right;`
+- `render` `inline constexpr Key KEY_LEFT_CONTROL = Key::LeftControl;`
+- `render` `inline constexpr Key KEY_RIGHT_CONTROL = Key::RightControl;`
+- `render` `inline constexpr Key KEY_BACKSPACE = Key::Backspace;`
+- `render` `inline constexpr Key KEY_DELETE = Key::Delete;`
+- `render` `inline constexpr Key KEY_V = Key::V;`
+- `render` `inline constexpr Key KEY_R = Key::R;`
+- `render` `inline constexpr Key KEY_P = Key::P;`
+- `render` `inline constexpr MouseButton MOUSE_BUTTON_LEFT = MouseButton::Left;`
+- `render` `inline constexpr MouseButton MOUSE_BUTTON_RIGHT = MouseButton::Right;`
+- `render` `inline constexpr MouseButton MOUSE_BUTTON_MIDDLE = MouseButton::Middle;`
+- `render` `inline constexpr Filter TEXTURE_FILTER_POINT = Filter::Nearest;`
+- `render` `inline constexpr Filter TEXTURE_FILTER_BILINEAR = Filter::Linear;`
+- `render` `inline constexpr Color WHITE = White;`
+- `render` `inline constexpr Color BLACK = Black;`
+- `render` `inline constexpr Color LIGHTGRAY = LightGray;`
+- `render` `inline constexpr Color GRAY = Gray;`
+- `render` `inline constexpr Color DARKGRAY = DarkGray;`
+- `render` `inline constexpr Color YELLOW = Yellow;`
+- `render` `inline constexpr Color GOLD = Gold;`
+- `render` `inline constexpr Color RED = Red;`
+- `render` `inline constexpr Color GREEN = Green;`
+- `render` `inline constexpr Color BLUE = Blue;`
+- `render` `inline constexpr Color PURPLE = Purple;`
+- `render` `inline constexpr Color SKYBLUE = SkyBlue;`
+- `render` `inline constexpr Color BLANK = Transparent;`
+
+## `include/render/Viewport.h`
+- `render` `struct SViewportConfig`
+  - `int m_iInitialWidth = 1280;`
+  - `int m_iInitialHeight = 720;`
+  - `int m_iMinSize = 16;`
+  - `int m_iMaxSize = 8192;`
+  - `std::uint32_t m_uResizeDebounceFrames = 2;`
+- `render` `class CViewport`
+  - `using SConfig = SViewportConfig;`
+  - `struct SPassInfo { ... };`
+  - `using RecordCallback = std::function<void(IRenderDevice &, const CRGPassContext &, const SPassInfo &)>;`
+  - `CViewport() = default;`
+  - `~CViewport() = default;`
+  - `CViewport(const CViewport &) = delete;`
+  - `CViewport &operator=(const CViewport &) = delete;`
+  - `bool Initialize(IRenderDevice &oDevice, const SConfig &oConfig =;`
+  - `);`
+  - `void Shutdown(IRenderDevice &oDevice);`
+  - `void RequestResize(int iWidth, int iHeight) noexcept;`
+  - `bool BeginFrame(IRenderDevice &oDevice);`
+  - `RGResourceHandle AddToRenderGraph(CRenderGraph &oGraph, RecordCallback fnRecord, const char *pPassName = "OffscreenViewport", EStoreOp eDepthStoreOp = EStoreOp::DontCare, RGResourceHandle *pOutDepth = nullptr);`
+  - `[[nodiscard]] UiTextureId GetUiTextureId(IRenderDevice &oDevice) const;`
+  - `[[nodiscard]] bool IsInitialized() const noexcept;`
+  - `[[nodiscard]] int GetWidth() const noexcept;`
+  - `[[nodiscard]] int GetHeight() const noexcept;`
+  - `[[nodiscard]] float GetAspect() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetVersion() const noexcept;`
+  - `[[nodiscard]] const SRenderTarget &GetTarget() const noexcept;`
+
+## `include/render/Window.h`
+- `render` `bool WindowShouldClose();`
+- `render` `void PollEvents();`
+- `render` `void SetTargetFPS(unsigned int uFps);`
+- `render` `float GetFrameTime();`
+- `render` `double GetTime();`
+- `render` `int GetScreenWidth();`
+- `render` `int GetScreenHeight();`
+- `render` `SafeAreaInsets GetSafeAreaInsets();`
+- `render` `Vec2 GetMousePosition();`
+- `render` `int GetMouseX();`
+- `render` `int GetMouseY();`
+- `render` `bool IsKeyPressed(Key eKey);`
+- `render` `bool IsKeyDown(Key eKey);`
+- `render` `bool IsMouseButtonPressed(MouseButton eButton);`
+- `render` `bool IsMouseButtonDown(MouseButton eButton);`
+- `render` `bool IsMouseButtonReleased(MouseButton eButton);`
+- `render` `std::size_t GetTouchCount();`
+- `render` `TouchPoint GetTouch(std::size_t uIndex);`
+- `render` `int GetCharPressed();`
+- `render` `const char *GetClipboardText();`
+- `render` `bool IsWindowReady();`
+- `render` `void SetAndroidApp(::android_app *pApp);`
+- `render` `::android_app *GetAndroidApp();`
+- `render` `struct IOSTouchEvent`
+  - `std::int64_t id = -1;`
+  - `Vec2 position;`
+  - `TouchPhase phase = TouchPhase::Moved;`
+- `render` `void SetIOSMetalView(void *pView);`
+- `render` `void *GetIOSMetalView();`
+- `render` `void PushIOSTouchEvent(std::int64_t iId, Vec2 v2Position, TouchPhase ePhase);`
+- `render` `bool PopIOSTouchEvent(IOSTouchEvent &oOutEvent);`
+
+## `src/render/core/DefaultFont.h`
+- `render` `inline constexpr int kDefaultFontBaseSize = 10;`
+- `render` `inline constexpr int kDefaultFontAtlasWidth = 128;`
+- `render` `inline constexpr int kDefaultFontAtlasHeight = 128;`
+- `render` `inline constexpr int kDefaultFontGlyphCount = 224;`
+- `render` `inline constexpr float kDefaultFontLineSpacing = 2.0f;`
+- `render` `struct DefaultGlyphRect`
+  - `std::uint8_t x;`
+  - `std::uint8_t y;`
+  - `std::uint8_t width;`
+- `render` `inline std::uint32_t DecodeUtf8Codepoint(const unsigned char *&pBytes);`
+- `render` `inline const DefaultGlyphRect &GetDefaultGlyph(std::uint32_t uCodepoint);`
+- `render` `inline ImageData BuildDefaultFontAtlasImage();`
+- `render` `inline Vec2 MeasureDefaultFontText(const char *pText, float fSize, float fSpacing);`

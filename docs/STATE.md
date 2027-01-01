@@ -1,7 +1,7 @@
 # Estado del Motor 3D
 
 - **Fase actual:** Fase 6 (Sistema de Partículas PSY)
-- **Siguiente tarea:** F6-05a (opcional/post-MVP) o Fase 7 (F7-01a)
+- **Siguiente tarea:** Fase 7 (F7-01a)
 - **Estado:** EN PROGRESO (Fases 0, 1, 2, 3, 4 y 5 completas; F6-01 a F6-04 completas)
 - **Último Error:** Ninguno
 - **Notas para la siguiente sesión:** Completada `F6-04b` (`[direct]` `[asan]`):

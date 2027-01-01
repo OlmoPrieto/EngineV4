@@ -1,0 +1,272 @@
+# API del módulo `editor` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/editor/EditorContext.h`
+- `editor` `struct SEntityName`
+  - `static constexpr uint32_t kMaxNameLength = 64u;`
+  - `char m_acName[kMaxNameLength];`
+  - `void SetName(const char* _szName) noexcept;`
+  - `[[nodiscard]] const char* GetName() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+- `editor` `void RegisterEditorComponents(ecs::CRegistry& _rRegistry);`
+- `editor` `class CEditorState`
+  - `CEditorState() noexcept = default;`
+  - `void SelectEntity(ecs::Entity _hEntity) noexcept;`
+  - `void ClearSelection() noexcept;`
+  - `[[nodiscard]] ecs::Entity GetSelectedEntity() const noexcept;`
+  - `[[nodiscard]] bool HasSelection() const noexcept;`
+  - `bool ValidateSelection(const ecs::CRegistry& _rRegistry) noexcept;`
+- `editor` `struct SHierarchyNode`
+  - `ecs::Entity m_hEntity = ecs::Entity::Invalid();`
+  - `ecs::Entity m_hParent = ecs::Entity::Invalid();`
+  - `uint16_t m_uDepth = 0u;`
+  - `bool m_bHasChildren = false;`
+  - `bool m_bHasTransform = false;`
+- `editor` `void BuildHierarchyNodes(const ecs::CRegistry& _rRegistry, std::vector<SHierarchyNode>& _rOutNodes);`
+- `editor` `[[nodiscard]] std::string FormatEntityLabel(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity);`
+- `editor` `[[nodiscard]] ecs::Entity CreateSceneEntity(ecs::CRegistry& _rRegistry, const char* _szName = nullptr, ecs::Entity _hParent = ecs::Entity::Invalid());`
+- `editor` `bool RenameEntity(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, const char* _szNewName);`
+- `editor` `bool DestroyEntityRecursive(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity);`
+
+## `include/editor/HierarchyPanel.h`
+- `editor` `class CHierarchyPanel`
+  - `CHierarchyPanel() = default;`
+  - `~CHierarchyPanel() = default;`
+  - `void Draw(ecs::CRegistry& _rRegistry, CEditorState& _rEditorState, const char* _szWindowTitle = "Hierarchy");`
+  - `[[nodiscard]] const std::vector<SHierarchyNode>& GetLastBuiltNodes() const noexcept;`
+
+## `include/editor/InspectorPanel.h`
+- `editor` `class CInspectorPanel`
+  - `CInspectorPanel() = default;`
+  - `~CInspectorPanel() = default;`
+  - `void Draw(ecs::CRegistry& _rRegistry, CEditorState& _rEditorState, const char* _szWindowTitle = "Inspector", CMaterialEditorContext* _pMaterialContext = nullptr);`
+
+## `include/editor/MaterialEditorContext.h`
+- `editor` `enum class EMaterialTextureSlotKind : uint8_t`
+  - `Albedo, Metallic, Roughness, Normal, Emissive`
+- `editor` `struct SMaterialCatalogEntry`
+  - `std::string m_sVirtualPath;`
+  - `std::string m_sDisplayName;`
+  - `assets::AssetID m_uAssetId = assets::kInvalidAssetID;`
+  - `scene::MaterialHandle m_hMaterial = scene::MaterialHandle::Invalid();`
+  - `bool m_bDirty = false;`
+- `editor` `class CMaterialEditorContext`
+  - `CMaterialEditorContext() noexcept = default;`
+  - `explicit CMaterialEditorContext(assets::CAssetManager* _pAssetManager) noexcept;`
+  - `void BindAssetManager(assets::CAssetManager* _pAssetManager) noexcept;`
+  - `[[nodiscard]] assets::CAssetManager* GetAssetManager() const noexcept;`
+  - `void SetSearchSubDirectory(std::string_view _sRelativeSubDir);`
+  - `[[nodiscard]] std::string_view GetSearchSubDirectory() const noexcept;`
+  - `uint32_t RefreshCatalog();`
+  - `[[nodiscard]] const std::vector<SMaterialCatalogEntry>& GetCatalog() const noexcept;`
+  - `[[nodiscard]] const SMaterialCatalogEntry* FindEntry(scene::MaterialHandle _hMaterial) const noexcept;`
+  - `[[nodiscard]] const SMaterialCatalogEntry* FindEntryByPath(std::string_view _sVirtualPath) const;`
+  - `[[nodiscard]] std::string FormatMaterialLabel(scene::MaterialHandle _hMaterial) const;`
+  - `[[nodiscard]] scene::MaterialHandle LoadOrSelectMaterial(std::string_view _sVirtualPath, std::string* _pOutError = nullptr);`
+  - `void SelectMaterial(scene::MaterialHandle _hMaterial) noexcept;`
+  - `void ClearSelection() noexcept;`
+  - `[[nodiscard]] scene::MaterialHandle GetSelectedMaterial() const noexcept;`
+  - `[[nodiscard]] bool HasSelectedMaterial() const noexcept;`
+  - `[[nodiscard]] assets::MaterialAsset* GetMaterialAsset(scene::MaterialHandle _hMaterial) noexcept;`
+  - `[[nodiscard]] const assets::MaterialAsset* GetMaterialAsset(scene::MaterialHandle _hMaterial) const noexcept;`
+  - `[[nodiscard]] assets::MaterialAsset* GetSelectedMaterialAsset() noexcept;`
+  - `[[nodiscard]] const assets::MaterialAsset* GetSelectedMaterialAsset() const noexcept;`
+  - `bool AssignMaterialToEntity(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, scene::MaterialHandle _hMaterial, bool _bSelectMaterial = true) noexcept;`
+  - `bool AssignMaterialPathToEntity(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, std::string_view _sVirtualPath, std::string* _pOutError = nullptr);`
+  - `bool SetMaterialName(scene::MaterialHandle _hMaterial, std::string_view _sName);`
+  - `bool SetAlbedoFactor(scene::MaterialHandle _hMaterial, const core::math::Vec4& _v4Albedo) noexcept;`
+  - `// ... (+19 miembros públicos más)`
+
+## `include/editor/MaterialEditorPanel.h`
+- `editor` `class CMaterialEditorPanel`
+  - `CMaterialEditorPanel() = default;`
+  - `~CMaterialEditorPanel() = default;`
+  - `void Draw(CMaterialEditorContext& _rMaterialContext, ecs::CRegistry* _pRegistry = nullptr, CEditorState* _pEditorState = nullptr, const char* _szWindowTitle = "Material Editor");`
+
+## `include/editor/MetricsPanel.h`
+- `editor` `struct SPassMetric`
+  - `static constexpr std::uint32_t kMaxNameLength = 64u;`
+  - `char m_acName[kMaxNameLength];`
+  - `float m_fCpuTimeMs = 0.0f;`
+- `editor` `struct SPsySetMetric`
+  - `static constexpr std::uint32_t kMaxNameLength = 48u;`
+  - `char m_acName[kMaxNameLength];`
+  - `std::uint32_t m_uAliveParticles = 0u;`
+  - `std::uint32_t m_uOccupiedParticles = 0u;`
+  - `std::uint32_t m_uCapacity = 0u;`
+- `editor` `struct SPsyFrameMetrics`
+  - `std::uint32_t m_uActiveSystems = 0u;`
+  - `std::uint32_t m_uTotalAliveParticles = 0u;`
+  - `std::uint32_t m_uTotalOccupiedParticles = 0u;`
+  - `std::uint32_t m_uTotalCapacity = 0u;`
+  - `std::uint32_t m_uDrawCalls = 0u;`
+  - `std::uint32_t m_uGpuBytesUploaded = 0u;`
+  - `float m_fCpuSimulationTimeMs = 0.0f;`
+  - `std::vector<SPsySetMetric> m_vctSetMetrics;`
+- `editor` `struct SFrameMetrics`
+  - `float m_fDeltaSeconds = 0.0f;`
+  - `float m_fFps = 0.0f;`
+  - `float m_fCpuFrameTimeMs = 0.0f;`
+  - `float m_fGpuFrameTimeMs = 0.0f;`
+  - `float m_fRenderGraphTotalMs = 0.0f;`
+  - `std::uint32_t m_uDrawCalls = 0u;`
+  - `std::uint32_t m_uSubmittedDrawCalls = 0u;`
+  - `std::uint32_t m_uCulledDrawCalls = 0u;`
+  - `std::uint64_t m_uTriangles = 0u;`
+  - `std::uint64_t m_uCulledTriangles = 0u;`
+  - `bool m_bFrustumCullingEnabled = false;`
+  - `std::vector<SPassMetric> m_vctPassTimings;`
+  - `core::jobs::SJobSystemMetrics m_oJobMetrics;`
+  - `SPsyFrameMetrics m_oPsyMetrics;`
+  - `[[nodiscard]] float GetCullingReductionPercent() const noexcept;`
+- `editor` `struct SMetricsCollectorSources`
+  - `const render::CRenderGraph* m_pRenderGraph = nullptr;`
+  - `const render::CPbrPass* m_pPbrPass = nullptr;`
+  - `const render::CShadowDepthPass* m_pShadowPass = nullptr;`
+  - `core::jobs::CJobSystem* m_pJobSystem = nullptr;`
+  - `const render::IRenderDevice* m_pDevice = nullptr;`
+  - `const psy::CParticleSystemEcsSystem* m_pPsySystem = nullptr;`
+  - `const psy::CPsyRenderPass* m_pPsyRenderPass = nullptr;`
+  - `std::uint32_t m_uExtraDrawCalls = 0u;`
+  - `std::uint64_t m_uExtraTriangles = 0u;`
+  - `float m_fDeltaSeconds = 0.0f;`
+- `editor` `void CollectFrameMetrics(const SMetricsCollectorSources& _rSources, SFrameMetrics& _rOutMetrics) noexcept;`
+- `editor` `class CMetricsPanel`
+  - `static constexpr std::uint32_t kHistorySize = 120u;`
+  - `CMetricsPanel() = default;`
+  - `~CMetricsPanel() = default;`
+  - `void Reset() noexcept;`
+  - `void RecordFrame(const SFrameMetrics& _rMetrics) noexcept;`
+  - `void CollectAndRecord(const SMetricsCollectorSources& _rSources) noexcept;`
+  - `void Draw(const char* _szWindowTitle = "Metrics");`
+  - `[[nodiscard]] const SFrameMetrics& GetLastMetrics() const noexcept;`
+  - `[[nodiscard]] float GetSmoothedFps() const noexcept;`
+  - `[[nodiscard]] float GetSmoothedFrameTimeMs() const noexcept;`
+  - `[[nodiscard]] std::uint32_t GetRecordedFrameCount() const noexcept;`
+  - `[[nodiscard]] float GetCullingReductionPercent() const noexcept;`
+
+## `include/editor/ParticleInspectorPanel.h`
+- `editor` `struct SParticleInspectorConfig`
+  - `float m_fMaxScrubTimeSeconds = psy::kDefaultMaxScrubTimeSeconds;`
+  - `float m_fScrubStepDeltaTime = psy::kDefaultWarmupStepDeltaTime;`
+  - `uint32_t m_uMaxScrubWarmupSteps = psy::kDefaultMaxScrubWarmupSteps;`
+  - `uint32_t m_uDefaultBurstCount = 16u;`
+- `editor` `struct SBlackboardParamDescriptor`
+  - `static constexpr uint32_t kMaxNameLength = 64u;`
+  - `char m_acName[kMaxNameLength];`
+  - `psy::ParamId m_uParamId = psy::kInvalidParamId;`
+  - `psy::EBlackboardValueType m_eType = psy::EBlackboardValueType::Float;`
+- `editor` `struct SParticleDemoPreset`
+  - `std::string m_sLabel;`
+  - `std::string m_sAssetPath;`
+  - `psy::ParticleSystemAssetHandle m_hAsset = psy::ParticleSystemAssetHandle::Invalid();`
+  - `const psy::CParticleSystemAsset* m_pDirectAsset = nullptr;`
+- `editor` `class CParticleInspectorPanel`
+  - `CParticleInspectorPanel() = default;`
+  - `~CParticleInspectorPanel() = default;`
+  - `void SetConfig(const SParticleInspectorConfig& _roConfig) noexcept;`
+  - `[[nodiscard]] const SParticleInspectorConfig& GetConfig() const noexcept;`
+  - `psy::SParticleTickStats ScrubEntity(ecs::CRegistry& _rRegistry, psy::CParticleSystemEcsSystem& _rPsySystem, ecs::Entity _hEntity, float _fTargetTimeSeconds, const psy::IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr) noexcept;`
+  - `void RegisterBlackboardParam(std::string_view _svName, psy::EBlackboardValueType _eType);`
+  - `void DiscoverBlackboardParams(const psy::CParticleSystemAsset& _roAsset);`
+  - `void ClearBlackboardParams() noexcept;`
+  - `[[nodiscard]] const std::vector<SBlackboardParamDescriptor>& GetBlackboardParams() const noexcept;`
+  - `bool SetBlackboardFloat(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, std::string_view _svName, float _fValue);`
+  - `bool SetBlackboardVec3(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, std::string_view _svName, const core::math::Vec3& _rv3Value);`
+  - `bool SetBlackboardVec4(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, std::string_view _svName, const core::math::Vec4& _rv4Value);`
+  - `void AddDemoPreset(SParticleDemoPreset _oPreset);`
+  - `void ClearDemoPresets() noexcept;`
+  - `[[nodiscard]] const std::vector<SParticleDemoPreset>& GetDemoPresets() const noexcept;`
+  - `[[nodiscard]] int32_t GetActiveDemoPresetIndex() const noexcept;`
+  - `bool SwitchToDemoPreset(ecs::CRegistry& _rRegistry, psy::CParticleSystemEcsSystem& _rPsySystem, ecs::Entity _hEntity, uint32_t _uPresetIndex) noexcept;`
+  - `[[nodiscard]] float GetLastScrubTime() const noexcept;`
+  - `void Draw(ecs::CRegistry& _rRegistry, CEditorState& _rEditorState, psy::CParticleSystemEcsSystem& _rPsySystem, psy::CPsyHotReloader* _pHotReloader = nullptr, const psy::IDataProvider* _pDataProvider = nullptr, core::jobs::CJobSystem* _pJobSystem = nullptr, const char* _szWindowTitle = "Particle Inspector");`
+
+## `include/editor/ReflectionInspector.h`
+- `editor::reflection` `[[nodiscard]] void* GetFieldPtr(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField) noexcept;`
+- `editor::reflection` `[[nodiscard]] const void* GetFieldPtr(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField) noexcept;`
+- `editor::reflection` `[[nodiscard]] std::string FormatFieldLabel(const char* _szRawFieldName);`
+- `editor::reflection` `[[nodiscard]] bool IsFieldReadOnly(const ecs::ComponentDescriptor& _rCompDesc, const ecs::FieldDescriptor& _rField) noexcept;`
+- `editor::reflection` `[[nodiscard]] std::string FormatFieldValue(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const ecs::CRegistry* _pRegistry = nullptr);`
+- `editor::reflection` `bool TryReadFieldBool(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, bool& _rbOutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldBool(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, bool _bValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldInt32(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, int32_t& _riOutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldInt32(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, int32_t _iValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldUInt32(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, uint32_t& _ruOutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldUInt32(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, uint32_t _uValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldFloat(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, float& _rfOutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldFloat(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, float _fValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldVec2(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, core::math::Vec2& _rv2OutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldVec2(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const core::math::Vec2& _v2Value) noexcept;`
+- `editor::reflection` `bool TryReadFieldVec3(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, core::math::Vec3& _rv3OutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldVec3(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const core::math::Vec3& _v3Value) noexcept;`
+- `editor::reflection` `bool TryReadFieldVec4(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, core::math::Vec4& _rv4OutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldVec4(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const core::math::Vec4& _v4Value) noexcept;`
+- `editor::reflection` `bool TryReadFieldQuat(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, core::math::Quat& _rqOutValue) noexcept;`
+- `editor::reflection` `bool TryWriteFieldQuat(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const core::math::Quat& _qValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldMat4(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, core::math::Mat4& _rm4OutValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldEntity(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, ecs::Entity& _rhOutValue) noexcept;`
+- `editor::reflection` `bool TryReadFieldString(const void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, std::string& _rsOutValue);`
+- `editor::reflection` `bool TryWriteFieldString(void* _pComponentData, uint32_t _uComponentSize, const ecs::FieldDescriptor& _rField, const char* _szValue);`
+- `editor::reflection` `void OnComponentEdited(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, ecs::ComponentTypeId _uTypeId) noexcept;`
+
+## `include/editor/TransformGizmo.h`
+- `editor` `struct SGizmoViewportRect`
+  - `float m_fX = 0.0f;`
+  - `float m_fY = 0.0f;`
+  - `float m_fWidth = 0.0f;`
+  - `float m_fHeight = 0.0f;`
+- `editor` `class CTransformGizmo`
+  - `CTransformGizmo() noexcept = default;`
+  - `~CTransformGizmo() noexcept = default;`
+  - `void BeginFrame() noexcept;`
+  - `void DrawToolbar(CTransformGizmoState& _rState, bool _bAllowShortcuts = true);`
+  - `bool ManipulateSelectedEntity(ecs::CRegistry& _rRegistry, const CEditorState& _rEditorState, const CTransformGizmoState& _rState, const core::math::Mat4& _m4View, const core::math::Mat4& _m4GizmoProjection, const SGizmoViewportRect& _oViewportRect);`
+  - `[[nodiscard]] bool IsUsing() const noexcept;`
+  - `[[nodiscard]] bool IsOver() const noexcept;`
+
+## `include/editor/TransformGizmoContext.h`
+- `editor` `enum class EGizmoOperation : uint8_t`
+  - `Translate, Rotate, Scale`
+- `editor` `enum class EGizmoSpace : uint8_t`
+  - `Local, World`
+- `editor` `struct SDecomposedTRS`
+  - `core::math::Vec3 m_v3Position = core::math::Vec3::Zero();`
+  - `core::math::Quat m_qRotation = core::math::Quat::Identity();`
+  - `core::math::Vec3 m_v3Scale = core::math::Vec3::One();`
+- `editor` `class CTransformGizmoState`
+  - `CTransformGizmoState() noexcept = default;`
+  - `void SetOperation(EGizmoOperation _eOperation) noexcept;`
+  - `[[nodiscard]] EGizmoOperation GetOperation() const noexcept;`
+  - `void SetSpace(EGizmoSpace _eSpace) noexcept;`
+  - `[[nodiscard]] EGizmoSpace GetSpace() const noexcept;`
+  - `void ToggleSpace() noexcept;`
+  - `[[nodiscard]] EGizmoSpace GetEffectiveSpace() const noexcept;`
+  - `void SetSnapEnabled(bool _bEnabled) noexcept;`
+  - `[[nodiscard]] bool IsSnapEnabled() const noexcept;`
+  - `void SetTranslateSnap(float _fUnits) noexcept;`
+  - `[[nodiscard]] float GetTranslateSnap() const noexcept;`
+  - `void SetRotateSnapDegrees(float _fDegrees) noexcept;`
+  - `[[nodiscard]] float GetRotateSnapDegrees() const noexcept;`
+  - `void SetScaleSnap(float _fStep) noexcept;`
+  - `[[nodiscard]] float GetScaleSnap() const noexcept;`
+  - `void GetSnapValues(float (&_afOutSnap)[3]) const noexcept;`
+- `editor` `[[nodiscard]] bool DecomposeTRS(const core::math::Mat4& _m4Matrix, SDecomposedTRS& _rOutTrs) noexcept;`
+- `editor` `[[nodiscard]] core::math::Mat4 BuildGizmoProjectionMatrix(float _fFovYRadians, float _fAspectRatio, float _fNear, float _fFar) noexcept;`
+- `editor` `[[nodiscard]] bool ComputeEntityWorldMatrix(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, core::math::Mat4& _rOutWorldMatrix) noexcept;`
+- `editor` `[[nodiscard]] bool ApplyManipulatedWorldMatrix(ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, const core::math::Mat4& _m4NewWorldMatrix) noexcept;`
+
+## `include/editor/ViewportPicking.h`
+- `editor` `struct SRay`
+  - `core::math::Vec3 m_v3Origin = core::math::Vec3::Zero();`
+  - `core::math::Vec3 m_v3Direction = core::math::Vec3(0.0f, 0.0f, -1.0f);`
+- `editor` `struct SRaycastHit`
+  - `ecs::Entity m_hEntity = ecs::Entity::Invalid();`
+  - `float m_fDistance = 0.0f;`
+  - `core::math::Vec3 m_v3Point = core::math::Vec3::Zero();`
+  - `bool m_bHit = false;`
+- `editor` `[[nodiscard]] bool IntersectRayAABB(const SRay& _rRay, const core::math::AABB& _rBox, float& _rOutDistance) noexcept;`
+- `editor` `[[nodiscard]] bool BuildViewportRay(float _fMouseX, float _fMouseY, const SGizmoViewportRect& _oViewportRect, const core::math::Mat4& _m4View, const core::math::Mat4& _m4Projection, SRay& _rOutRay) noexcept;`
+- `editor` `[[nodiscard]] bool ComputeEntityWorldAABB(const ecs::CRegistry& _rRegistry, ecs::Entity _hEntity, const core::math::AABB& _rLocalBox, core::math::AABB& _rOutWorldBox) noexcept;`
+- `editor` `[[nodiscard]] SRaycastHit PickEntityByRay(const ecs::CRegistry& _rRegistry, const SRay& _rRay, const assets::CAssetManager* _pAssetManager = nullptr) noexcept;`

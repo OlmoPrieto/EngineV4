@@ -1,0 +1,422 @@
+# API del módulo `core` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/core/containers/EventQueue.h`
+- `core::containers` `template <typename TEvent> class CEventQueue`
+  - `using EventType = TEvent;`
+  - `CEventQueue() noexcept = default;`
+  - `~CEventQueue() = default;`
+  - `CEventQueue(const CEventQueue&) = delete;`
+  - `CEventQueue& operator=(const CEventQueue&) = delete;`
+  - `CEventQueue(CEventQueue&& _oOther) noexcept = default;`
+  - `CEventQueue& operator=(CEventQueue&& _oOther) noexcept = default;`
+  - `void Reserve(uint32_t _uCapacity);`
+  - `void Push(const TEvent& _oEvent);`
+  - `void Push(TEvent&& _oEvent);`
+  - `template <typename... TArgs> TEvent& Emplace(TArgs&&... _oArgs);`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] uint32_t Size() const noexcept;`
+  - `[[nodiscard]] uint32_t Capacity() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] TEvent* Data() noexcept;`
+  - `[[nodiscard]] const TEvent* Data() const noexcept;`
+  - `[[nodiscard]] TEvent& operator[](uint32_t _uIndex) noexcept;`
+  - `[[nodiscard]] const TEvent& operator[](uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] TEvent* begin() noexcept;`
+  - `[[nodiscard]] TEvent* end() noexcept;`
+  - `[[nodiscard]] const TEvent* begin() const noexcept;`
+  - `[[nodiscard]] const TEvent* end() const noexcept;`
+  - `[[nodiscard]] const TEvent* cbegin() const noexcept;`
+  - `// ... (+1 miembros públicos más)`
+
+## `include/core/containers/Handle.h`
+- `core::containers` `inline constexpr uint32_t kHandleIndexBits = 20u;`
+- `core::containers` `inline constexpr uint32_t kHandleGenerationBits = 12u;`
+- `core::containers` `inline constexpr uint32_t kHandleIndexMask = (1u << kHandleIndexBits) - 1u;`
+- `core::containers` `inline constexpr uint32_t kHandleGenerationShift = kHandleIndexBits;`
+- `core::containers` `inline constexpr uint32_t kHandleGenerationMask = (1u << kHandleGenerationBits) - 1u;`
+- `core::containers` `inline constexpr uint32_t kMaxHandleSlots = 1u << kHandleIndexBits;`
+- `core::containers` `inline constexpr uint16_t kInvalidHandleGeneration = 0u;`
+- `core::containers` `inline constexpr uint16_t kMinValidHandleGeneration = 1u;`
+- `core::containers` `inline constexpr uint16_t kMaxHandleGeneration = static_cast<uint16_t>(kHandleGenerationMask);`
+- `core::containers` `inline constexpr uint32_t kInvalidPackedHandle = 0u;`
+- `core::containers` `inline constexpr uint32_t kInvalidSparseIndex = 0xFFFFFFFFu;`
+- `core::containers` `[[nodiscard]] constexpr uint32_t PackHandle(uint32_t _uIndex, uint32_t _uGeneration) noexcept;`
+- `core::containers` `[[nodiscard]] constexpr uint32_t UnpackHandleIndex(uint32_t _uPacked) noexcept;`
+- `core::containers` `[[nodiscard]] constexpr uint32_t UnpackHandleGeneration(uint32_t _uPacked) noexcept;`
+- `core::containers` `[[nodiscard]] constexpr bool IsPackedHandleValid(uint32_t _uPacked) noexcept;`
+- `core::containers` `[[nodiscard]] constexpr uint16_t NextGeneration(uint16_t _uCurrentGeneration) noexcept;`
+- `core::containers` `struct RawHandle`
+  - `uint32_t m_uPacked = kInvalidPackedHandle;`
+  - `constexpr RawHandle() noexcept = default;`
+  - `explicit constexpr RawHandle(uint32_t _uPacked) noexcept;`
+  - `[[nodiscard]] static constexpr RawHandle Invalid() noexcept;`
+  - `[[nodiscard]] static constexpr RawHandle FromParts(uint32_t _uIndex, uint32_t _uGeneration) noexcept;`
+  - `[[nodiscard]] static constexpr RawHandle FromRaw(uint32_t _uPacked) noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Index() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Generation() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Raw() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsValid() const noexcept;`
+  - `[[nodiscard]] explicit constexpr operator bool() const noexcept;`
+  - `[[nodiscard]] constexpr bool operator==(const RawHandle& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator!=(const RawHandle& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator<(const RawHandle& _hRhs) const noexcept;`
+- `core::containers` `template <typename TTag> struct Handle`
+  - `using TagType = TTag;`
+  - `uint32_t m_uPacked = kInvalidPackedHandle;`
+  - `constexpr Handle() noexcept = default;`
+  - `explicit constexpr Handle(uint32_t _uPacked) noexcept;`
+  - `[[nodiscard]] static constexpr Handle Invalid() noexcept;`
+  - `[[nodiscard]] static constexpr Handle FromParts(uint32_t _uIndex, uint32_t _uGeneration) noexcept;`
+  - `[[nodiscard]] static constexpr Handle FromRaw(uint32_t _uPacked) noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Index() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Generation() const noexcept;`
+  - `[[nodiscard]] constexpr uint32_t Raw() const noexcept;`
+  - `[[nodiscard]] constexpr RawHandle ToRawHandle() const noexcept;`
+  - `[[nodiscard]] constexpr bool IsValid() const noexcept;`
+  - `[[nodiscard]] explicit constexpr operator bool() const noexcept;`
+  - `[[nodiscard]] constexpr bool operator==(const Handle& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator!=(const Handle& _hRhs) const noexcept;`
+  - `[[nodiscard]] constexpr bool operator<(const Handle& _hRhs) const noexcept;`
+- `std` `template <> struct hash<core::containers::RawHandle>`
+  - `[[nodiscard]] size_t operator()(const core::containers::RawHandle& _hHandle) const noexcept;`
+- `std` `template <typename TTag> struct hash<core::containers::Handle<TTag>>`
+  - `[[nodiscard]] size_t operator()(const core::containers::Handle<TTag>& _hHandle) const noexcept;`
+
+## `include/core/containers/ResourcePool.h`
+- `core::containers` `template <typename TValue, typename TTag = TValue> class CResourcePool`
+  - `using ValueType = TValue;`
+  - `using TagType = TTag;`
+  - `using HandleType = Handle<TTag>;`
+  - `static constexpr uint32_t kMaxSlots = kMaxHandleSlots;`
+  - `CResourcePool() noexcept = default;`
+  - `~CResourcePool() = default;`
+  - `CResourcePool(const CResourcePool&) = delete;`
+  - `CResourcePool& operator=(const CResourcePool&) = delete;`
+  - `CResourcePool(CResourcePool&& _oOther) noexcept = default;`
+  - `CResourcePool& operator=(CResourcePool&& _oOther) noexcept = default;`
+  - `void Reserve(uint32_t _uCapacity);`
+  - `[[nodiscard]] HandleType Create(const TValue& _oValue);`
+  - `[[nodiscard]] HandleType Create(TValue&& _oValue);`
+  - `template <typename... TArgs> [[nodiscard]] HandleType Emplace(TArgs&&... _oArgs);`
+  - `bool Destroy(HandleType _hHandle) noexcept;`
+  - `void Clear() noexcept;`
+  - `[[nodiscard]] bool IsValid(HandleType _hHandle) const noexcept;`
+  - `[[nodiscard]] TValue* TryGet(HandleType _hHandle) noexcept;`
+  - `[[nodiscard]] const TValue* TryGet(HandleType _hHandle) const noexcept;`
+  - `[[nodiscard]] uint32_t Size() const noexcept;`
+  - `[[nodiscard]] uint32_t Capacity() const noexcept;`
+  - `[[nodiscard]] bool IsEmpty() const noexcept;`
+  - `[[nodiscard]] uint32_t FreeSlotCount() const noexcept;`
+  - `[[nodiscard]] TValue* DenseData() noexcept;`
+  - `// ... (+8 miembros públicos más)`
+
+## `include/core/jobs/JobSystem.h`
+- `core::jobs` `constexpr size_t kCacheLineSize = 64u;`
+- `core::jobs` `using JobFunc = void (*)(void* pData, uint32_t uThreadSlot);`
+- `core::jobs` `using RangeFunc = void (*)(void* pUser, uint32_t uBegin, uint32_t uEnd, uint32_t uThreadSlot);`
+- `core::jobs` `struct alignas(kCacheLineSize) SJobCounter`
+  - `std::atomic<int32_t> m_iPending;`
+  - `bool IsDone() const noexcept;`
+- `core::jobs` `struct SJob`
+  - `JobFunc m_pfnFunc = nullptr;`
+  - `void* m_pData = nullptr;`
+  - `SJobCounter* m_pCounter = nullptr;`
+- `core::jobs` `struct SWorkerMetrics`
+  - `uint32_t m_uWorkerIndex = 0u;`
+  - `uint64_t m_uJobsExecuted = 0u;`
+  - `float m_fBusyTimeMs = 0.0f;`
+  - `float m_fOccupancyPercent = 0.0f;`
+  - `bool m_bCurrentlyBusy = false;`
+- `core::jobs` `struct SJobSystemMetrics`
+  - `uint32_t m_uWorkerCount = 0u;`
+  - `uint32_t m_uActiveWorkerCount = 0u;`
+  - `uint64_t m_uTotalJobsExecuted = 0u;`
+  - `uint64_t m_uMainThreadJobsExecuted = 0u;`
+  - `float m_fSampleWindowMs = 0.0f;`
+  - `float m_fAverageOccupancyPercent = 0.0f;`
+  - `std::vector<SWorkerMetrics> m_vctWorkers;`
+- `core::jobs` `class CJobQueue`
+  - `CJobQueue() = default;`
+  - `CJobQueue(const CJobQueue&) = delete;`
+  - `CJobQueue& operator=(const CJobQueue&) = delete;`
+  - `void Init(uint32_t uCapacity);`
+  - `bool TryPush(const SJob& oJob) noexcept;`
+  - `bool TryPop(SJob& oJob) noexcept;`
+- `core::jobs` `class CJobSystem`
+  - `static constexpr uint32_t kQueueCapacity = 4096u;`
+  - `CJobSystem() = default;`
+  - `~CJobSystem();`
+  - `CJobSystem(const CJobSystem&) = delete;`
+  - `CJobSystem& operator=(const CJobSystem&) = delete;`
+  - `static uint32_t DefaultWorkerCount() noexcept;`
+  - `bool Init(uint32_t uWorkerCount);`
+  - `void Shutdown();`
+  - `bool IsInitialized() const noexcept;`
+  - `bool IsSingleThreaded() const noexcept;`
+  - `uint32_t WorkerCount() const noexcept;`
+  - `uint32_t ThreadSlotCount() const noexcept;`
+  - `void SampleAndResetMetrics(SJobSystemMetrics& _rOutMetrics) noexcept;`
+  - `[[nodiscard]] SJobSystemMetrics SampleAndResetMetrics() noexcept;`
+  - `void Submit(JobFunc pfnFunc, void* pData, SJobCounter* pCounter) noexcept;`
+  - `void Wait(SJobCounter& oCounter) noexcept;`
+  - `void ParallelForRange(uint32_t uCount, uint32_t uBatchSize, RangeFunc pfnRange, void* pUser) noexcept;`
+  - `template <typename TFunc> void ParallelFor(uint32_t uCount, uint32_t uBatchSize, const TFunc& oFunc) noexcept;`
+
+## `include/core/math/AABB.h`
+- `core::math` `struct AABB`
+  - `Vec3 m_v3Min;`
+  - `Vec3 m_v3Max;`
+  - `constexpr AABB();`
+  - `constexpr AABB(const Vec3& _v3Min, const Vec3& _v3Max);`
+  - `[[nodiscard]] static AABB Empty() noexcept;`
+  - `[[nodiscard]] static AABB FromMinMax(const Vec3& _v3Min, const Vec3& _v3Max) noexcept;`
+  - `[[nodiscard]] static AABB FromCenterExtents(const Vec3& _v3Center, const Vec3& _v3HalfExtents) noexcept;`
+  - `[[nodiscard]] Vec3 Center() const noexcept;`
+  - `[[nodiscard]] Vec3 Extents() const noexcept;`
+  - `[[nodiscard]] Vec3 Size() const noexcept;`
+  - `[[nodiscard]] float SurfaceArea() const noexcept;`
+  - `[[nodiscard]] bool IsValid() const noexcept;`
+  - `void Expand(const Vec3& _v3Point) noexcept;`
+  - `void Expand(const AABB& _oOther) noexcept;`
+  - `[[nodiscard]] static AABB Merge(const AABB& _oLhs, const AABB& _oRhs) noexcept;`
+  - `[[nodiscard]] bool Contains(const Vec3& _v3Point) const noexcept;`
+  - `[[nodiscard]] bool Contains(const AABB& _oOther) const noexcept;`
+  - `[[nodiscard]] bool Intersects(const AABB& _oOther) const noexcept;`
+  - `[[nodiscard]] AABB Transform(const Mat4& _m4Transform) const noexcept;`
+  - `[[nodiscard]] bool operator==(const AABB& _oRhs) const noexcept;`
+  - `[[nodiscard]] bool operator!=(const AABB& _oRhs) const noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const AABB& _oLhs, const AABB& _oRhs, float _fEpsilon = kEpsilon) noexcept;`
+
+## `include/core/math/Frustum.h`
+- `core::math` `enum class EFrustumPlane : uint32_t`
+  - `Left, Right, Bottom, Top, Near, Far, Count`
+- `core::math` `struct alignas(16) Frustum`
+  - `Plane m_aoPlanes[6];`
+  - `constexpr Frustum();`
+  - `[[nodiscard]] static Frustum FromViewProj(const Mat4& _m4ViewProj, bool _bNormalizePlanes = true) noexcept;`
+  - `[[nodiscard]] const Plane& GetPlane(EFrustumPlane _ePlane) const noexcept;`
+  - `[[nodiscard]] Plane& GetPlane(EFrustumPlane _ePlane) noexcept;`
+  - `[[nodiscard]] bool ContainsPoint(const Vec3& _v3Point) const noexcept;`
+  - `[[nodiscard]] bool IntersectsSphere(const Vec3& _v3Center, float _fRadius) const noexcept;`
+  - `[[nodiscard]] bool IntersectsAABB(const AABB& _oBox) const noexcept;`
+
+## `include/core/math/Mat4.h`
+- `core::math` `struct alignas(16) Mat4`
+  - `Vec4 m_av4Columns[4];`
+  - `constexpr Mat4();`
+  - `explicit constexpr Mat4(float _fDiagonal);`
+  - `constexpr Mat4(const Vec4& _v4Col0, const Vec4& _v4Col1, const Vec4& _v4Col2, const Vec4& _v4Col3);`
+  - `[[nodiscard]] static constexpr Mat4 Identity() noexcept;`
+  - `[[nodiscard]] static constexpr Mat4 Zero() noexcept;`
+  - `[[nodiscard]] Vec4& operator[](uint32_t _uCol) noexcept;`
+  - `[[nodiscard]] const Vec4& operator[](uint32_t _uCol) const noexcept;`
+  - `[[nodiscard]] Vec4& Column(uint32_t _uCol) noexcept;`
+  - `[[nodiscard]] const Vec4& Column(uint32_t _uCol) const noexcept;`
+  - `[[nodiscard]] Vec4 Row(uint32_t _uRow) const noexcept;`
+  - `[[nodiscard]] float& operator()(uint32_t _uCol, uint32_t _uRow) noexcept;`
+  - `[[nodiscard]] float operator()(uint32_t _uCol, uint32_t _uRow) const noexcept;`
+  - `[[nodiscard]] float& At(uint32_t _uCol, uint32_t _uRow) noexcept;`
+  - `[[nodiscard]] float At(uint32_t _uCol, uint32_t _uRow) const noexcept;`
+  - `[[nodiscard]] float* Data() noexcept;`
+  - `[[nodiscard]] const float* Data() const noexcept;`
+  - `[[nodiscard]] Mat4 operator*(const Mat4& _m4Rhs) const noexcept;`
+  - `[[nodiscard]] Vec4 operator*(const Vec4& _v4Rhs) const noexcept;`
+  - `[[nodiscard]] Vec3 TransformPoint(const Vec3& _v3Point) const noexcept;`
+  - `[[nodiscard]] Vec3 TransformDirection(const Vec3& _v3Direction) const noexcept;`
+  - `[[nodiscard]] Mat4 Transpose() const noexcept;`
+  - `[[nodiscard]] float Determinant() const noexcept;`
+  - `[[nodiscard]] Mat4 Inverse() const noexcept;`
+  - `// ... (+13 miembros públicos más)`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Mat4& _m4Lhs, const Mat4& _m4Rhs, float _fEpsilon = kEpsilon) noexcept;`
+
+## `include/core/math/MathCommon.h`
+- `core::math` `inline constexpr float kPi = 3.14159265358979323846f;`
+- `core::math` `inline constexpr float kTwoPi = 6.28318530717958647692f;`
+- `core::math` `inline constexpr float kHalfPi = 1.57079632679489661923f;`
+- `core::math` `inline constexpr float kInvPi = 0.31830988618379067154f;`
+- `core::math` `inline constexpr float kDegToRad = kPi / 180.0f;`
+- `core::math` `inline constexpr float kRadToDeg = 180.0f / kPi;`
+- `core::math` `inline constexpr float kEpsilon = 1.0e-5f;`
+- `core::math` `inline constexpr float kNormalizeEpsilon = 1.0e-8f;`
+- `core::math` `[[nodiscard]] float Radians(float _fDegrees) noexcept;`
+- `core::math` `[[nodiscard]] float Degrees(float _fRadians) noexcept;`
+- `core::math` `[[nodiscard]] float Min(float _fA, float _fB) noexcept;`
+- `core::math` `[[nodiscard]] float Max(float _fA, float _fB) noexcept;`
+- `core::math` `[[nodiscard]] float Clamp(float _fValue, float _fMin, float _fMax) noexcept;`
+- `core::math` `[[nodiscard]] float Lerp(float _fA, float _fB, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(float _fA, float _fB, float _fEpsilon = kEpsilon) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyZero(float _fValue, float _fEpsilon = kEpsilon) noexcept;`
+
+## `include/core/math/Plane.h`
+- `core::math` `struct alignas(16) Plane`
+  - `Vec3 m_v3Normal;`
+  - `float m_fDistance;`
+  - `constexpr Plane();`
+  - `constexpr Plane(const Vec3& _v3Normal, float _fDistance);`
+  - `constexpr Plane(float _fA, float _fB, float _fC, float _fD);`
+  - `[[nodiscard]] static Plane FromPointNormal(const Vec3& _v3Point, const Vec3& _v3Normal) noexcept;`
+  - `[[nodiscard]] static Plane FromPoints(const Vec3& _v3A, const Vec3& _v3B, const Vec3& _v3C) noexcept;`
+  - `[[nodiscard]] Plane Normalize() const noexcept;`
+  - `[[nodiscard]] float SignedDistance(const Vec3& _v3Point) const noexcept;`
+- `core::math` `[[nodiscard]] Plane Normalize(const Plane& _oPlane) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Plane& _oLhs, const Plane& _oRhs, float _fEpsilon = kEpsilon) noexcept;`
+
+## `include/core/math/Quat.h`
+- `core::math` `struct alignas(16) Quat`
+  - `float m_fX;`
+  - `float m_fY;`
+  - `float m_fZ;`
+  - `float m_fW;`
+  - `constexpr Quat();`
+  - `constexpr Quat(float _fX, float _fY, float _fZ, float _fW);`
+  - `[[nodiscard]] static constexpr Quat Identity() noexcept;`
+  - `[[nodiscard]] static Quat FromAxisAngle(const Vec3& _v3Axis, float _fRadians) noexcept;`
+  - `[[nodiscard]] static Quat FromEulerXYZ(const Vec3& _v3EulerRadians) noexcept;`
+  - `[[nodiscard]] Vec3 ToEulerXYZ() const noexcept;`
+  - `[[nodiscard]] static Quat FromMat4(const Mat4& _m4Rotation) noexcept;`
+  - `[[nodiscard]] Mat4 ToMat4() const noexcept;`
+  - `[[nodiscard]] Quat Conjugate() const noexcept;`
+  - `[[nodiscard]] Quat Inverse() const noexcept;`
+  - `[[nodiscard]] float Length() const noexcept;`
+  - `[[nodiscard]] float LengthSquared() const noexcept;`
+  - `[[nodiscard]] Quat Normalize() const noexcept;`
+  - `[[nodiscard]] Vec3 Rotate(const Vec3& _v3Vector) const noexcept;`
+  - `[[nodiscard]] Quat operator-() const noexcept;`
+  - `[[nodiscard]] Quat operator+(const Quat& _qRhs) const noexcept;`
+  - `[[nodiscard]] Quat operator-(const Quat& _qRhs) const noexcept;`
+  - `[[nodiscard]] Quat operator*(const Quat& _qRhs) const noexcept;`
+  - `[[nodiscard]] Quat operator*(float _fScalar) const noexcept;`
+  - `[[nodiscard]] bool operator==(const Quat& _qRhs) const noexcept;`
+  - `// ... (+1 miembros públicos más)`
+- `core::math` `[[nodiscard]] Quat operator*(float _fScalar, const Quat& _qRhs) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Quat& _qLhs, const Quat& _qRhs, float _fEpsilon = kEpsilon) noexcept;`
+- `core::math` `[[nodiscard]] float Dot(const Quat& _qLhs, const Quat& _qRhs) noexcept;`
+- `core::math` `[[nodiscard]] float Length(const Quat& _qQuat) noexcept;`
+- `core::math` `[[nodiscard]] float LengthSquared(const Quat& _qQuat) noexcept;`
+- `core::math` `[[nodiscard]] Quat Normalize(const Quat& _qQuat) noexcept;`
+- `core::math` `[[nodiscard]] Quat Lerp(const Quat& _qA, const Quat& _qB, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] Quat Nlerp(const Quat& _qA, const Quat& _qB, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] Quat Slerp(const Quat& _qA, const Quat& _qB, float _fT) noexcept;`
+
+## `include/core/math/Vec2.h`
+- `core::math` `struct Vec2`
+  - `float m_fX;`
+  - `float m_fY;`
+  - `constexpr Vec2();`
+  - `explicit constexpr Vec2(float _fScalar);`
+  - `constexpr Vec2(float _fX, float _fY);`
+  - `[[nodiscard]] static constexpr Vec2 Zero() noexcept;`
+  - `[[nodiscard]] static constexpr Vec2 One() noexcept;`
+  - `[[nodiscard]] static constexpr Vec2 UnitX() noexcept;`
+  - `[[nodiscard]] static constexpr Vec2 UnitY() noexcept;`
+  - `[[nodiscard]] float& operator[](uint32_t _uIndex) noexcept;`
+  - `[[nodiscard]] float operator[](uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] float* Data() noexcept;`
+  - `[[nodiscard]] const float* Data() const noexcept;`
+  - `[[nodiscard]] Vec2 operator-() const noexcept;`
+  - `[[nodiscard]] Vec2 operator+(const Vec2& _v2Rhs) const noexcept;`
+  - `[[nodiscard]] Vec2 operator-(const Vec2& _v2Rhs) const noexcept;`
+  - `[[nodiscard]] Vec2 operator*(const Vec2& _v2Rhs) const noexcept;`
+  - `[[nodiscard]] Vec2 operator/(const Vec2& _v2Rhs) const noexcept;`
+  - `[[nodiscard]] Vec2 operator*(float _fScalar) const noexcept;`
+  - `[[nodiscard]] Vec2 operator/(float _fScalar) const noexcept;`
+  - `Vec2& operator+=(const Vec2& _v2Rhs) noexcept;`
+  - `Vec2& operator-=(const Vec2& _v2Rhs) noexcept;`
+  - `Vec2& operator*=(const Vec2& _v2Rhs) noexcept;`
+  - `Vec2& operator/=(const Vec2& _v2Rhs) noexcept;`
+  - `// ... (+7 miembros públicos más)`
+- `core::math` `[[nodiscard]] Vec2 operator*(float _fScalar, const Vec2& _v2Rhs) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Vec2& _v2Lhs, const Vec2& _v2Rhs, float _fEpsilon = kEpsilon) noexcept;`
+- `core::math` `[[nodiscard]] float Dot(const Vec2& _v2Lhs, const Vec2& _v2Rhs) noexcept;`
+- `core::math` `[[nodiscard]] float Length(const Vec2& _v2Vec) noexcept;`
+- `core::math` `[[nodiscard]] float LengthSquared(const Vec2& _v2Vec) noexcept;`
+- `core::math` `[[nodiscard]] Vec2 Normalize(const Vec2& _v2Vec) noexcept;`
+- `core::math` `[[nodiscard]] float Distance(const Vec2& _v2A, const Vec2& _v2B) noexcept;`
+- `core::math` `[[nodiscard]] float DistanceSquared(const Vec2& _v2A, const Vec2& _v2B) noexcept;`
+- `core::math` `[[nodiscard]] Vec2 Lerp(const Vec2& _v2A, const Vec2& _v2B, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] Vec2 Min(const Vec2& _v2A, const Vec2& _v2B) noexcept;`
+- `core::math` `[[nodiscard]] Vec2 Max(const Vec2& _v2A, const Vec2& _v2B) noexcept;`
+- `core::math` `[[nodiscard]] Vec2 Clamp(const Vec2& _v2Value, const Vec2& _v2Min, const Vec2& _v2Max) noexcept;`
+
+## `include/core/math/Vec3.h`
+- `core::math` `struct Vec3`
+  - `float m_fX;`
+  - `float m_fY;`
+  - `float m_fZ;`
+  - `constexpr Vec3();`
+  - `explicit constexpr Vec3(float _fScalar);`
+  - `constexpr Vec3(float _fX, float _fY, float _fZ);`
+  - `constexpr Vec3(const Vec2& _v2XY, float _fZ);`
+  - `[[nodiscard]] static constexpr Vec3 Zero() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 One() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 UnitX() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 UnitY() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 UnitZ() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 Right() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 Up() noexcept;`
+  - `[[nodiscard]] static constexpr Vec3 Forward() noexcept;`
+  - `[[nodiscard]] float& operator[](uint32_t _uIndex) noexcept;`
+  - `[[nodiscard]] float operator[](uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] float* Data() noexcept;`
+  - `[[nodiscard]] const float* Data() const noexcept;`
+  - `[[nodiscard]] Vec3 operator-() const noexcept;`
+  - `[[nodiscard]] Vec3 operator+(const Vec3& _v3Rhs) const noexcept;`
+  - `[[nodiscard]] Vec3 operator-(const Vec3& _v3Rhs) const noexcept;`
+  - `[[nodiscard]] Vec3 operator*(const Vec3& _v3Rhs) const noexcept;`
+  - `[[nodiscard]] Vec3 operator/(const Vec3& _v3Rhs) const noexcept;`
+  - `// ... (+13 miembros públicos más)`
+- `core::math` `[[nodiscard]] Vec3 operator*(float _fScalar, const Vec3& _v3Rhs) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Vec3& _v3Lhs, const Vec3& _v3Rhs, float _fEpsilon = kEpsilon) noexcept;`
+- `core::math` `[[nodiscard]] float Dot(const Vec3& _v3Lhs, const Vec3& _v3Rhs) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Cross(const Vec3& _v3Lhs, const Vec3& _v3Rhs) noexcept;`
+- `core::math` `[[nodiscard]] float Length(const Vec3& _v3Vec) noexcept;`
+- `core::math` `[[nodiscard]] float LengthSquared(const Vec3& _v3Vec) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Normalize(const Vec3& _v3Vec) noexcept;`
+- `core::math` `[[nodiscard]] float Distance(const Vec3& _v3A, const Vec3& _v3B) noexcept;`
+- `core::math` `[[nodiscard]] float DistanceSquared(const Vec3& _v3A, const Vec3& _v3B) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Lerp(const Vec3& _v3A, const Vec3& _v3B, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Min(const Vec3& _v3A, const Vec3& _v3B) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Max(const Vec3& _v3A, const Vec3& _v3B) noexcept;`
+- `core::math` `[[nodiscard]] Vec3 Clamp(const Vec3& _v3Value, const Vec3& _v3Min, const Vec3& _v3Max) noexcept;`
+
+## `include/core/math/Vec4.h`
+- `core::math` `struct alignas(16) Vec4`
+  - `float m_fX;`
+  - `float m_fY;`
+  - `float m_fZ;`
+  - `float m_fW;`
+  - `constexpr Vec4();`
+  - `explicit constexpr Vec4(float _fScalar);`
+  - `constexpr Vec4(float _fX, float _fY, float _fZ, float _fW);`
+  - `constexpr Vec4(const Vec3& _v3XYZ, float _fW);`
+  - `constexpr Vec4(const Vec2& _v2XY, float _fZ, float _fW);`
+  - `[[nodiscard]] static constexpr Vec4 Zero() noexcept;`
+  - `[[nodiscard]] static constexpr Vec4 One() noexcept;`
+  - `[[nodiscard]] static constexpr Vec4 UnitX() noexcept;`
+  - `[[nodiscard]] static constexpr Vec4 UnitY() noexcept;`
+  - `[[nodiscard]] static constexpr Vec4 UnitZ() noexcept;`
+  - `[[nodiscard]] static constexpr Vec4 UnitW() noexcept;`
+  - `[[nodiscard]] Vec3 XYZ() const noexcept;`
+  - `[[nodiscard]] float& operator[](uint32_t _uIndex) noexcept;`
+  - `[[nodiscard]] float operator[](uint32_t _uIndex) const noexcept;`
+  - `[[nodiscard]] float* Data() noexcept;`
+  - `[[nodiscard]] const float* Data() const noexcept;`
+  - `[[nodiscard]] Vec4 operator-() const noexcept;`
+  - `[[nodiscard]] Vec4 operator+(const Vec4& _v4Rhs) const noexcept;`
+  - `[[nodiscard]] Vec4 operator-(const Vec4& _v4Rhs) const noexcept;`
+  - `[[nodiscard]] Vec4 operator*(const Vec4& _v4Rhs) const noexcept;`
+  - `// ... (+14 miembros públicos más)`
+- `core::math` `[[nodiscard]] Vec4 operator*(float _fScalar, const Vec4& _v4Rhs) noexcept;`
+- `core::math` `[[nodiscard]] bool NearlyEqual(const Vec4& _v4Lhs, const Vec4& _v4Rhs, float _fEpsilon = kEpsilon) noexcept;`
+- `core::math` `[[nodiscard]] float Dot(const Vec4& _v4Lhs, const Vec4& _v4Rhs) noexcept;`
+- `core::math` `[[nodiscard]] float Length(const Vec4& _v4Vec) noexcept;`
+- `core::math` `[[nodiscard]] float LengthSquared(const Vec4& _v4Vec) noexcept;`
+- `core::math` `[[nodiscard]] Vec4 Normalize(const Vec4& _v4Vec) noexcept;`
+- `core::math` `[[nodiscard]] float Distance(const Vec4& _v4A, const Vec4& _v4B) noexcept;`
+- `core::math` `[[nodiscard]] float DistanceSquared(const Vec4& _v4A, const Vec4& _v4B) noexcept;`
+- `core::math` `[[nodiscard]] Vec4 Lerp(const Vec4& _v4A, const Vec4& _v4B, float _fT) noexcept;`
+- `core::math` `[[nodiscard]] Vec4 Min(const Vec4& _v4A, const Vec4& _v4B) noexcept;`
+- `core::math` `[[nodiscard]] Vec4 Max(const Vec4& _v4A, const Vec4& _v4B) noexcept;`
+- `core::math` `[[nodiscard]] Vec4 Clamp(const Vec4& _v4Value, const Vec4& _v4Min, const Vec4& _v4Max) noexcept;`

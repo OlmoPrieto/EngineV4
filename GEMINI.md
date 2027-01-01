@@ -137,17 +137,17 @@ Also:
 - Avoid introducing virtual functions unless they provide a clear benefit.
 - Avoid exceptions unless the existing project already relies on them.
 - Do not introduce third-party libraries unless explicitly requested.
-- raylib is already an accepted dependency/API for rendering.
 
 ---
 
 ## 4. Build
 
 When a build is required for verification:
-- Use CMake presets (`cmake --build --preset debug`).
-- Si estás en macOS y `cmake` no aparece en el `PATH`, usa `/Applications/CMake.app/Contents/bin/cmake` (y `ctest` en esa misma carpeta) en lugar de compilar tests manualmente con `clang++`.
-- Do not run `cmake --preset debug` unless `build/debug` does not exist yet.
-- Prefer building only the affected test target (`--target <target>`) during development.
+- Always invoke the silent build/test wrapper instead of raw `cmake --build` / `ctest`:
+  `python scripts/build_and_test.py -p debug --target <Target>`
+- The wrapper resolves `/Applications/CMake.app/Contents/bin/cmake` (and `ctest`) automatically on macOS if `cmake` is not in `PATH`; do not compile tests manually with `clang++`.
+- Do not pass `--configure` (or run `cmake --preset debug`) unless `build/debug` does not exist yet.
+- Prefer building only the affected target (`--target <target>`) during development.
 
 ---
 
@@ -155,16 +155,16 @@ When a build is required for verification:
 
 When asked to implement a feature or make a code change, follow this workflow:
 
-1. Inspect the relevant existing code.
+1. Read `docs/API_INDEX.md` first and open ONLY the 1–2 relevant module files in `docs/api/.md` (alongside the relevantdocs/arch/.md) to inspect existing public APIs before using grep or opening source files.
 2. Check `git status` and inspect the relevant diff before modifying files.
-3. Identify the smallest reasonable set of files that need to be changed.
+3. Identify the smallest reasonable set of files that need to be changed. Do not open `.cpp` files outside the assigned module unless a compiler error or failing test trace points directly to them.
 4. Implement the requested change, reusing existing functionality where appropriate.
-5. Build the project.
-6. Run relevant tests, if available.
-7. Inspect compiler warnings and errors.
-8. Fix errors caused by the changes.
+5. Build and run relevant tests via `scripts/build_and_test.py`.
+6. Inspect compiler warnings and errors from the wrapper output first (read `.agent_logs/*.log` selectively only if the root error was truncated).
+7. Fix errors caused by the changes.
+8. If any public declaration in a `.h`/`.hpp` file was added, modified, or removed, regenerate `docs/API_INDEX.md` (`python scripts/generate_api_index.py`) and `docs/api/`.
 9. Review the resulting Git diff.
-10. Update `docs/PLAN.md` (mark the task `[x]`), update `docs/STATE.md`, and create an atomic commit (`[TASK-ID] Short description`).
+10. Update `docs/PLAN.md` (mark the task `[x]`), update `docs/STATE.md`, include the updated `docs/API_INDEX.md` and `docs/api/` if headers changed, and create an atomic commit (`[TASK-ID] Short description`).
     - When marking a task `[x]` in `docs/PLAN.md`, check if it is the last pending task (`[ ]`) in its phase. If the entire phase is now complete:
       - Append `(Completada)` to the phase heading.
       - Compress each task in that phase to a single summary line (keep the task ID and a brief summary; remove detailed descriptions, *DoD* clauses, and sub-bullets, collapsing subtasks like `F2-03a/b/c` into `F2-03 (a/b/c)`).
@@ -173,27 +173,23 @@ When asked to implement a feature or make a code change, follow this workflow:
 
 Do not modify unrelated files simply because improvements are possible.
 
-Do not explore the entire repository unnecessarily. Start with the files and systems relevant to the task. If broader investigation is required, expand the scope progressively.
+Do not explore the entire repository unnecessarily. Start with `docs/API_INDEX.md`, the relevant `docs/api/<module>.md`, and the files strictly relevant to the task. If broader investigation is required, expand the scope progressively.
 
 ---
 
 ## 6. Verification
 
-Verify changes whenever practical.
+Verify changes whenever practical using `scripts/build_and_test.py` (do NOT invoke `cmake --build` or `ctest` directly):
 
-At minimum, when applicable:
-
-- Build using `cmake --build --preset debug` (with `--target <target>` during `cpp_dev`).
-- Run tests efficiently to save time and tokens:
-  - During implementation (`cpp_dev`), run ONLY the tests relevant to the current task:
-    `cmake --build --preset debug --target <TestTarget> && ctest --preset debug -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
-  - Run `debug-asan` ONLY if the task has `[asan]` in `docs/PLAN.md` (or touches manual memory/concurrency), and ONLY for the affected target:
-    `cmake --build --preset debug-asan --target <TestTarget> && ctest --preset debug-asan -R "<TaskOrModulePattern>" -Q --output-on-failure --no-tests=error`
-  - During final verification (`qa_agent`), run the full `debug` suite in quiet mode:
-    `cmake --build --preset debug && ctest --preset debug -Q --output-on-failure`
-- Inspect compiler warnings and errors.
-- Fix errors caused by the changes.
-- Inspect the Git diff.
+- During implementation (`cpp_dev`), build and run ONLY the target and tests relevant to the current task:
+  `python scripts/build_and_test.py -p debug --target <TestTarget> -t "<TaskOrModulePattern>"`
+- If the task has `[asan]` in `docs/PLAN.md` (or touches manual memory/concurrency), run `debug-asan` ONLY for the affected target and pattern:
+  `python scripts/build_and_test.py -p debug --with-asan --target <TestTarget> -t "<TaskOrModulePattern>"`
+- During final verification (`qa_agent`), run the full `debug` suite:
+  `python scripts/build_and_test.py -p debug --all-tests`
+  (add `--with-asan` on `--all-tests` only at phase-closing milestones; for mid-phase `[asan]` tasks, keep `debug-asan` scoped to `--target <TestTarget> -t "<TaskOrModulePattern>"`).
+- Diagnose failures from the wrapper's stdout summary first; inspect `.agent_logs/build_<preset>.log` or `.agent_logs/test_<preset>.log` in partial line ranges only if details were truncated.
+- Fix errors caused by the changes and inspect the Git diff.
 
 If verification cannot be performed, explicitly state why.
 
@@ -224,6 +220,7 @@ When a task is complete, provide a concise summary containing:
 ## 8. Context management
 
 - Keep tasks focused.
+- Treat `docs/API_INDEX.md` (+ `docs/api/`) and `docs/ARCHITECTURE.md` as the primary lookup entry points instead of scanning the codebase.
 - When the current conversation becomes large or the context window is significantly consumed, prefer starting a new session rather than continuing indefinitely.
 - Treat the repository and its documentation as the source of truth, not the conversation history.
 
@@ -247,5 +244,8 @@ When a task is complete, provide a concise summary containing:
 - For trivial or single-line changes, resolve them directly in the main session without spawning subagents.
 - Always prioritize token quota efficiency: avoid launching redundant subagents or passing excessive context.
 - If the exact model specified in the `.md` file fails or is unavailable, fall back to `inherit` and notify the user.
-- When invoking `qa_agent.md`, pass the task ID, the exact `--target` / `-R` filter (only if `[asan]` applies), and the list of files to commit. Never instruct `qa_agent` to run sanitizers on unrelated legacy tests.
+- When invoking `qa_agent.md`, pass the task ID, the exact `--target` / `-t` filter (only if `[asan]` applies), and the list of files to commit. Never instruct `qa_agent` to run sanitizers on unrelated legacy tests.
 - Modular architecture docs: `docs/ARCHITECTURE.md` is a lightweight index only; never append full module specs to it. Read `docs/ARCHITECTURE.md` first and open ONLY the 1–2 files in `docs/arch/` strictly relevant to the current task. Write new architectural decisions into the matching `docs/arch/<phase>.md` (and add a 1-line row to `docs/ARCHITECTURE.md` only when creating a new phase file).
+- Phase-level batch architecture: when starting a new phase, prefer a single upfront architecture pass (`architect_deep.md` / `architect.md`) to lock all `.h` contracts and `docs/arch/<phase>.md` for the phase before launching parallel implementation subtasks.
+- Parallel `git worktree` isolation: when running multiple subtasks concurrently in separate worktrees, each agent may only create/edit files inside its assigned module directory. Shared files (`CMakeLists.txt` root, central system/asset registries, `docs/PLAN.md`, `docs/STATE.md`, `docs/API_INDEX.md`, and `docs/api/`) are updated only on the integration branch when merging the wave.
+- Quota-aware routing: reserve high-tier models strictly for `[arch: deep]` / `[arch: std]`, RHI/GPU barriers, and memory/concurrency debugging; keep mechanical `[direct]` work (headless test boilerplate, flat struct serializers, repetitive bindings) on fast/lower-cost models.

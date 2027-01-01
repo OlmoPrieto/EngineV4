@@ -1,0 +1,73 @@
+# API del módulo `ui` (Auto-generado)
+
+> **NO editar a mano.** Regenerar con `python scripts/generate_api_index.py`.
+
+## `include/ui/UI.h`
+- `enum class EUIElementState : uint8`
+  - `NORMAL, HOVERED, PRESSED, DISABLED`
+- `struct SUIStateColors`
+  - `Color m_cFill;`
+  - `Color m_cBorder;`
+  - `Color m_cText = WHITE;`
+- `struct SUIButtonConfig`
+  - `SUIStateColors m_oNormal;`
+  - `SUIStateColors m_oHovered;`
+  - `SUIStateColors m_oPressed;`
+  - `SUIStateColors m_oDisabled;`
+  - `CVector2D m_v2Size = CVector2D(140.0f, 36.0f);`
+  - `CVector2D m_v2TextPadding = CVector2D(10.0f, 8.0f);`
+  - `float m_fBorderWidth = 2.0f;`
+  - `float m_fCornerRadius = 0.18f;`
+  - `int32 m_iFontSize = 20;`
+  - `bool m_bEnabled = true;`
+- `struct SUICheckboxConfig`
+  - `SUIStateColors m_oNormal;`
+  - `SUIStateColors m_oHovered;`
+  - `SUIStateColors m_oPressed;`
+  - `SUIStateColors m_oDisabled;`
+  - `Color m_cMark;`
+  - `CVector2D m_v2BoxSize = CVector2D(22.0f, 22.0f);`
+  - `float m_fTextSpacing = 8.0f;`
+  - `float m_fBorderWidth = 2.0f;`
+  - `float m_fCornerRadius = 0.16f;`
+  - `float m_fTextVerticalOffset = 2.0f;`
+  - `int32 m_iFontSize = 20;`
+  - `bool m_bEnabled = true;`
+- `struct SUIInputTextConfig`
+  - `SUIStateColors m_oNormal;`
+  - `SUIStateColors m_oHovered;`
+  - `SUIStateColors m_oPressed;`
+  - `SUIStateColors m_oDisabled;`
+  - `CVector2D m_v2Size = CVector2D(240.0f, 36.0f);`
+  - `CVector2D m_v2TextPadding = CVector2D(8.0f, 6.0f);`
+  - `float m_fBorderWidth = 1.0f;`
+  - `float m_fCornerRadius = 0.12f;`
+  - `int32 m_iFontSize = 20;`
+  - `bool m_bEnabled = true;`
+- `class CButton`
+  - `CButton(const char* _pText = "", const CVector2D& _v2Position = CVector2D::v2ZERO);`
+  - `CButton(const char* _pText, const CVector2D& _v2Position, const SUIButtonConfig& _oConfig);`
+  - `explicit operator bool() const;`
+  - `bool WasPressed() const;`
+  - `EUIElementState GetState() const;`
+  - `static CVector2D CalculateSize(const char* _pText);`
+  - `static CVector2D CalculateSize(const char* _pText, const SUIButtonConfig& _oConfig);`
+  - `static void SetDefaultConfig(const SUIButtonConfig& _oConfig);`
+  - `static const SUIButtonConfig& GetDefaultConfig();`
+- `class CCheckbox`
+  - `CCheckbox(const char* _pText, bool* _pbValue, const CVector2D& _v2Position = CVector2D::v2ZERO, bool _bOnlyBox = true);`
+  - `CCheckbox(const char* _pText, bool* _pbValue, const CVector2D& _v2Position, const SUICheckboxConfig& _oConfig, bool _bOnlyBox = true);`
+  - `explicit operator bool() const;`
+  - `bool WasChanged() const;`
+  - `EUIElementState GetState() const;`
+  - `static void SetDefaultConfig(const SUICheckboxConfig& _oConfig);`
+  - `static const SUICheckboxConfig& GetDefaultConfig();`
+- `class CInputText`
+  - `CInputText(std::string* _pText, const CVector2D& _v2Position = CVector2D::v2ZERO);`
+  - `CInputText(std::string* _pText, const CVector2D& _v2Position, const SUIInputTextConfig& _oConfig);`
+  - `explicit operator bool() const;`
+  - `bool WasChanged() const;`
+  - `bool HasFocus() const;`
+  - `EUIElementState GetState() const;`
+  - `static void SetDefaultConfig(const SUIInputTextConfig& _oConfig);`
+  - `static const SUIInputTextConfig& GetDefaultConfig();`
