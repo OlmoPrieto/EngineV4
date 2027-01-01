@@ -194,6 +194,9 @@ add_library(engine_core STATIC
   src/editor/ReflectionInspector.cpp
   src/editor/TransformGizmoContext.cpp
   src/editor/ViewportPicking.cpp
+  src/game/GameManifest.cpp
+  src/game/GameStateMachine.cpp
+  src/game/IGameApp.cpp
   src/input/InputSystem.cpp
   src/input/UserSettingsStorage.cpp
   src/audio/AudioEcsSystem.cpp
@@ -477,6 +480,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_prefabs_and_pie  F7_03_PrefabsAndPie_tests    tests/scene/test_prefabs_and_pie.cpp)
   # In-Game UI Render, Font & Layout tests (F7-04a)
   engine_add_test(test_ui_render        F7_04a_UiRender_tests        tests/ui/test_ui_render.cpp)
+  # GameApp, game.json & StateMachine tests (F7-05a)
+  engine_add_test(test_game_app         F7_05a_GameApp_tests         tests/game/test_game_app.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
