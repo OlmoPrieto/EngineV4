@@ -86,7 +86,20 @@
 
 - (BOOL)acceptsFirstResponder
 {
-  return YES;
+  // Keep ImGui_ImplOSX's KeyEventResponder subview as firstResponder when present so
+  // keyDown -> interpretKeyEvents -> insertText continues feeding UTF-8 text to ImGui.
+  return self.subviews.count == 0;
+}
+
+- (void)keyDown:(NSEvent *)pEvent
+{
+  NSView *pSubview = self.subviews.firstObject;
+  if (pSubview)
+  {
+    [pSubview keyDown:pEvent];
+    return;
+  }
+  (void)pEvent;
 }
 
 - (BOOL)isOpaque
@@ -3656,10 +3669,18 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       void HandleCocoaEvent(NSEvent *pEvent)
       {
+#if ENGINEV4_ENABLE_IMGUI
+        const bool bImGuiWantsTextInput =
+            m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput;
+#else
+        constexpr bool bImGuiWantsTextInput = false;
+#endif
         switch (pEvent.type)
         {
         case NSEventTypeKeyDown:
         {
+          if (bImGuiWantsTextInput)
+            break;
           const Key eKey = TranslateMacKey(pEvent.keyCode);
           if (eKey != Key::Count)
             m_abKeyDown[(size_t)eKey] = true;

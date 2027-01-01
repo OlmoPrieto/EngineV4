@@ -224,7 +224,12 @@ namespace render
           {
             auto *self = static_cast<CVulkanDevice *>(glfwGetWindowUserPointer(window));
             if (self && codepoint)
+            {
+              if (self->m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr &&
+                  ImGui::GetIO().WantTextInput)
+                return;
               self->m_charQueue.push_back((int)codepoint);
+            }
           });
 #elif defined(__ANDROID__)
           m_pAndroidApp = GetAndroidApp();
@@ -645,8 +650,15 @@ namespace render
           m_mousePrevious[i] = m_mouseDown[i];
 #ifdef _WIN32
         glfwPollEvents();
+        const bool bImGuiWantsTextInput =
+            m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput;
         for (size_t i = 0; i < m_keyDown.size(); ++i)
         {
+          if (bImGuiWantsTextInput)
+          {
+            m_keyDown[i] = false;
+            continue;
+          }
           int glfwKey = GLFW_KEY_UNKNOWN;
           switch ((Key)i)
           {
