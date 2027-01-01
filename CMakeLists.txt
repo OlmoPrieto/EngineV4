@@ -211,6 +211,7 @@ add_library(engine_core STATIC
   src/assets/BinaryContainer.cpp
   src/assets/BinaryStream.cpp
   src/assets/codecs/GeometryAnimCodecs.cpp
+  src/assets/codecs/SceneMaterialPsyCodecs.cpp
   src/assets/FbxAnimationImporter.cpp
   src/assets/FbxMeshImporter.cpp
   src/assets/GltfAnimationImporter.cpp
@@ -490,6 +491,7 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_assets           assets_tests                 tests/assets/test_assets.cpp)
   engine_add_test(test_binary_container F8_01a_BinaryContainer_tests tests/assets/test_binary_container.cpp)
   engine_add_test(test_codecs_geo       F8_01b_Geo_tests             tests/assets/test_codecs_geo.cpp)
+  engine_add_test(test_codecs_scene     F8_01b_Scene_tests           tests/assets/test_codecs_scene.cpp)
   engine_add_test(test_mesh_asset       mesh_asset_tests             tests/assets/test_mesh_asset.cpp)
   engine_add_test(test_mesh_importers   mesh_importers_tests         tests/assets/test_mesh_importers.cpp)
   engine_add_test(test_material_asset   material_asset_tests         tests/assets/test_material_asset.cpp)
