@@ -195,6 +195,9 @@ add_library(engine_core STATIC
   src/editor/ViewportPicking.cpp
   src/input/InputSystem.cpp
   src/input/UserSettingsStorage.cpp
+  src/audio/AudioEcsSystem.cpp
+  src/audio/AudioTypes.cpp
+  src/audio/MiniaudioBackend.cpp
   src/audio/NullAudioBackend.cpp
   src/assets/AnimationClip.cpp
   src/assets/AssetManager.cpp
@@ -257,6 +260,20 @@ target_include_directories(engine_core
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+target_include_directories(engine_core
+  SYSTEM PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio
+)
+
+if(APPLE)
+  target_link_libraries(engine_core PRIVATE
+    "-framework CoreAudio"
+    "-framework AudioToolbox"
+    "-framework CoreFoundation"
+  )
+elseif(UNIX)
+  target_link_libraries(engine_core PRIVATE pthread m dl)
+endif()
 
 target_link_libraries(engine_core
   PRIVATE
@@ -449,6 +466,8 @@ if(ENGINE_BUILD_TESTS)
 
   # Input & User Settings tests
   engine_add_test(test_input_system     F7_01_InputSystem_tests      tests/input/test_input_system.cpp)
+  # Audio tests (F7-02a & F7-02b)
+  engine_add_test(test_audio            F7_02_Audio_tests            tests/audio/test_audio.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
