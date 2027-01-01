@@ -650,11 +650,15 @@ namespace render
           m_mousePrevious[i] = m_mouseDown[i];
 #ifdef _WIN32
         glfwPollEvents();
-        const bool bImGuiWantsTextInput =
-            m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput;
+        bool bImGuiBlocksKeyboard = false;
+        if (m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr)
+        {
+          const ImGuiIO &rIo = ImGui::GetIO();
+          bImGuiBlocksKeyboard = rIo.WantCaptureKeyboard || rIo.WantTextInput;
+        }
         for (size_t i = 0; i < m_keyDown.size(); ++i)
         {
-          if (bImGuiWantsTextInput)
+          if (bImGuiBlocksKeyboard)
           {
             m_keyDown[i] = false;
             continue;

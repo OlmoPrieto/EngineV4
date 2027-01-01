@@ -138,7 +138,12 @@ public:
   void PushEvents(const SInputEvent* _pEvents, uint32_t _uCount) noexcept;
 
   // Optional bridge polling basic desktop/mobile state from render::IRenderDevice.
-  void PollFromRenderDevice(const render::IRenderDevice& _roDevice) noexcept;
+  // When _bAllowMouse / _bAllowKeyboard is false, new presses and cursor moves are suppressed
+  // while release edges are still forwarded so physical states never get stuck.
+  void PollFromRenderDevice(
+      const render::IRenderDevice& _roDevice,
+      bool _bAllowMouse = true,
+      bool _bAllowKeyboard = true) noexcept;
 
   // Per-frame virtual action injection (F7-04b HUD virtual joysticks & touch buttons -> F7-01a).
   // Samples are valid ONLY for the upcoming Update() tick and auto-expire unless re-injected next frame.

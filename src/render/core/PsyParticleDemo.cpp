@@ -521,7 +521,8 @@ namespace render
 
   void CPsyParticleDemo::HandleImGuiControls()
   {
-    if (ImGui::GetIO().WantTextInput)
+    const ImGuiIO &rIo = ImGui::GetIO();
+    if (rIo.WantCaptureKeyboard || rIo.WantTextInput)
       return;
 
     if (ImGui::IsKeyPressed(ImGuiKey_1, false))

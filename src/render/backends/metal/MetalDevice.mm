@@ -3670,16 +3670,20 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       void HandleCocoaEvent(NSEvent *pEvent)
       {
 #if ENGINEV4_ENABLE_IMGUI
-        const bool bImGuiWantsTextInput =
-            m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput;
+        bool bImGuiBlocksKeyboard = false;
+        if (m_bImGuiInitialized && ImGui::GetCurrentContext() != nullptr)
+        {
+          const ImGuiIO &rIo = ImGui::GetIO();
+          bImGuiBlocksKeyboard = rIo.WantCaptureKeyboard || rIo.WantTextInput;
+        }
 #else
-        constexpr bool bImGuiWantsTextInput = false;
+        constexpr bool bImGuiBlocksKeyboard = false;
 #endif
         switch (pEvent.type)
         {
         case NSEventTypeKeyDown:
         {
-          if (bImGuiWantsTextInput)
+          if (bImGuiBlocksKeyboard)
             break;
           const Key eKey = TranslateMacKey(pEvent.keyCode);
           if (eKey != Key::Count)
@@ -3714,8 +3718,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         {
           const NSEventModifierFlags uMods = pEvent.modifierFlags;
           const bool bCtrlDown = (uMods & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) != 0;
-          m_abKeyDown[(size_t)Key::LeftControl] = bCtrlDown;
-          m_abKeyDown[(size_t)Key::RightControl] = bCtrlDown;
+          if (!bCtrlDown || !bImGuiBlocksKeyboard)
+          {
+            m_abKeyDown[(size_t)Key::LeftControl] = bCtrlDown;
+            m_abKeyDown[(size_t)Key::RightControl] = bCtrlDown;
+          }
           break;
         }
         case NSEventTypeLeftMouseDown:

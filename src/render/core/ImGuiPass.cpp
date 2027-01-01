@@ -187,7 +187,8 @@ namespace render
     if (!m_bInitialized || !m_pContext)
       return false;
     ImGui::SetCurrentContext(m_pContext);
-    return ImGui::GetIO().WantCaptureKeyboard;
+    const ImGuiIO &rIo = ImGui::GetIO();
+    return rIo.WantCaptureKeyboard || rIo.WantTextInput;
   }
 
   void CImGuiPass::RenderCurrentFrame(IRenderDevice &oDevice)

@@ -913,10 +913,14 @@ void CInputSystem::PushEvents(const SInputEvent* _pEvents, uint32_t _uCount) noe
   }
 }
 
-void CInputSystem::PollFromRenderDevice(const render::IRenderDevice& _roDevice) noexcept
+void CInputSystem::PollFromRenderDevice(
+    const render::IRenderDevice& _roDevice,
+    bool _bAllowMouse,
+    bool _bAllowKeyboard) noexcept
 {
   const render::Vec2 v2MousePos = _roDevice.GetMousePosition();
-  if (!m_bHasMousePosition || v2MousePos.x != m_v2MousePosition.m_fX || v2MousePos.y != m_v2MousePosition.m_fY)
+  if (_bAllowMouse &&
+      (!m_bHasMousePosition || v2MousePos.x != m_v2MousePosition.m_fX || v2MousePos.y != m_v2MousePosition.m_fY))
   {
     PushEvent(SInputEvent::MakeMouseMove(v2MousePos.x, v2MousePos.y));
   }
@@ -934,7 +938,7 @@ void CInputSystem::PollFromRenderDevice(const render::IRenderDevice& _roDevice) 
   {
     const bool bDown = _roDevice.IsMouseButtonDown(kRenderMouseButtons[uIdx]);
     const bool bCurrent = m_abMouseDown[static_cast<size_t>(kEngineMouseButtons[uIdx])];
-    if (bDown != bCurrent)
+    if (_bAllowMouse ? (bDown != bCurrent) : (!bDown && bCurrent))
     {
       PushEvent(SInputEvent::MakeMouseButton(kEngineMouseButtons[uIdx], bDown, v2MousePos.x, v2MousePos.y));
     }
@@ -950,7 +954,7 @@ void CInputSystem::PollFromRenderDevice(const render::IRenderDevice& _roDevice) 
     }
     const bool bDown = _roDevice.IsKeyDown(eRenderKey);
     const bool bCurrent = m_abKeysDown[static_cast<size_t>(eEngineKey)];
-    if (bDown != bCurrent)
+    if (_bAllowKeyboard ? (bDown != bCurrent) : (!bDown && bCurrent))
     {
       PushEvent(SInputEvent::MakeKey(eEngineKey, bDown));
     }
@@ -965,13 +969,17 @@ void CInputSystem::PollFromRenderDevice(const render::IRenderDevice& _roDevice) 
       continue;
     }
     ETouchPhase ePhase = ETouchPhase::Stationary;
-    if (oTouch.pressed)
-    {
-      ePhase = ETouchPhase::Began;
-    }
-    else if (oTouch.released)
+    if (oTouch.released)
     {
       ePhase = ETouchPhase::Ended;
+    }
+    else if (!_bAllowMouse)
+    {
+      continue;
+    }
+    else if (oTouch.pressed)
+    {
+      ePhase = ETouchPhase::Began;
     }
     else if (oTouch.active)
     {
