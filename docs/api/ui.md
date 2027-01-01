@@ -286,6 +286,7 @@
 - `ui` `struct SUiRenderPassConfig`
   - `uint32_t m_uMaxQuadsPerFrame = 16384u;`
   - `uint32_t m_uMaxCanvasesPerFrame = 32u;`
+  - `const assets::CAssetManager* m_pAssetManager = nullptr;`
 - `ui` `struct SUiRenderStats`
   - `uint32_t m_uScreenSpaceCanvasCount = 0u;`
   - `uint32_t m_uWorldSpaceCanvasCount = 0u;`

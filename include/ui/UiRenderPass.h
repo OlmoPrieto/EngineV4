@@ -18,11 +18,12 @@ class CAssetManager;
 namespace ui
 {
 
-// Initialization budgets for CUiRenderPass (F7-04a).
+// Initialization budgets and optional asset resolver for CUiRenderPass (F7-04a).
 struct SUiRenderPassConfig
 {
   uint32_t m_uMaxQuadsPerFrame = 16384u;
   uint32_t m_uMaxCanvasesPerFrame = 32u;
+  const assets::CAssetManager* m_pAssetManager = nullptr;
 };
 
 // Flat POD per-frame telemetry captured by CUiRenderPass (zero heap allocations).

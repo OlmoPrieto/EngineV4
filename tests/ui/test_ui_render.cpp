@@ -10,6 +10,8 @@
 #include "ui/UiFontAsset.h"
 #include "ui/UiLayout.h"
 #include "ui/UiRenderPass.h"
+
+#include "assets/AssetManager.h"
 #include "ui/UiTypes.h"
 
 #include <cmath>
@@ -683,12 +685,53 @@ TEST_CASE("F7-04a: CUiRenderPass pre-warms 4 Vertex-Pulling PSOs and executes Sc
   REQUIRE(roStats.m_uRingBytesUploaded == 6u * sizeof(ui::SGpuUiQuad));
   REQUIRE(roStats.m_uDroppedQuadCount == 0u);
 
-  // Verify Metal backend loads ui_quad.metal
+  // Verify Metal backend loads unified logical path ui_quad.metal
   oUiPass.Shutdown(oDevice);
   oDevice.m_vctLoadedShaders.clear();
   REQUIRE(oUiPass.Initialize(oDevice, render::Backend::Metal, oConfig, &sError));
   REQUIRE(oDevice.m_vctLoadedShaders.size() == 1u);
-  REQUIRE(oDevice.m_vctLoadedShaders[0].first == "assets/shaders/ui_quad.metal");
+  REQUIRE(oDevice.m_vctLoadedShaders[0].first == "shaders/ui_quad.metal");
+  REQUIRE(oDevice.m_vctLoadedShaders[0].second == "shaders/ui_quad.metal");
+
+  // Verify CAssetManager multi-root resolution when m_pAssetManager is provided
+  const std::filesystem::path oTempRoot =
+      std::filesystem::temp_directory_path() / "enginev4_ui_shader_resolve_test";
+  std::error_code oEc;
+  std::filesystem::remove_all(oTempRoot, oEc);
+  const std::filesystem::path oGameRoot = oTempRoot / "game_assets";
+  const std::filesystem::path oEngineRoot = oTempRoot / "engine_assets";
+  std::filesystem::create_directories(oGameRoot / "shaders", oEc);
+  std::filesystem::create_directories(oEngineRoot / "shaders", oEc);
+  {
+    std::ofstream oMetalFile(oEngineRoot / "shaders" / "ui_quad.metal");
+    oMetalFile << "// metal";
+    std::ofstream oVertFile(oGameRoot / "shaders" / "ui_quad.vert.spv");
+    oVertFile << "spv";
+    std::ofstream oFragFile(oEngineRoot / "shaders" / "ui_quad.frag.spv");
+    oFragFile << "spv";
+  }
+
+  assets::CAssetManager oAssets;
+  oAssets.AddSearchRoot(oGameRoot.string());
+  oAssets.AddSearchRoot(oEngineRoot.string());
+
+  ui::SUiRenderPassConfig oResolvedConfig = oConfig;
+  oResolvedConfig.m_pAssetManager = &oAssets;
+
+  oUiPass.Shutdown(oDevice);
+  oDevice.m_vctLoadedShaders.clear();
+  REQUIRE(oUiPass.Initialize(oDevice, render::Backend::Metal, oResolvedConfig, &sError));
+  REQUIRE(oDevice.m_vctLoadedShaders.size() == 1u);
+  REQUIRE(oDevice.m_vctLoadedShaders[0].first == (oEngineRoot / "shaders" / "ui_quad.metal").generic_string());
+
+  oUiPass.Shutdown(oDevice);
+  oDevice.m_vctLoadedShaders.clear();
+  REQUIRE(oUiPass.Initialize(oDevice, render::Backend::Vulkan, oResolvedConfig, &sError));
+  REQUIRE(oDevice.m_vctLoadedShaders.size() == 1u);
+  REQUIRE(oDevice.m_vctLoadedShaders[0].first == (oGameRoot / "shaders" / "ui_quad.vert.spv").generic_string());
+  REQUIRE(oDevice.m_vctLoadedShaders[0].second == (oEngineRoot / "shaders" / "ui_quad.frag.spv").generic_string());
+
+  std::filesystem::remove_all(oTempRoot, oEc);
 
   oUiPass.Shutdown(oDevice);
   oDevice.Shutdown();

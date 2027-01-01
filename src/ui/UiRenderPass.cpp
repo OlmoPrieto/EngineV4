@@ -1,5 +1,7 @@
 #include "ui/UiRenderPass.h"
 
+#include "assets/AssetManager.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -16,6 +18,26 @@ void SetError(std::string* _pOutError, std::string_view _svMessage)
   {
     _pOutError->assign(_svMessage.data(), _svMessage.size());
   }
+}
+
+// Resolves a unified logical UI shader path (e.g. "shaders/ui_quad.metal" or
+// "shaders/ui_quad.vert.spv") through CAssetManager (multi-root F7-05c).
+// Phase 8 entry point: replace/extend this lookup with CVirtualFileSystem / .shdb
+// shader bundle resolution before falling back to raw logical paths in isolated tests.
+[[nodiscard]] std::string ResolveUiShaderPath(
+    const assets::CAssetManager* _pAssetManager,
+    std::string_view _svLogicalPath)
+{
+  if (_pAssetManager != nullptr)
+  {
+    const std::string sResolved = _pAssetManager->ResolvePath(_svLogicalPath);
+    if (!sResolved.empty())
+    {
+      return sResolved;
+    }
+  }
+
+  return std::string(_svLogicalPath);
 }
 
 [[nodiscard]] render::PipelineDesc3D MakeUiPipelineDesc(
@@ -79,14 +101,18 @@ bool CUiRenderPass::Initialize(
 
   m_oConfig.m_uMaxQuadsPerFrame = std::max(1u, _roConfig.m_uMaxQuadsPerFrame);
   m_oConfig.m_uMaxCanvasesPerFrame = std::max(1u, _roConfig.m_uMaxCanvasesPerFrame);
+  m_oConfig.m_pAssetManager = _roConfig.m_pAssetManager;
 
   if (_eBackend == render::Backend::Metal)
   {
-    m_oUiShader = _roDevice.LoadShader("assets/shaders/ui_quad.metal", "assets/shaders/ui_quad.metal");
+    const std::string sMetalPath = ResolveUiShaderPath(m_oConfig.m_pAssetManager, "shaders/ui_quad.metal");
+    m_oUiShader = _roDevice.LoadShader(sMetalPath, sMetalPath);
   }
   else
   {
-    m_oUiShader = _roDevice.LoadShader("shaders/ui_quad.vert.spv", "shaders/ui_quad.frag.spv");
+    const std::string sVertPath = ResolveUiShaderPath(m_oConfig.m_pAssetManager, "shaders/ui_quad.vert.spv");
+    const std::string sFragPath = ResolveUiShaderPath(m_oConfig.m_pAssetManager, "shaders/ui_quad.frag.spv");
+    m_oUiShader = _roDevice.LoadShader(sVertPath, sFragPath);
   }
 
   if (!m_oUiShader)
