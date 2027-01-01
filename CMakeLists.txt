@@ -256,6 +256,8 @@ add_library(engine_core STATIC
   src/scene/SceneComponents.cpp
   src/scene/SceneSerializer.cpp
   src/scene/Transform.cpp
+  src/ui/UiFontAsset.cpp
+  src/ui/UiLayout.cpp
 )
 
 target_include_directories(engine_core
@@ -425,6 +427,7 @@ if(ENGINE_BUILD_TESTS)
     src/render/core/Viewport.cpp
     src/render/core/ImGuiPass.cpp
     src/render/backends/headless/HeadlessDevice.cpp
+    src/ui/UiRenderPass.cpp
   )
   target_link_libraries(engine_headless_render PUBLIC
     engine_core
@@ -472,6 +475,8 @@ if(ENGINE_BUILD_TESTS)
   engine_add_test(test_audio            F7_02_Audio_tests            tests/audio/test_audio.cpp)
   # Prefabs & Play-In-Editor tests (F7-03a & F7-03b)
   engine_add_test(test_prefabs_and_pie  F7_03_PrefabsAndPie_tests    tests/scene/test_prefabs_and_pie.cpp)
+  # In-Game UI Render, Font & Layout tests (F7-04a)
+  engine_add_test(test_ui_render        F7_04a_UiRender_tests        tests/ui/test_ui_render.cpp)
 
   # Physics tests
   engine_add_test(test_dynamic_bvh      physics_dynamic_bvh_tests    tests/physics/test_dynamic_bvh.cpp)
@@ -535,6 +540,7 @@ if(ENGINE_BUILD_TESTS)
     test_debug_draw_and_capsule
     test_psy_render
     test_psy_ecs_editor
+    test_ui_render
   )
     target_link_libraries(${_render_test} PRIVATE engine_headless_render)
   endforeach()
